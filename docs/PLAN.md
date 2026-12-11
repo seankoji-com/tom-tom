@@ -120,6 +120,15 @@ Short challenges with stars, each in the 3D river:
 
 Stars unlock the next challenge and then the club series. Instruments fade as stars are earned, so feel mode becomes the default for experienced sailors. Acceptance: each challenge completes in under 90 s for a competent player, can't be won by ignoring the skill (a test proves it), and reuses the sim and renderer.
 
+### M7 — The real club fleet (after M3 and M5c land)
+The owner supplied the club's Sabot list on 2026-12-11 (20 boats; attachment `94ed8d92-…-86c01c69-9a3e-4fe9-9226-80f6d6db8926.png`). The roster is data in `src/sim/fleet.ts`, kept verbatim, including two boats numbered 7000 (Tom Tom and SwordFish) and two named Need for Speed. Just Cruisin is S-2up and sails with two kids aboard.
+
+- **Sim:** rivals come from the roster. Learn races keep three rivals; club races draw five (six boats fit the 15 m line), a different set each series race, chosen deterministically from the race seed so replays and the ghost line up. The made-up 7102/7128/7164 entries go.
+- **Art (Fable):** each boat gets its own sail colour, life jacket colour and hull name painted in its own style (flames, lightning, koru waves, a manta silhouette, a comic burst and so on, from the roster's `nameArt`). Lettering and simple motifs only: no logos or characters from the films, shows or games some names refer to.
+- **HUD:** places, protests and the series table use boat names ("Viper owes a full turn").
+
+Waits for M3 (boat model and sailor are being edited) and M5c (rival pilots and race loop) so edits don't collide.
+
 ## Open items
 
 - M3 and M4 in flight; each gets a cross-family review, then a merge and full re-check here.
