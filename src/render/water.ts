@@ -1,10 +1,10 @@
-// Water surface. PLACEHOLDER — replaced by the shader water module (Sol, M1).
-// Contract (keep stable for main.ts):
-//   createWater(scene, quality) → WaterView
-//   WaterView.update(view): called once per rendered frame.
-import { Mesh, MeshStandardMaterial, PlaneGeometry, type Camera, type Scene } from "three";
+import { Color, CubeTexture, DirectionalLight, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Camera, type Scene } from "three";
 import type { Boat } from "../sim/boat";
 import type { Quality } from "./frame";
+import { createRippleTexture } from "./water/detail";
+import { waterFragment } from "./water/fragment";
+import { createChop, createWaterGrid, RIVER_HORIZON, waveVertex } from "./water/surface";
+import { createWakeMask } from "./water/wake";
 
 export interface WaterFrame {
   /** Seconds since page load; continuous, not reset by restarts. */
@@ -19,22 +19,67 @@ export interface WaterFrame {
 
 export interface WaterView {
   update(frame: WaterFrame): void;
+  /** Water surface height in metres at a sim-space position and render time. */
+  heightAt(x: number, z: number, time: number): number;
   dispose(): void;
 }
 
-export function createWater(scene: Scene, _quality: Quality): WaterView {
-  const geometry = new PlaneGeometry(2000, 2000, 1, 1);
-  geometry.rotateX(-Math.PI / 2);
-  const material = new MeshStandardMaterial({ color: 0x1d4b5c, roughness: 0.25, metalness: 0.1 });
+export function createWater(scene: Scene, quality: Quality): WaterView {
+  const geometry = createWaterGrid(quality);
+  const chop = createChop(quality);
+  const ripple = createRippleTexture();
+  const wake = createWakeMask(quality);
+  const sky = scene.environment;
+  const hasCubemap = sky instanceof CubeTexture;
+  const sun = scene.children.find((object) => object instanceof DirectionalLight);
+  const sunDirection = new Vector3(-0.68, 0.62, -0.39).normalize();
+  const defines: Record<string, number> = { WAVE_COUNT: chop.vectors.length };
+  if (hasCubemap) defines.HAS_SKY = 1;
+  if (quality === "high") defines.HIGH_QUALITY = 1;
+  const uniforms = {
+    ...UniformsUtils.clone(UniformsLib.lights),
+    time: { value: 0 },
+    sunDirection: { value: sunDirection },
+    waves: { value: chop.vectors },
+    phases: { value: chop.phases },
+    downwind: { value: chop.wind },
+    windStrength: { value: 1 },
+    skyMap: { value: sky },
+    skyMaxLod: { value: Math.max(0, (sky?.mipmaps.length ?? 1) - 1) },
+    horizon: { value: new Color(RIVER_HORIZON) },
+    subsurface: { value: new Color(0x596b57) },
+    rippleMap: { value: ripple },
+    wakeMap: { value: wake.texture },
+    wakeOrigin: { value: wake.origin },
+  };
+  const material = new ShaderMaterial({
+    uniforms,
+    defines,
+    lights: quality === "high",
+    vertexShader: waveVertex,
+    fragmentShader: waterFragment,
+  });
   const mesh = new Mesh(geometry, material);
-  mesh.receiveShadow = true;
+  mesh.receiveShadow = quality === "high";
+  mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
   scene.add(mesh);
   return {
-    update() {},
+    update(frame) {
+      const { time, camera, wind } = frame;
+      uniforms.time.value = time;
+      uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
+      if (sun) sunDirection.copy(sun.position).sub(sun.target.position).normalize();
+      chop.setWind(wind.from, wind.speed);
+      chop.centre.copy(camera.position);
+      wake.update(frame.boats, camera.position.x, camera.position.z, time);
+    },
+    heightAt: chop.heightAt,
     dispose() {
       scene.remove(mesh);
       geometry.dispose();
       material.dispose();
+      ripple.dispose();
+      wake.texture.dispose();
     },
   };
 }

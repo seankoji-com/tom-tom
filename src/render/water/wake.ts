@@ -1,0 +1,80 @@
+import { CanvasTexture, LinearFilter, Vector2 } from "three";
+import type { Boat } from "../../sim/boat";
+import type { Quality } from "../frame";
+
+export const WAKE_SPAN = 64;
+const WAKE_LIFE = 4;
+
+export function createWakeMask(quality: Quality) {
+  const canvas = document.createElement("canvas");
+  const size = quality === "high" ? 512 : 384;
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const texture = new CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.generateMipmaps = false;
+  texture.minFilter = LinearFilter;
+  const origin = new Vector2();
+  const clocks = new WeakMap<Boat, { sim: number; render: number }>();
+  const brush = document.createElement("canvas");
+  brush.width = brush.height = 32;
+  const paint = brush.getContext("2d")!;
+  const edge = paint.createRadialGradient(16, 16, 1, 16, 16, 16);
+  edge.addColorStop(0, "white");
+  edge.addColorStop(0.55, "rgba(255,255,255,0.65)");
+  edge.addColorStop(1, "rgba(255,255,255,0)");
+  paint.fillStyle = edge;
+  paint.fillRect(0, 0, 32, 32);
+  let painted = false;
+
+  function update(boats: readonly Boat[], cameraX: number, cameraZ: number, time: number) {
+    const scale = size / WAKE_SPAN;
+    // Snapping the origin to a texel keeps thin wake crests stable as the camera moves.
+    origin.set(
+      Math.round(cameraX * scale) / scale - WAKE_SPAN / 2,
+      Math.round(cameraZ * scale) / scale - WAKE_SPAN / 2,
+    );
+    if (painted) ctx.clearRect(0, 0, size, size);
+    const wasPainted = painted;
+    painted = false;
+    for (const boat of boats) {
+      let clock = clocks.get(boat);
+      if (clock?.sim !== boat.time) {
+        clock = { sim: boat.time, render: time };
+        clocks.set(boat, clock);
+      }
+      for (const point of boat.wake) {
+        const age = boat.time - point.time + time - clock.render;
+        if (age < 0 || age >= WAKE_LIFE) continue;
+        const x = (point.x - origin.x) * scale;
+        const z = (-point.z - origin.y) * scale;
+        if (x < -40 || x > size + 40 || z < -40 || z > size + 40) continue;
+        const heading = Math.atan2(-point.direction.z, point.direction.x);
+        const energy = Math.min(1, point.power / 2.6);
+        const fade = (1 - age / WAKE_LIFE) ** 1.25 * energy;
+        // For each shed crest, spread the two arms at about 19° to the track.
+        const spread = 0.20 + age * point.power * 0.34;
+        const length = 0.26 + point.power * 0.23 + age * 0.06;
+        for (const side of [-1, 1]) {
+          ctx.setTransform(scale, 0, 0, scale, x, z);
+          ctx.rotate(heading);
+          ctx.translate(-0.16 * age, side * spread);
+          ctx.rotate(-side * 0.33);
+          ctx.globalAlpha = 0.82 * fade;
+          const width = 0.14 + age * 0.037;
+          ctx.drawImage(brush, -length / 2, -width / 2, length, width);
+        }
+        if (age < 1.5) {
+          ctx.setTransform(scale, 0, 0, scale, x, z);
+          ctx.rotate(heading);
+          ctx.globalAlpha = 0.34 * fade * (1 - age / 1.5);
+          ctx.drawImage(brush, -length * 0.55, -0.15, length * 1.1, 0.30);
+        }
+        painted = true;
+      }
+    }
+    ctx.resetTransform();
+    if (painted || wasPainted) texture.needsUpdate = true;
+  }
+  return { texture, origin, update };
+}

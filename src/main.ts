@@ -5,7 +5,8 @@ import { syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera } from "./render/camera";
 import type { Quality } from "./render/frame";
-import { createWater } from "./render/water";
+import { createSpray } from "./render/spray";
+import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import { rivalEntries } from "./sim/boat";
 import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceState } from "./sim/race";
@@ -19,6 +20,7 @@ configureRenderer(renderer, quality);
 const world = createWorld(renderer, quality);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality);
+const spray = createSpray(world.scene, quality, water.heightAt);
 
 let race: RaceState = createRace();
 const views: BoatView[] = [
@@ -102,15 +104,21 @@ function frame(now: number) {
   }
   if (steps === 8) accumulator = 0; // drop time rather than spiral after a long stall
 
+  chase.update(race.boat, dt);
+  world.follow(race.boat.x, race.boat.z);
   const boats = [race.boat, ...race.rivals];
-  water.update({ time: elapsed, dt, wind: { speed: race.boat.wind, from: race.boat.from }, boats, camera: chase.camera });
-  boats.forEach((boat, i) => views[i].update(boat, { time: elapsed, dt }));
+  const waterFrame: WaterFrame = {
+    time: elapsed, dt, wind: { speed: race.boat.wind, from: race.boat.from }, boats, camera: chase.camera,
+  };
+  water.update(waterFrame);
+  spray.update(waterFrame);
+  boats.forEach((boat, i) => {
+    views[i].update(boat, { time: elapsed, dt, waterHeight: water.heightAt(boat.x, boat.z, elapsed) });
+  });
   for (const bob of world.markBobs) {
     bob.mesh.position.y = Math.sin(elapsed * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(elapsed * 1.3 + bob.phase) * 0.05;
   }
-  chase.update(race.boat, dt);
-  world.follow(race.boat.x, race.boat.z);
   renderer.render(world.scene, chase.camera);
   frames++;
 

@@ -9,6 +9,7 @@ import {
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markAcross, markAlong, startLine } from "../sim/boat";
 import { toWorld, type Quality } from "./frame";
+import { RIVER_HORIZON } from "./water/surface";
 
 export interface World {
   scene: Scene;
@@ -84,22 +85,25 @@ function addBackdrop(scene: Scene) {
   const texture = new TextureLoader().load("lane-cove-river-view.jpg");
   texture.colorSpace = SRGBColorSpace;
   texture.wrapS = MirroredRepeatWrapping;
-  texture.repeat.set(4, 0.52);
-  texture.offset.set(0, 0.47); // upper part of the plate: far bank and sky, no foreground water
+  texture.repeat.set(4, 0.476);
+  texture.offset.set(0, 0.514);
   const radius = 700;
   const height = 300;
   const geometry = new CylinderGeometry(radius, radius, height, 96, 1, true);
   // Writes depth so the sky dome (drawn later, farther away) cannot paint over it.
   const material = new MeshBasicMaterial({ map: texture, side: BackSide, fog: false });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.riverHorizon = { value: new Color(RIVER_HORIZON) };
+    shader.fragmentShader = "uniform vec3 riverHorizon;\n" + shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
+       // Match the water shader below the photographed shoreline.
+       diffuseColor.rgb = mix(riverHorizon, diffuseColor.rgb, smoothstep(0.524, 0.532, vMapUv.y));`,
+    );
+  };
   const band = new Mesh(geometry, material);
   band.position.y = height / 2 - 6;
   scene.add(band);
-  // A soft horizon skirt hides the seam where the plate meets the water plane.
-  const skirt = new Mesh(
-    new SphereGeometry(690, 48, 8, 0, Math.PI * 2, Math.PI / 2 - 0.02, 0.06),
-    new MeshBasicMaterial({ color: 0x5f7f86, side: BackSide, fog: false, transparent: true, opacity: 0.55, depthWrite: false }),
-  );
-  scene.add(skirt);
 }
 
 function buoy(colour: number, radius: number) {
