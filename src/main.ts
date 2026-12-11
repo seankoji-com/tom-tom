@@ -1,5 +1,6 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
 import { Quaternion, Vector3, WebGLRenderer } from "three";
+import { bindAudio } from "./audio/control";
 import { bindKeyboard } from "./input";
 import { syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
@@ -28,6 +29,7 @@ const water = createWater(world.scene, quality);
 const spray = createSpray(world.scene, quality, water.heightAt);
 
 let race: RaceState = createRace();
+const sound = bindAudio(quality, () => race);
 const views: BoatView[] = [
   createBoatModel({ kind: "tomtom" }, quality),
   ...rivalEntries.map((entry) => createBoatModel({ kind: "rival", number: entry.number, colour: entry.colour }, quality)),
@@ -49,6 +51,7 @@ try {
 
 function restart(script: InputEvent[] = []) {
   race = createRace();
+  sound.reset();
   pending = [...script].sort((a, b) => a.tick - b.tick);
   replaying = script.length > 0;
   chase.reset(race.boat);
@@ -114,6 +117,7 @@ function frame(now: number) {
   // Camera first: the water grid and wake mask are positioned around it.
   chase.update(race.boat, dt);
   debugView(debugCam, chase.camera, race.boat);
+  sound.update(chase.camera);
   world.follow(race.boat.x, race.boat.z);
   const boats = [race.boat, ...race.rivals];
   const waterFrame: WaterFrame = {
@@ -153,6 +157,9 @@ declare global {
       replay: (events: InputEvent[]) => void;
       recorded: () => InputEvent[];
       frames: () => number;
+      audio: () => { state: AudioContextState; levels: Record<string, number>; cues: { tick: number; name: string }[] };
+      audioMs: () => number;
+      captureAudio: typeof sound.capture;
       /** Rolling average CPU milliseconds per frame spent in BoatView.update for all boats. */
       boatMs: () => number;
       /** Rendered tilt of Tom Tom's mast from vertical, in degrees, as last drawn. */
@@ -167,6 +174,9 @@ window.__tomtom = {
   replay: (events) => restart(events),
   recorded: () => [...recorded],
   frames: () => frames,
+  audio: sound.status,
+  audioMs: sound.cpuMs,
+  captureAudio: sound.capture,
   boatMs: () => boatMs,
   playerTiltDeg: () => {
     // The innermost child group carries the visual roll on top of the sim heel.
