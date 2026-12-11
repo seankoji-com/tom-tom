@@ -27,6 +27,29 @@ function belly(sail: Sail) {
   return position.getX((ROWS / 2) * (COLUMNS + 1) + COLUMNS / 2);
 }
 
+describe("rope tube winding", () => {
+  it("faces outward, so the near wall is the one drawn", () => {
+    const ropes = new Ropes([{ segments: 4, radius: 0.01 }], 6, new Texture());
+    ropes.hang(0, new Vector3(0, 0, 0), new Vector3(0, 0, 1));
+    ropes.commit();
+    const geometry = ropes.mesh.geometry;
+    const position = geometry.attributes.position;
+    const normal = geometry.attributes.normal;
+    const index = geometry.index!;
+    const [a, b, c, n] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+    for (let t = 0; t < index.count; t += 3) {
+      const [i, j, k] = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
+      a.fromBufferAttribute(position, i);
+      b.fromBufferAttribute(position, j);
+      c.fromBufferAttribute(position, k);
+      const face = b.sub(a).cross(c.sub(a)).normalize();
+      n.fromBufferAttribute(normal, i).add(new Vector3().fromBufferAttribute(normal, j))
+        .add(new Vector3().fromBufferAttribute(normal, k)).normalize();
+      expect(face.dot(n)).toBeGreaterThan(0.5);
+    }
+  });
+});
+
 describe("sail cloth", () => {
   it("fills to leeward, on whichever side the boom is", () => {
     expect(belly(settledSail({ boom: 0.4 }).sail)).toBeGreaterThan(0.05);

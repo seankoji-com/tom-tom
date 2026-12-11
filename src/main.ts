@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { WebGLRenderer } from "three";
+import { Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindKeyboard } from "./input";
 import { syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
@@ -17,7 +17,10 @@ const quality: Quality = params.get("quality") === "low" ? "low" : "high";
 const debugCam = params.get("debugCam");
 
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
-const renderer = new WebGLRenderer({ canvas, antialias: quality === "high", powerPreference: "high-performance" });
+// Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
+const renderer = new WebGLRenderer({
+  canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
+});
 configureRenderer(renderer, quality);
 const world = createWorld(renderer, quality);
 const chase = new ChaseCamera(1);
@@ -152,9 +155,12 @@ declare global {
       frames: () => number;
       /** Rolling average CPU milliseconds per frame spent in BoatView.update for all boats. */
       boatMs: () => number;
+      /** Rendered tilt of Tom Tom's mast from vertical, in degrees, as last drawn. */
+      playerTiltDeg: () => number;
     };
   }
 }
+const mastUp = new Vector3();
 window.__tomtom = {
   quality,
   state: () => race,
@@ -162,4 +168,10 @@ window.__tomtom = {
   recorded: () => [...recorded],
   frames: () => frames,
   boatMs: () => boatMs,
+  playerTiltDeg: () => {
+    // The innermost child group carries the visual roll on top of the sim heel.
+    const rig = views[0].group.children[0] ?? views[0].group;
+    mastUp.set(0, 1, 0).applyQuaternion(rig.getWorldQuaternion(new Quaternion()));
+    return (Math.acos(Math.min(1, Math.max(-1, mastUp.y))) * 180) / Math.PI;
+  },
 };

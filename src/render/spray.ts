@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMaterial, Vector3, type Scene } from "three";
 import type { Boat } from "../sim/boat";
 import { radians } from "../sim/math";
-import { windToward, type Quality } from "./frame";
+import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
 import type { WaterFrame, WaterView } from "./water";
 
 interface Droplet {
@@ -53,6 +53,7 @@ export function createSpray(scene: Scene, quality: Quality, heightAt: WaterView[
   });
   const mesh = new Points(geometry, material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = SPRAY_RENDER_ORDER;
   scene.add(mesh);
   const droplets: Droplet[] = [];
   const emitters = new WeakMap<Boat, { carry: number; recovering: boolean; time: number }>();

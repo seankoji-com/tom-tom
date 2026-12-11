@@ -4,11 +4,12 @@
 //   BoatView.update(boat, frame): called once per rendered frame with the latest sim state.
 // Orientation rules are in ./frame.ts. The parts live in ./sabot/.
 import {
-  Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3,
+  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  ReplaceStencilOp, Vector3,
   type BufferGeometry, type Texture,
 } from "three";
 import type { Boat } from "../sim/boat";
-import { heelFor, toWorld, yawFor, type Quality } from "./frame";
+import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
   BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
   TILLER_LEN, TILLER_Y,
@@ -55,7 +56,6 @@ const tillerTip = new Vector3();
 const boomEnd = new Vector3();
 const boomMid = new Vector3();
 const apex = new Vector3();
-const corner = new Vector3();
 const tail = new Vector3(...SHEET_TAIL);
 const aim = new Vector3();
 
@@ -142,24 +142,34 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   const sailor = new Sailor(kit);
   rig.add(sailor.group);
 
-  // Draw order: boat first, then a depth-only lid over the cockpit, then everything else.
-  // Whatever water module is in use, the sea then cannot appear inside the hull.
+  // Draw order: boat first, then an invisible lid over the cockpit that marks the stencil
+  // buffer (see COCKPIT_STENCIL in ./frame.ts). The water skips marked pixels, so the sea
+  // never shows inside the hull, while spray and other boats still depth-test normally.
   group.traverse((child) => {
     if (!(child instanceof Mesh)) return;
     if (child !== sail.mesh) child.renderOrder = -2;
     if (child.material instanceof MeshStandardMaterial) dimSkyLight(child);
   });
-  const lidMaterial = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
+  const lidMaterial = new MeshBasicMaterial({
+    colorWrite: false, depthWrite: false, side: DoubleSide,
+    stencilWrite: true, stencilRef: COCKPIT_STENCIL, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
+  });
   const lid = new Mesh(buildWaterMask(high ? 22 : 10), lidMaterial);
   lid.renderOrder = -1;
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
+
+  // Fixed bridle corners on the transom (hull frame).
+  const [, bridleY, bridleZ] = bridleCorner(1);
+  const bridleCorners = [1, -1].map((side) => new Vector3(...bridleCorner(side)));
 
   // Smoothed motion that is purely visual.
   let pitch = 0;
   let roll = 0;
   let lastWater: number | null = null;
   let heave = 0;
+  let wasRecovering = false;
+  let lastHeel = 0;
   const phase = serial * 1.9;
 
   return {
@@ -185,7 +195,14 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
         rollTarget += Math.max(-0.05, Math.min(0.05, heave * 0.05 * Math.sin(time * 0.9 + phase)));
       }
       // Capsize: the sim holds the heel just past the spill angle; lay her right over, then bring her back up.
-      if (boat.recover > 0) {
+      const recovering = boat.recover > 0;
+      if (wasRecovering && !recovering) {
+        // The sim resets heel when she is righted; carry the visible roll across so she doesn't snap.
+        roll += lastHeel - heelFor(boat.heel);
+      }
+      wasRecovering = recovering;
+      lastHeel = heelFor(boat.heel);
+      if (recovering) {
         const progress = 1 - boat.recover / 1.85;
         const heel = Math.abs(boat.heel);
         const total = progress < 0.3
@@ -214,23 +231,25 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
 
       sailor.update(boat, time, dt, tillerTip, boomMid);
 
-      // Tiller extension from the tiller to the steering hand.
-      aim.copy(sailor.tillerHand).sub(tillerTip).normalize();
+      // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
+      aim.copy(sailor.tillerHand).sub(tillerTip);
+      const reach = aim.length();
+      if (reach > 1e-4) aim.divideScalar(reach);
+      else aim.copy(UP);
       extension.position.copy(tillerTip);
       extension.quaternion.setFromUnitVectors(UP, aim);
+      extension.scale.y = Math.min(EXTENSION_LEN, Math.max(0.12, reach + 0.05)) / EXTENSION_LEN;
 
       // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
       const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
       const slack = 1 - taut;
       const swing = slack * 0.02 * Math.sin(time * 2.6 + phase);
       // The bridle's apex is hauled up toward the boom end under load and flops down when slack.
-      aim.copy(boomEnd).sub(apex.set(0, bridleCorner(1)[1], bridleCorner(1)[2])).normalize();
+      aim.copy(boomEnd).sub(apex.set(0, bridleY, bridleZ)).normalize();
       apex.addScaledVector(aim, lerp(0.07, 0.2, taut));
-      apex.y = Math.max(apex.y, bridleCorner(1)[1] + 0.03);
-      for (const side of [1, -1]) {
-        const [bx, by, bz] = bridleCorner(side);
-        ropes.hang(side > 0 ? 0 : 1, corner.set(bx, by, bz), apex, slack * 0.015);
-      }
+      apex.y = Math.max(apex.y, bridleY + 0.03);
+      ropes.hang(0, bridleCorners[0], apex, slack * 0.015);
+      ropes.hang(1, bridleCorners[1], apex, slack * 0.015);
       ropes.hang(2, apex, boomEnd, slack * 0.13 * apex.distanceTo(boomEnd), swing);
       ropes.hang(3, boomMid, sailor.sheetHand, slack * 0.2 * boomMid.distanceTo(sailor.sheetHand), swing, swing * 0.6);
       ropes.hang(4, sailor.sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);

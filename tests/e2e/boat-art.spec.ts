@@ -131,6 +131,24 @@ test("tacking and capsizing", async ({ page }) => {
   }, undefined, { timeout: 30_000, polling: "raf" });
   await page.screenshot({ path: shots + "boat-capsize.png" });
 
+  // Righting must be continuous: no one-frame jump when the sim resets heel at the end of recovery.
+  const tilt = await page.evaluate(async () => {
+    const samples: { tilt: number; recover: number }[] = [];
+    let after = 0;
+    while (after < 40 && samples.length < 600) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const recover = window.__tomtom.state().boat.recover;
+      samples.push({ tilt: window.__tomtom.playerTiltDeg(), recover });
+      if (recover <= 0) after++;
+    }
+    let maxStep = 0;
+    for (let i = 1; i < samples.length; i++) maxStep = Math.max(maxStep, Math.abs(samples[i].tilt - samples[i - 1].tilt));
+    return { maxStep, sawEnd: samples.some((sample) => sample.recover <= 0), final: samples[samples.length - 1].tilt };
+  });
+  console.log(`capsize righting: largest per-frame tilt change ${tilt.maxStep.toFixed(2)}°, final ${tilt.final.toFixed(1)}°`);
+  expect(tilt.sawEnd).toBe(true);
+  expect(tilt.maxStep).toBeLessThan(12);
+
   expect(errors).toEqual([]);
 });
 

@@ -47,7 +47,8 @@ export class Ropes {
         for (let r = 0; r < radial; r++) {
           const a = vertex + s * this.ring + r;
           const b = a + this.ring;
-          index.push(a, b, a + 1, a + 1, b, b + 1);
+          // Counter-clockwise seen from outside, so front faces point along the outward normals.
+          index.push(a, a + 1, b, a + 1, b + 1, b);
         }
       }
       centre += run.segments + 1;

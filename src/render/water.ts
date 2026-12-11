@@ -1,6 +1,9 @@
-import { Color, CubeTexture, DirectionalLight, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Camera, type Scene } from "three";
+import {
+  Color, CubeTexture, DirectionalLight, KeepStencilOp, Mesh, NotEqualStencilFunc, ShaderMaterial, UniformsLib,
+  UniformsUtils, Vector3, type Camera, type Scene,
+} from "three";
 import type { Boat } from "../sim/boat";
-import type { Quality } from "./frame";
+import { COCKPIT_STENCIL, type Quality } from "./frame";
 import { createRippleTexture } from "./water/detail";
 import { waterFragment } from "./water/fragment";
 import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
@@ -61,6 +64,13 @@ export function createWater(scene: Scene, quality: Quality): WaterView {
     lights: quality === "high",
     vertexShader: waveVertex,
     fragmentShader: waterFragment,
+    // Skip pixels marked by a boat's cockpit lid so the sea never shows inside a hull.
+    stencilWrite: true,
+    stencilRef: COCKPIT_STENCIL,
+    stencilFunc: NotEqualStencilFunc,
+    stencilFail: KeepStencilOp,
+    stencilZFail: KeepStencilOp,
+    stencilZPass: KeepStencilOp,
   });
   const mesh = new Mesh(geometry, material);
   mesh.receiveShadow = quality === "high";

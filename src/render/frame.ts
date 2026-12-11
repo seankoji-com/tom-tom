@@ -21,3 +21,13 @@ export const windToward = (from: number, out = new Vector3()) => {
 };
 
 export type Quality = "high" | "low";
+
+/**
+ * Stencil value written by each boat's invisible cockpit lid (drawn after the hull, before
+ * the water). The water material skips pixels carrying it, so the sea never shows inside a
+ * hull. Requires a WebGLRenderer created with `stencil: true`.
+ */
+export const COCKPIT_STENCIL = 1;
+
+/** Spray draws after the sails (renderOrder 5), which write depth, so droplets sort correctly against them. */
+export const SPRAY_RENDER_ORDER = 6;

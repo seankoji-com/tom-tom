@@ -58,7 +58,7 @@ export function debugView(name: string | null, camera: PerspectiveCamera, boat: 
     camera.lookAt(at.x, 0.5, at.z);
     return true;
   }
-  const view = name ? DEBUG_VIEWS[name] : undefined;
+  const view = name && Object.hasOwn(DEBUG_VIEWS, name) ? DEBUG_VIEWS[name] : undefined;
   if (!view) return false;
   const yaw = yawFor(boat.heading);
   const centre = toWorld(boat.x, boat.z, 0);
