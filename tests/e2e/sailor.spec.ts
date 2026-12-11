@@ -267,6 +267,56 @@ test.describe("rigged sailor", () => {
     expect(errors).toEqual([]);
   });
 
+  // Review finding: the pose kept its history by rendered frames, so going back to tick 673 of a paused replay
+  // drew the cap 56 cm from where live play had it. tests/sailor-replay.test.ts holds the pose track to this;
+  // here the game itself is taken there.
+  test("a replay taken to a tick shows the sailor live play showed there", async ({ page }) => {
+    const errors = watchErrors(page);
+    await sailTo(page, "/?debugCam=quarter", capsize, T0);
+    // Live play: the sailor on every frame through the capsize, by the tick the frame showed.
+    const live = await page.evaluate(async (end) => {
+      const seen: Record<number, { head: number[]; hand: number[]; swim: number }> = {};
+      while (window.__tomtom.state().tick < end) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const sailor = window.__tomtom.sailor()!;
+        seen[window.__tomtom.state().tick] = { head: sailor.headTop, hand: sailor.tillerHand, swim: sailor.swim };
+      }
+      return seen;
+    }, T0 + 420);
+    const shown = Object.keys(live).map(Number);
+    const nearest = (tick: number) => shown.reduce((a, b) => (Math.abs(b - tick) < Math.abs(a - tick) ? b : a));
+    // The replay of the race so far, opened as the "Watch replay" button opens it.
+    await page.evaluate(() => document.getElementById("watch")!.click());
+    const scrub = page.getByRole("slider", { name: "Replay position" });
+    const taken = async (tick: number) => {
+      await scrub.fill(String(tick));
+      return page.evaluate(async () => {
+        for (let i = 0; i < 3; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+        const sailor = window.__tomtom.sailor()!;
+        return { tick: window.__tomtom.state().tick, head: sailor.headTop, hand: sailor.tillerHand, off: sailor.extensionOff };
+      });
+    };
+    const apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    let worst = 0;
+    // Tick 673 as she heels, in the water, climbing back aboard, and righted and going over again; then back
+    // to the first, as the review did.
+    const ticks = [T0 + 40, T0 + 130, T0 + 170, T0 + 250, T0 + 400, T0 + 40].map(nearest);
+    for (const tick of ticks) {
+      const replayed = await taken(tick);
+      expect(replayed.tick).toBe(tick);
+      const cap = apart(replayed.head, live[tick].head);
+      const hand = apart(replayed.hand, live[tick].hand);
+      worst = Math.max(worst, cap, hand);
+      expect(cap, `cap at tick ${tick}`).toBeLessThan(0.01);
+      expect(hand, `steering hand at tick ${tick}`).toBeLessThan(0.01);
+      // And the hand is on the extension as it is drawn there.
+      if (live[tick].swim < 0.01) expect(replayed.off, `grip off the extension at tick ${tick}`).toBeLessThan(0.01);
+    }
+    console.log(`replay taken to ticks ${ticks.join(", ")}: cap and steering hand at most ${(worst * 1000).toFixed(2)} mm from live play`);
+    await page.screenshot({ path: shots + "replay-tick.png" });
+    expect(errors).toEqual([]);
+  });
+
   test("four rigged sailors within the budget; the stand-in still works", async ({ page }) => {
     const errors = watchErrors(page);
     await sailTo(page, "/?debugCam=abeam", [], T0);

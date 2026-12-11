@@ -114,6 +114,38 @@ export function gearPoints(boat: Boat, tillerTip: Vector3, sheetBlock: Vector3) 
   sheetBlock.set(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
 }
 
+/**
+ * A rigged sailor on the shipped skeleton, posed with the tiller and boom points src/render/boat.ts hands it:
+ * what a PoseTrack drives of a boat model, as the model passes it on to its sailor.
+ */
+export function posedSailor(seat: Seat = "helm") {
+  const { root, joint } = skeleton();
+  const rig = new SailorRig(root, measures, cockpitFor(seat), 0, seat === "crew");
+  const tillerTip = new Vector3();
+  const sheetBlock = new Vector3();
+  return {
+    rig,
+    /** Poses the sailor for a sim tick, as BoatView.step in src/render/boat.ts does. */
+    step(boat: Boat, tick: number) {
+      gearPoints(boat, tillerTip, sheetBlock);
+      rig.step(boat, tick, tillerTip, sheetBlock);
+    },
+    restart: () => rig.restart(),
+    remember: () => rig.remember(),
+    recalls: (_tape: number[]) => true,
+    recall: (tape: number[]) => rig.recall(tape),
+    /** The top of the cap and the steering hand's grip point, in the boat's frame, from the posed bones. */
+    seen() {
+      root.updateMatrixWorld(true);
+      const side = rig.state.rightSteers > 0.5 ? "r" : "l";
+      return {
+        cap: rig.headTop.clone(),
+        grip: new Vector3().fromArray(measures.hands[side].grip).applyMatrix4(joint("hand_" + side).matrixWorld),
+      };
+    },
+  };
+}
+
 /** What the boat model draws and the rig holds on one sim tick. */
 export interface Sailed {
   tick: number;
@@ -168,16 +200,14 @@ export function sail(options: SailOptions, each: (seen: Sailed) => void) {
   const tillerTip = new Vector3();
   const sheetBlock = new Vector3();
   const script = options.script ?? [];
-  let posed = 0;
   for (let i = 0; i < options.ticks; i++) {
     for (const event of script) if (event.tick === race.tick) applyEvent(race, event);
     stepRace(race, TICK);
     if (race.tick < (options.from ?? 0)) continue;
     const boat = index === 0 ? race.boat : race.rivals[index - 1];
     gearPoints(boat, tillerTip, sheetBlock);
-    rig.update(boat, posed * TICK, TICK, tillerTip, sheetBlock);
-    otherRig?.update(boat, posed * TICK, TICK, tillerTip, sheetBlock);
-    posed++;
+    rig.step(boat, race.tick, tillerTip, sheetBlock);
+    otherRig?.step(boat, race.tick, tillerTip, sheetBlock);
     root.updateMatrixWorld(true);
     other?.root.updateMatrixWorld(true);
     each({

@@ -2,13 +2,14 @@
 //
 // `Sailor` is what the boat model uses. It shows the rigged, skinned sailor (public/sailor.glb, posed by
 // ./sailor-rig.ts) once that has loaded, and until then, or if loading fails, the capsule-built
-// `ProceduralSailor` below. That stand-in has no skeleton: each frame its joints are solved in the
+// `ProceduralSailor` below. That stand-in has no skeleton: each sim tick its joints are solved in the
 // boat's frame and the limb meshes are laid between them.
 import {
   BoxGeometry, CapsuleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
   SphereGeometry, Vector3, type BufferGeometry,
 } from "three";
 import type { Boat } from "../../sim/boat";
+import { TICK, TICK_RATE } from "../../sim/race";
 import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
 import { beam, Bucket, floorAt, sheer, stationAt, THWART_AFT_Z, THWART_TOP } from "./hull";
 import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
@@ -129,6 +130,9 @@ export class Sailor {
   private standIn: ProceduralSailor | null;
   private rigged: RiggedSailor | null = null;
   private disposed = false;
+  /** Whichever of the two has a pose to draw, and the sim tick it was last posed for. */
+  private posed: object | null = null;
+  private tick = 0;
 
   constructor(kit: SailorKit, options: SailorOptions = {}) {
     const seat = options.seat ?? "helm";
@@ -176,16 +180,51 @@ export class Sailor {
   }
 
   /**
-   * Poses the sailor from the sim state.
+   * Poses the sailor from the sim state at a sim tick. Called for every tick in turn, the pose carries on from
+   * the tick before, so what is drawn at a tick depends on the race up to it and not on how often it is drawn;
+   * for any other tick the sailor is drawn as that tick's state alone asks (see SailorRig.step).
+   * @param tick the sim tick `boat` is the state of
    * @param tillerTip end of the tiller, where the extension is hinged
    * @param sheetBlock the boom block the mainsheet comes down from
    */
-  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
     const active = this.rigged?.rig ?? this.standIn;
     if (!active) return;
-    active.update(boat, time, dt, tillerTip, sheetBlock);
+    active.step(boat, tick, tillerTip, sheetBlock);
+    this.tick = tick;
+    this.posed = active;
     this.sheetHand.copy(active.sheetHand);
     this.tillerHand.copy(active.tillerHand);
+  }
+
+  /**
+   * Before drawing: gives the sailor a pose if the one shown has none yet, as when the rigged model has only
+   * just loaded or nothing has stepped the boat. It is posed for the tick last stepped, from the state drawn.
+   */
+  ready(boat: Boat, tillerTip: Vector3, sheetBlock: Vector3) {
+    if (this.posed !== (this.rigged?.rig ?? this.standIn)) this.step(boat, this.tick, tillerTip, sheetBlock);
+  }
+
+  /** Forgets the poses so far, so the next is drawn afresh: for when the boat is given another race to follow. */
+  restart() {
+    this.rigged?.rig.restart();
+    this.standIn?.restart();
+  }
+
+  /** What the sailor's next pose carries on from (see SailorRig.remember), with which of the two models it is of. */
+  remember(): SailorMemory {
+    const active = this.rigged?.rig ?? this.standIn!;
+    return { of: active, tape: active.remember() };
+  }
+
+  /** Whether `recall` can put this back: the model it was remembered by is still the one shown. */
+  recalls(memory: SailorMemory) {
+    return memory.of === (this.rigged?.rig ?? this.standIn);
+  }
+
+  /** Puts the sailor back as remembered, to go on from the tick it was remembered at. Posed again from the next step. */
+  recall(memory: SailorMemory) {
+    if (this.recalls(memory)) memory.of.recall(memory.tape);
   }
 
   dispose() {
@@ -193,6 +232,12 @@ export class Sailor {
     this.standIn?.dispose();
     this.rigged?.dispose();
   }
+}
+
+/** A sailor's pose memory: see Sailor.remember. */
+export interface SailorMemory {
+  of: { recall(tape: readonly number[]): void };
+  tape: number[];
 }
 
 const SKIN = 0xb47855;
@@ -310,7 +355,8 @@ export class ProceduralSailor {
   private readonly crew: boolean;
   private lastSheet = 0;
   private hauling = 0;
-  private started = false;
+  /** The sim tick last posed for; not a number when there is none to carry on from. */
+  private tick = NaN;
 
   /**
    * @param seat where this sailor sits. The `crew` of a two-up boat sits close behind the thwart and, like the
@@ -332,12 +378,29 @@ export class ProceduralSailor {
     this.legs = [0, 1].map(() => ({ thigh: mesh(this.parts.thigh), shin: mesh(this.parts.shin) }));
   }
 
+  /** Forgets the poses so far (see SailorRig.restart). */
+  restart() {
+    this.tick = NaN;
+  }
+
+  /** What the next pose carries on from, and putting it back (see SailorRig.remember). */
+  remember(): number[] {
+    return [this.tick, this.lastSheet, this.hauling];
+  }
+
+  recall(tape: readonly number[]) {
+    [this.tick, this.lastSheet, this.hauling] = tape;
+  }
+
   /**
-   * Poses the sailor from the sim state.
+   * Poses the sailor from the sim state at a sim tick, carrying on from the tick before (see SailorRig.step).
    * @param tillerTip end of the tiller, where the extension is hinged
    * @param sheetBlock the boom block the mainsheet comes down from
    */
-  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    const fresh = tick !== this.tick + 1;
+    this.tick = tick;
+    const time = tick / TICK_RATE;
     // Athwartships: in the bottom of the boat near the middle, up on the gunwale and leaning out when hiking.
     const weight = boat.weight;
     const out = Math.abs(weight);
@@ -385,13 +448,13 @@ export class ProceduralSailor {
     if (span > EXTENSION_LEN) grip.copy(tillerTip).addScaledVector(tmp, EXTENSION_LEN / span);
 
     // Hauling in shows as the sheet hand pulling back toward the chest, hand over hand.
-    if (!this.started) {
+    if (fresh) {
       this.lastSheet = boat.sheet;
-      this.started = true;
+      this.hauling = 0;
     }
-    const rate = dt > 0 ? (boat.sheet - this.lastSheet) / dt : 0;
+    const rate = (boat.sheet - this.lastSheet) / TICK;
     this.lastSheet = boat.sheet;
-    this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, dt);
+    this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, TICK);
     const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
     const hold = tmp
       .copy(pelvis)

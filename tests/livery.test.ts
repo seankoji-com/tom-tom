@@ -271,7 +271,7 @@ describe("the two-up boat's crew", () => {
     const helm = (boat.steer * 35 * Math.PI) / 180;
     const tillerTip = new Vector3(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
     const sheetBlock = new Vector3(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
-    for (let i = 0; i < seconds * 60; i++) rig.update(boat, i / 60, 1 / 60, tillerTip, sheetBlock);
+    for (let i = 0; i < seconds * 60; i++) rig.step(boat, i, tillerTip, sheetBlock);
     root.updateMatrixWorld(true);
     const at = (name: string) => new Vector3().setFromMatrixPosition(bones[json.nodes.findIndex((node) => node.name === name)].matrixWorld);
     return { rig, at };

@@ -121,7 +121,7 @@ describe("two-up crew clear of the boat", () => {
           const weight = Math.cos((i / 240) * Math.PI);
           const boat = { ...makeBoat(), weight, fore, boom, tack: weight > 0 ? "starboard" as const : "port" as const, ...change(i) };
           gearPoints(boat, tillerTip, sheetBlock);
-          rig.update(boat, i / 60, 1 / 60, tillerTip, sheetBlock);
+          rig.step(boat, i, tillerTip, sheetBlock);
           poses++;
           const inside = verticesInside(skinned(), allowed?.(rig));
           for (const [name, count] of Object.entries(inside)) {

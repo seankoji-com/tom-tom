@@ -86,8 +86,11 @@ const HIP_ABOVE_SEAT = 0.1;
 const SEAT_FACING = 0.96; // 55° from the bow: side-on, angled a little forward
 const HIKE_FACING = 1.2;
 
-/** Where the hips go and how the back leans, from the athwartships and fore-and-aft weight alone. */
-export function seatPose(input: SeatInput, cockpit: Cockpit): SeatPose {
+/**
+ * Where the hips go and how the back leans, from the athwartships and fore-and-aft weight alone.
+ * @param into filled in and returned when given, so a caller posing every tick keeps one and makes no new one
+ */
+export function seatPose(input: SeatInput, cockpit: Cockpit, into?: SeatPose): SeatPose {
   const out = Math.min(1, Math.abs(input.weight));
   const side = Math.abs(input.weight) < 1e-4 ? Math.sign(input.windward) || 1 : Math.sign(input.weight);
   const seat = smoothstep(0.1, SEATED_WEIGHT - 0.04, out);
@@ -95,19 +98,21 @@ export function seatPose(input: SeatInput, cockpit: Cockpit): SeatPose {
   const seatX = cockpit.halfBeam - 0.075;
   const hikeX = cockpit.halfBeam + 0.005;
   const slide = Math.min(1, out / SEATED_WEIGHT);
-  const x = side * lerp(seatX * slide, hikeX, hike);
   // Up onto the gunwale only at the end of the slide across.
   const up = smoothstep(0.16, SEATED_WEIGHT - 0.02, out);
   const crossing = cockpit.crossing ?? HELM_CROSSING;
-  const y = lerp(cockpit.floorY + crossing.hip, cockpit.sheerY + HIP_ABOVE_SEAT, up);
+  const pose = into ?? ({} as SeatPose);
+  pose.side = side;
+  pose.seat = seat;
+  pose.hike = hike;
+  pose.x = side * lerp(seatX * slide, hikeX, hike);
+  pose.y = lerp(cockpit.floorY + crossing.hip, cockpit.sheerY + HIP_ABOVE_SEAT, up);
   // In the middle the helm is forward of the tiller's end, so it can swing behind.
-  const z = cockpit.seatZ - input.fore * 0.24 - crossing.ahead * (1 - seat);
-  return {
-    side, seat, hike, x, y, z,
-    facing: lerp(0, lerp(SEAT_FACING, HIKE_FACING, hike), seat),
-    leanOut: 0.68 * hike,
-    leanForward: lerp(crossing.pitch, lerp(0.2, 0.06, hike), seat),
-  };
+  pose.z = cockpit.seatZ - input.fore * 0.24 - crossing.ahead * (1 - seat);
+  pose.facing = lerp(0, lerp(SEAT_FACING, HIKE_FACING, hike), seat);
+  pose.leanOut = 0.68 * hike;
+  pose.leanForward = lerp(crossing.pitch, lerp(0.2, 0.06, hike), seat);
+  return pose;
 }
 
 /**

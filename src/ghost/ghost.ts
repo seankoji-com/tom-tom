@@ -60,14 +60,17 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "g") toggle();
   });
   function reset() {
-    run = best ? new Playback(best.events) : undefined;
-    if (run && !view) {
+    if (best && !view) {
       view = createBoatModel({ kind: "tomtom" }, quality, { seeThrough: true });
       view.group.name = "Personal best ghost";
       // Through the boat's own hook, so the sailor model is styled too when it finishes loading.
       view.style(ghostly);
       scene.add(view.group);
     }
+    view?.restart();
+    // The ghost's sailor is posed for every tick of its race, as Tom Tom's is, so it is drawn the same at any
+    // display rate: switched off as well, so that switched on again it is where it would have been.
+    run = best ? new Playback(best.events, {}, { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
     cpu = samples = 0;
     sync();
   }

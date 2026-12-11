@@ -66,7 +66,7 @@ function rigFor(change: Partial<Boat>, seconds = 2) {
   const helm = boat.steer * (35 * Math.PI) / 180;
   const tillerTip = new Vector3(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
   const sheetBlock = new Vector3(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
-  for (let i = 0; i < seconds * 60; i++) rig.update(boat, i / 60, 1 / 60, tillerTip, sheetBlock);
+  for (let i = 0; i < seconds * 60; i++) rig.step(boat, i, tillerTip, sheetBlock);
   root.updateMatrixWorld(true);
   const at = (name: string) => new Vector3().setFromMatrixPosition(joint(name).matrixWorld);
   /** Where the hand's grip point is, from the posed bones alone. */
@@ -108,7 +108,7 @@ function sail(script: InputEvent[], ticks: number, each: (seen: Sailed) => void)
     const helm = boat.steer * RUDDER_MAX;
     tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
     sheetBlock.set(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
-    rig.update(boat, i * TICK, TICK, tillerTip, sheetBlock);
+    rig.step(boat, race.tick, tillerTip, sheetBlock);
     root.updateMatrixWorld(true);
     each({
       tick: race.tick, boat, rig, tillerTip,

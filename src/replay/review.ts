@@ -4,7 +4,7 @@ import type { ChaseCamera } from "../render/camera";
 import { toWorld } from "../render/frame";
 import { TICK_RATE, type InputEvent, type RaceOptions } from "../sim/race";
 import type { Moment } from "./moments";
-import { Playback } from "./playback";
+import { Playback, type Follower } from "./playback";
 import "./review.css";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,7 +16,12 @@ const clock = (tick: number) => {
   return (raw < 0 ? "−" : "") + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 };
 
-export function bindReview(canvas: HTMLCanvasElement, chase: ChaseCamera, restart: () => void, onSeek: () => void) {
+/**
+ * @param follower shown the replay tick by tick (see Playback), for what is drawn to carry on from one tick to the next
+ */
+export function bindReview(
+  canvas: HTMLCanvasElement, chase: ChaseCamera, restart: () => void, onSeek: () => void, follower?: Follower,
+) {
   const panel = el("review");
   const scrub = el<HTMLInputElement>("scrub");
   const speed = el<HTMLSelectElement>("review-speed");
@@ -76,7 +81,7 @@ export function bindReview(canvas: HTMLCanvasElement, chase: ChaseCamera, restar
     get state() { return run?.state; },
     open(events: InputEvent[], finishTick: number, moments: Moment[], startGunTick = 0, options: RaceOptions = {}) {
       goTick = startGunTick;
-      run = new Playback(events, options);
+      run = new Playback(events, options, follower);
       end = finishTick;
       carry = 0;
       playing = true;

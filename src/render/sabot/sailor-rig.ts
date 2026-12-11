@@ -1,5 +1,9 @@
-// Poses the rigged sailor from the sailing state, every frame, in the boat's frame
+// Poses the rigged sailor from the sailing state, once for every sim tick, in the boat's frame
 // (bow −Z, starboard +X, up +Y; see ../frame.ts).
+//
+// What a pose carries over from the one before (the eased weight, the duck, the pace of the joints) is carried
+// from sim tick to sim tick at the sim's fixed step, never by rendered frame, so the sailor at a tick is the
+// same at any display rate and in a replay.
 //
 // The rig (art/sailor, public/sailor.glb) has identity rest rotations, so each joint is given a
 // rotation in the boat's frame and its local rotation is that with the parent's taken off.
@@ -8,12 +12,13 @@
 import { Quaternion, Vector3, type Object3D } from "three";
 import { boomAngle, courseHeading, raceTarget, tackForWind, type Boat } from "../../sim/boat";
 import { bearingTo, difference, radians, wrap } from "../../sim/math";
+import { TICK, TICK_RATE } from "../../sim/race";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
 import {
   boomDistance, boomSideSoon, boomSweepThreat, boomThreatAhead, capsizeProgress, capsizeRoll, glance, headCeiling, HELM_CROSSING,
   inWater, rightHandSteers, seatPose, SEATED_WEIGHT,
-  type Cockpit, type SeatPose,
+  type Cockpit, type SeatInput, type SeatPose,
 } from "./sailor-pose";
 
 /** Per-hand measures from the asset, in the rig's bind axes. */
@@ -33,7 +38,7 @@ export interface RigMeasures {
   capTop: number[];
 }
 
-/** What the sailor is doing this frame, for checks and debugging. */
+/** What the sailor is doing this tick, for checks and debugging. */
 export interface SailorState {
   /** 0 crossing the middle … 1 seated on the side. */
   seat: number;
@@ -47,9 +52,9 @@ export interface SailorState {
   /** Athwartships position of the hips. */
   x: number;
   /**
-   * 0 when the pose drawn is the pose solved. Above zero the solved pose asked for more movement in the frame
+   * 0 when the pose drawn is the pose solved. Above zero the solved pose asked for more movement in the tick
    * than a body makes and the drawn one is following it: the largest turn still owed by a joint, radians, or
-   * the part of the frame's movement held back.
+   * the part of the tick's movement held back.
    */
   behind: number;
 }
@@ -89,8 +94,8 @@ const HIP_PACE = 1.9;
 const LEAN_PACE = 5.5;
 /**
  * The most the pose as drawn changes, whatever the solver asks for: any joint's turn in the boat's frame,
- * radians per second (23° in a 60 Hz frame); the hips' travel and either elbow's, metres per second (5.5 cm and
- * 7.5 cm in a 60 Hz frame). Sailing along the solved pose is inside these and is drawn as solved. A jump in what
+ * radians per second (23° in a tick); the hips' travel and either elbow's, metres per second (5.5 cm and
+ * 7.5 cm in a tick). Sailing along the solved pose is inside these and is drawn as solved. A jump in what
  * the sailor is asked to do (the helm centred in one tick, the boat righted and reset) is followed at this pace,
  * the hands leaving what they hold and coming back to it.
  */
@@ -143,6 +148,18 @@ const q2 = new Quaternion();
 const qIdeal = new Quaternion();
 const handRotation = new Quaternion();
 const palms = [new Vector3(), new Vector3()];
+// Seats, likewise: the one sat in this tick, and the two compared in pacing the weight (see pacedWeight).
+const seatInput: SeatInput = { weight: 0, fore: 0, windward: 1 };
+const seatNow = {} as SeatPose;
+const seatFrom = {} as SeatPose;
+const seatTo = {} as SeatPose;
+/** The seat for a weight, left in `into`. */
+function seatFor(weight: number, fore: number, windward: number, cockpit: Cockpit, into: SeatPose) {
+  seatInput.weight = weight;
+  seatInput.fore = fore;
+  seatInput.windward = windward;
+  return seatPose(seatInput, cockpit, into);
+}
 
 class Limb {
   readonly upperRest = new Vector3();
@@ -162,13 +179,13 @@ class Limb {
 }
 
 export class SailorRig {
-  /** Where the tiller extension and the mainsheet are held this frame, in the boat's frame. */
+  /** Where the tiller extension and the mainsheet are held this tick, in the boat's frame. */
   readonly tillerHand = new Vector3();
   readonly sheetHand = new Vector3();
   /** Top of the cap, in the boat's frame. */
   readonly headTop = new Vector3();
   readonly state: SailorState = { seat: 1, hike: 0, duck: 0, swim: 0, rightSteers: 1, x: 0, behind: 0 };
-  /** False draws each frame's solved pose as it is, however far it is from the last: for checks of the solver alone. */
+  /** False draws each tick's solved pose as it is, however far it is from the last: for checks of the solver alone. */
   follows = true;
 
   private readonly bones: Object3D[] = [];
@@ -182,9 +199,9 @@ export class SailorRig {
   private readonly grip: Vector3[];
   private readonly handFinger: Vector3[];
   private readonly handAcross: Vector3[];
-  // What carries each arm from one frame to the next: which way the elbow points (in the chest's frame), how the
+  // What carries each arm from one tick to the next: which way the elbow points (in the chest's frame), how the
   // hand is turned on the wrist (in the forearm's frame) and which way round it wraps what it holds. Each is
-  // kept twice, as it was last frame and as solved this frame, so the arms can be solved again within a frame.
+  // kept twice, as it was last tick and as solved this tick, so the arms can be solved again within a tick.
   private readonly elbowWas = [new Vector3(), new Vector3()];
   private readonly elbow = [new Vector3(), new Vector3()];
   private readonly wristWas = [new Quaternion(), new Quaternion()];
@@ -193,7 +210,7 @@ export class SailorRig {
   private readonly wrap = [1, 1];
   private readonly capTop = new Vector3();
   private readonly look = new Vector3(0, 0, -1);
-  // The pose as drawn last frame, which this frame's solved pose is followed from (see follow): each joint's
+  // The pose as drawn last tick, which this tick's solved pose is followed from (see follow): each joint's
   // rotation and place in the boat's frame. `aim` is scratch for the pose being tried.
   private readonly shownQ: Quaternion[] = [];
   private readonly shownP: Vector3[] = [];
@@ -213,11 +230,17 @@ export class SailorRig {
   private hauling = 0;
   private sink = 0;
   private tuck = 0;
+  /** False until a pose has been drawn that the next can carry on from. */
   private started = false;
+  /** The sim tick last posed for; not a number when there is none to carry on from. */
+  private tick = NaN;
   // Where the sim's weight was over the last moments, oldest first, for a sailor who moves after another.
   private readonly pastWeight = new Float32Array(PAST);
   private readonly pastStep = new Float32Array(PAST);
   private pastCount = 0;
+  /** The cockpit's measures where the sailor sits, for the fore-and-aft weight they were last worked out for. */
+  private cockpit: Cockpit | null = null;
+  private cockpitFore = NaN;
 
   /**
    * @param root an object whose descendants are the rig's joints, found by name
@@ -319,7 +342,7 @@ export class SailorRig {
    * is found to be over the head.
    * @param sink extra drop of the hips, metres
    * @param tuck extra forward fold of the back, radians
-   * @param glancing false on a repeat run, so the eased look direction moves once per frame
+   * @param glancing false on a repeat run, so the eased look direction moves once per tick
    */
   private poseTrunk(
     boat: Boat, time: number, step: number, seat: SeatPose, cockpit: Cockpit, lee: number, sink: number, tuck: number,
@@ -440,9 +463,9 @@ export class SailorRig {
   }
 
   /**
-   * Which way an arm's elbow points this frame, left in `pole`. It heads for the wanted direction (`pole` on
+   * Which way an arm's elbow points this tick, left in `pole`. It heads for the wanted direction (`pole` on
    * the way in) by turning about the line from shoulder to hand at a limited rate from where it pointed last
-   * frame, so the elbow never jumps: not when the wanted direction swings past the arm's own line, where a
+   * tick, so the elbow never jumps: not when the wanted direction swings past the arm's own line, where a
    * pole on its own picks an arbitrary side.
    */
   private swingElbow(i: number, shoulder: Vector3, target: Vector3, step: number) {
@@ -576,9 +599,9 @@ export class SailorRig {
 
   /**
    * Solves both arms for the trunk as it is posed: the steering hand to the tiller extension, the other to
-   * the mainsheet. Nothing here feeds one frame's solved joints into the next. Only the elbow's direction and
-   * the hand's turn on the wrist are carried over, each eased toward where this frame wants it; they are worked
-   * out from last frame's values every time, so this can be run again in the same frame.
+   * the mainsheet. Nothing here feeds one tick's solved joints into the next. Only the elbow's direction and
+   * the hand's turn on the wrist are carried over, each eased toward where this tick wants it; they are worked
+   * out from last tick's values every time, so this can be run again in the same tick.
    * @returns how far the hand on the extension is from its hold, metres, with the offset left in `missBy`
    */
   private poseArms(
@@ -676,7 +699,7 @@ export class SailorRig {
 
   /**
    * Places every joint from the hips and the joints' rotations for a pose part of the way (`part`, 0 … 1) from
-   * the one drawn last frame to the one aimed for, leaving it in `q` and `p`.
+   * the one drawn last tick to the one aimed for, leaving it in `q` and `p`.
    */
   private blend(part: number) {
     const pelvis = this.joint("pelvis");
@@ -689,12 +712,21 @@ export class SailorRig {
     }
   }
 
+  /** How far the further-travelling elbow is from where it was drawn, with the pose blended `part` of the way (see blend). */
+  private elbowTravel(part: number) {
+    this.blend(part);
+    return Math.max(
+      this.p[this.arms[0].middle].distanceTo(this.shownP[this.arms[0].middle]),
+      this.p[this.arms[1].middle].distanceTo(this.shownP[this.arms[1].middle]),
+    );
+  }
+
   /**
    * Draws the solved pose (in `q` and `p`) no faster than a body moves. Each joint turns toward its solved
    * rotation by at most TURN_LIMIT and the hips travel by at most HIP_LIMIT; if an elbow would still travel
    * further than ELBOW_LIMIT, the whole pose goes only as far toward the solved one as keeps it within that.
    * A pose solved within the limits is drawn exactly as solved. The joints are then placed from the hips out,
-   * so the skeleton stays whole; hands that could not keep up are, for those frames, off what they hold.
+   * so the skeleton stays whole; hands that could not keep up are, for those ticks, off what they hold.
    */
   private follow(step: number) {
     const pelvis = this.joint("pelvis");
@@ -715,19 +747,12 @@ export class SailorRig {
       const most = HIP_LIMIT * step;
       if (travel > most) this.aimHips.copy(this.shownP[pelvis]).lerp(this.p[pelvis], most / travel);
       const reach = ELBOW_LIMIT * step;
-      const elbows = (part: number) => {
-        this.blend(part);
-        return Math.max(
-          this.p[this.arms[0].middle].distanceTo(this.shownP[this.arms[0].middle]),
-          this.p[this.arms[1].middle].distanceTo(this.shownP[this.arms[1].middle]),
-        );
-      };
-      if (elbows(1) > reach) {
+      if (this.elbowTravel(1) > reach) {
         let low = 0;
         let high = 1;
         for (let i = 0; i < 7; i++) {
           const part = (low + high) / 2;
-          if (elbows(part) > reach) high = part;
+          if (this.elbowTravel(part) > reach) high = part;
           else low = part;
         }
         this.blend(low);
@@ -741,7 +766,7 @@ export class SailorRig {
     }
   }
 
-  /** The weight as it was `ago` seconds earlier: this frame's is remembered and the oldest still needed returned. */
+  /** The weight as it was `ago` seconds earlier: this tick's is remembered and the oldest still needed returned. */
   private earlier(weight: number, ago: number, step: number) {
     if (this.pastCount === PAST) {
       this.pastWeight.copyWithin(0, 1);
@@ -763,42 +788,110 @@ export class SailorRig {
   }
 
   /**
-   * How far the sailor's place in the boat may go this frame toward where the sim's weight is: all the way,
+   * How far the sailor's place in the boat may go this tick toward where the sim's weight is: all the way,
    * unless that moves the hips or turns the trunk faster than a body crosses a boat. Then only as far as that
    * pace allows, so a weight thrown across in a quarter of a second is followed by a sailor who takes half a
    * second and more, along the same path.
    */
-  private pacedWeight(wanted: number, fore: number, windward: number, step: number) {
-    if (!this.started || step <= 0) return wanted;
-    const cockpit = this.cockpitAt(fore);
-    const from = seatPose({ weight: this.weight, fore, windward }, cockpit);
-    const hips = HIP_PACE * step;
-    const lean = LEAN_PACE * step;
-    const within = (weight: number) => {
-      const to = seatPose({ weight, fore, windward }, cockpit);
-      // The chest's direction over the water is what turns: facing is measured from the bow on either side.
-      const turned = Math.abs(to.side * to.facing - from.side * from.facing);
-      return Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) <= hips && turned <= lean
-        && Math.abs(to.side * to.leanOut - from.side * from.leanOut) <= lean && Math.abs(to.leanForward - from.leanForward) <= lean;
-    };
-    if (within(wanted)) return wanted;
+  private pacedWeight(wanted: number, cockpit: Cockpit, fore: number, windward: number, step: number) {
+    if (!this.started) return wanted;
+    seatFor(this.weight, fore, windward, cockpit, seatFrom);
+    if (this.withinPace(wanted, cockpit, fore, windward, step)) return wanted;
     let low = this.weight;
     let high = wanted;
     for (let i = 0; i < 8; i++) {
       const middle = (low + high) / 2;
-      if (within(middle)) low = middle;
+      if (this.withinPace(middle, cockpit, fore, windward, step)) low = middle;
       else high = middle;
     }
     return low;
   }
 
+  /** Whether the seat for `weight` is within a tick's movement of the seat the sailor is in (in `seatFrom`). */
+  private withinPace(weight: number, cockpit: Cockpit, fore: number, windward: number, step: number) {
+    const from = seatFrom;
+    const to = seatFor(weight, fore, windward, cockpit, seatTo);
+    const hips = HIP_PACE * step;
+    const lean = LEAN_PACE * step;
+    // The chest's direction over the water is what turns: facing is measured from the bow on either side.
+    const turned = Math.abs(to.side * to.facing - from.side * from.facing);
+    return Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) <= hips && turned <= lean
+      && Math.abs(to.side * to.leanOut - from.side * from.leanOut) <= lean && Math.abs(to.leanForward - from.leanForward) <= lean;
+  }
+
+  /** Forgets the poses drawn so far: the next is the pose its own sim state asks for, as the first one was. */
+  restart() {
+    this.tick = NaN;
+  }
+
   /**
-   * Poses the sailor from the sim state.
+   * What the next pose carries on from: every value a step reads that an earlier step left, as a list of
+   * numbers. After `recall` of a list the rig goes on exactly as it did from the tick the list was made at,
+   * which is how a replay taken back to a tick shows the sailor live play showed there. The joints themselves
+   * are not put back: they are as drawn from the next step on.
+   */
+  remember(): number[] {
+    const tape: number[] = [];
+    this.memory(tape, false);
+    return tape;
+  }
+
+  recall(tape: readonly number[]) {
+    this.memory(tape as number[], true);
+  }
+
+  /** Writes what is carried from tick to tick to `tape`, or reads it back: one walk for both, so neither can miss a value. */
+  private memory(tape: number[], back: boolean) {
+    let at = 0;
+    const n = (value: number) => (back ? tape[at++] : (tape[at++] = value));
+    const v = (vector: Vector3) => vector.set(n(vector.x), n(vector.y), n(vector.z));
+    const q = (turn: Quaternion) => turn.set(n(turn.x), n(turn.y), n(turn.z), n(turn.w));
+    this.tick = n(this.tick);
+    this.started = n(+this.started) > 0;
+    this.weight = n(this.weight);
+    this.duck = n(this.duck);
+    this.duckWanted = n(this.duckWanted);
+    this.swim = n(this.swim);
+    this.rightSteers = n(+this.rightSteers) > 0;
+    this.swap = n(this.swap);
+    this.handsMix = n(this.handsMix);
+    this.boomRate = n(this.boomRate);
+    this.lastBoom = n(this.lastBoom);
+    this.lastSheet = n(this.lastSheet);
+    this.hauling = n(this.hauling);
+    this.sink = n(this.sink);
+    this.tuck = n(this.tuck);
+    v(this.look);
+    for (let i = 0; i < 2; i++) {
+      v(this.elbowWas[i]);
+      q(this.wristWas[i]);
+      this.wrapWas[i] = n(this.wrapWas[i]);
+    }
+    for (let i = 0; i < this.bones.length; i++) {
+      q(this.shownQ[i]);
+      v(this.shownP[i]);
+    }
+    this.pastCount = n(this.pastCount);
+    for (let i = 0; i < this.pastCount; i++) {
+      this.pastWeight[i] = n(this.pastWeight[i]);
+      this.pastStep[i] = n(this.pastStep[i]);
+    }
+  }
+
+  /**
+   * Poses the sailor from the sim state at a sim tick. The pose carries on from the one for the tick before:
+   * called for every tick in turn, what is drawn at a tick depends on the race up to it and on nothing else.
+   * For any other tick (the first, or after a jump in a replay) there is no pose to carry on from, and the
+   * sailor is drawn as that tick's state alone asks.
+   * @param tick the sim tick `boat` is the state of
    * @param tillerTip end of the tiller, where the extension is hinged
    * @param sheetBlock the boom block the mainsheet comes down from
    */
-  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
-    const step = Math.min(0.1, Math.max(0, dt));
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    if (tick !== this.tick + 1) this.started = false;
+    this.tick = tick;
+    const step = TICK;
+    const time = tick / TICK_RATE;
     const windward = boat.tack === "port" ? -1 : 1;
     const recovering = boat.recover > 0;
 
@@ -809,23 +902,34 @@ export class SailorRig {
       const resetTack = tackForWind(boat.from, wrap(courseHeading + (boat.phase === 2 ? 180 : 0)), boat.tack);
       weightWanted = (resetTack === "port" ? -1 : 1) * SEATED_WEIGHT;
     }
-    const cockpit = this.cockpitAt(boat.fore);
+    // The cockpit's measures change only as the weight goes fore and aft: worked out again then, kept otherwise.
+    if (boat.fore !== this.cockpitFore) {
+      this.cockpit = this.cockpitAt(boat.fore);
+      this.cockpitFore = boat.fore;
+    }
+    const cockpit = this.cockpit!;
     if (!this.started) this.pastCount = 0;
     if (cockpit.follows) weightWanted = this.earlier(weightWanted, cockpit.follows, step);
     if (!this.started) {
+      // Nothing to carry on from: everything eased from tick to tick starts where this tick's state puts it.
       this.weight = weightWanted;
       this.lastBoom = boat.boom;
       this.lastSheet = boat.sheet;
       this.rightSteers = weightWanted < 0;
       this.swap = this.rightSteers ? 1 : 0;
+      this.boomRate = 0;
+      this.hauling = 0;
+      this.swim = inWater(boat.recover);
+      this.sink = 0;
+      this.tuck = 0;
     }
-    this.weight = this.pacedWeight(ease(this.weight, weightWanted, recovering ? 5 : 14, step), boat.fore, windward, step);
-    if (step > 0) this.boomRate = ease(this.boomRate, (boat.boom - this.lastBoom) / step, 18, step);
+    this.weight = this.pacedWeight(ease(this.weight, weightWanted, recovering ? 5 : 14, step), cockpit, boat.fore, windward, step);
+    this.boomRate = ease(this.boomRate, (boat.boom - this.lastBoom) / step, 18, step);
     this.lastBoom = boat.boom;
     this.swim = ease(this.swim, inWater(boat.recover), 12, step);
     const swim = this.swim;
 
-    const seat = seatPose({ weight: this.weight, fore: boat.fore, windward }, cockpit);
+    const seat = seatFor(this.weight, boat.fore, windward, cockpit, seatNow);
     const side = seat.side;
 
     // ── Duck: is the boom at (or about to be at) the head of the un-ducked pose? ──
@@ -844,6 +948,7 @@ export class SailorRig {
     // Coming back aboard after a capsize is done low too, under the boom, before sitting up.
     const low = Math.max(threat, smoothstep(0.03, 0.3, swim));
     // Eased twice, so the duck starts and ends gently instead of snapping.
+    if (!this.started) this.duckWanted = this.duck = low;
     this.duckWanted = ease(this.duckWanted, low, low > this.duckWanted ? 18 : 7, step);
     this.duck = ease(this.duck, this.duckWanted, this.duckWanted > this.duck ? 18 : 7, step);
     const duck = this.duck;
@@ -868,13 +973,13 @@ export class SailorRig {
       this.swap += Math.sign(swapWanted - this.swap) * Math.min(Math.abs(swapWanted - this.swap), step / 0.75);
     }
     // Hauling in shows as the sheet hand pulling back toward the chest.
-    const rate = step > 0 ? (boat.sheet - this.lastSheet) / step : 0;
+    const rate = (boat.sheet - this.lastSheet) / step;
     this.lastSheet = boat.sheet;
     this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, step);
     const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
 
     // The trunk and the arms are settled together, a few passes at most.
-    // How far the head may be pressed down this frame ahead of the boom: a quick movement, not a jump.
+    // How far the head may be pressed down this tick ahead of the boom: a quick movement, not a jump.
     let sinkLeft = this.started ? 3 * step : Infinity;
     let tuckLeft = this.started ? 9 * step : Infinity;
     for (let ducks = 0, leans = 0; ;) {

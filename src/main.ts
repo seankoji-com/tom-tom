@@ -14,6 +14,7 @@ import { bindFeelMode, syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
+import { PoseTrack } from "./render/pose-track";
 import { toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel } from "./render/sabot/sailor";
@@ -75,17 +76,20 @@ world.environment.ready.then(
 );
 
 let race: RaceState = createRace();
+const views: BoatView[] = [];
+/** Keeps the sailors in the boat models posed tick by tick, for the race sailed and for its replay. */
+const poses = new PoseTrack(() => views);
 const review = bindReview(canvas, chase, () => restart(), () => {
   hudClock = Infinity;
   sound.reset();
-});
+}, poses.replay);
 const displayedRace = (): RaceState => ladder?.run?.state ?? review.state ?? race;
 const sound = bindAudio(quality, displayedRace);
 const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
 let coach = new CoachMemory();
 let moments = new MomentLog(race);
-const views: BoatView[] = [createBoatModel({ kind: "tomtom" }, quality)];
+views.push(createBoatModel({ kind: "tomtom" }, quality));
 world.scene.add(views[0].group);
 /** Sail numbers/names of the rival models currently in the scene. */
 let rivalKey = "";
@@ -115,8 +119,21 @@ function syncRivalViews(state: RaceState) {
     world.scene.remove(view.group);
     view.dispose();
   }
+  poses.forget();
 }
 syncRivalViews(race);
+
+/**
+ * Poses the sailors for the tick the race being sailed has reached: a challenge run when one is on, the live
+ * race otherwise. Their poses carry on from tick to tick, so this follows every sim step (see PoseTrack); a
+ * replay poses its own ticks through `poses.replay`.
+ */
+function poseSailed() {
+  const run = ladder?.run;
+  if (run) poses.sail(run.state, run.rivals);
+  else poses.sail(race, race.rivals, true);
+}
+poseSailed();
 
 // Pending events are applied when the sim reaches their tick (input for a tick applies before its step).
 let pending: InputEvent[] = [];
@@ -146,6 +163,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   raceOptions = { startMode, series: options?.series ?? series };
   race = createRace(raceOptions);
   syncRivalViews(race);
+  poseSailed();
   coach = new CoachMemory();
   moments = new MomentLog(race);
   ghost.reset();
@@ -250,10 +268,14 @@ function frame(now: number) {
   let steps = 0;
   while (accumulator >= TICK && steps < 8) {
     step();
+    // The sailors are posed for every sim tick, not once a frame, so a pose never depends on the display rate.
+    poseSailed();
     accumulator -= TICK;
     steps++;
   }
   if (steps === 8) accumulator = 0; // drop time rather than spiral after a long stall
+  // A race or challenge run that has only just come on is posed as it stands; a replay poses its own ticks.
+  if (!review.state) poseSailed();
 
   // Camera first: the water grid and wake mask are positioned around it.
   const shown = displayedRace();
@@ -554,6 +576,7 @@ window.__tomtom = {
     views[0].dispose();
     views[0] = view;
     world.scene.add(view.group);
+    poses.forget();
   },
   look: (view, boat) => {
     debugCam = view;

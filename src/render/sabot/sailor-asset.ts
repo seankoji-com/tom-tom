@@ -167,8 +167,9 @@ export class RiggedSailor {
     this.hands = asset.measures.hands;
   }
 
-  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
-    this.rig.update(boat, time, dt, tillerTip, sheetBlock);
+  /** Poses the sailor for a sim tick (see SailorRig.step). */
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    this.rig.step(boat, tick, tillerTip, sheetBlock);
   }
 
   /**

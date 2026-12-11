@@ -13,11 +13,11 @@ import { gearPoints } from "./helpers/sailor-harness";
 const tillerTip = new Vector3();
 const sheetBlock = new Vector3();
 
-/** Poses a stand-in for a second or so of a sailing state, as the boat model does each frame. */
-function posed<T extends { update: Sailor["update"] }>(sailor: T, change: Partial<Boat>) {
+/** Poses a stand-in for a second or so of a sailing state, as the boat model does each sim tick. */
+function posed<T extends { step: Sailor["step"] }>(sailor: T, change: Partial<Boat>) {
   const boat = { ...makeBoat(), ...change };
   gearPoints(boat, tillerTip, sheetBlock);
-  for (let i = 0; i < 60; i++) sailor.update(boat, i / 60, 1 / 60, tillerTip, sheetBlock);
+  for (let i = 0; i < 60; i++) sailor.step(boat, i, tillerTip, sheetBlock);
   return sailor;
 }
 

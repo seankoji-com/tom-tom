@@ -1,7 +1,9 @@
 // Australian Sabot model: Tom Tom in its own livery, and each rival painted as its club boat.
 // Contract (keep stable for main.ts):
 //   createBoatModel(livery, quality) → BoatView, whose group is added to the scene by main.ts.
-//   BoatView.update(boat, frame): called once per rendered frame with the latest sim state.
+//   BoatView.step(boat, tick): called once for every sim tick the boat is shown through, with that tick's state.
+//     It poses the sailors, whose poses carry on from tick to tick.
+//   BoatView.update(boat, frame): called once per rendered frame with the latest sim state. It draws.
 // Orientation rules are in ./frame.ts. The parts live in ./sabot/.
 import {
   AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
@@ -22,7 +24,7 @@ import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
 import { Ropes } from "./sabot/rope";
 import { Sail } from "./sabot/sail";
-import { Sailor, TOBY_KIT, type SailorKit } from "./sabot/sailor";
+import { Sailor, TOBY_KIT, type SailorKit, type SailorMemory } from "./sabot/sailor";
 import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
@@ -59,8 +61,31 @@ export interface BoatView {
   style(apply: (mesh: Mesh) => void): void;
   /** The two ends of the tiller extension as it is drawn, in the boat's frame, for checks. */
   extensionRod(from: Vector3, to: Vector3): void;
+  /**
+   * Poses the sailors for a sim tick, from that tick's state. Their poses carry on from the tick before, so
+   * this is called for every tick in turn, however many of them a rendered frame covers; then what is drawn at
+   * a tick is the same at any display rate. After a jump to another tick the sailors start afresh from it.
+   */
+  step(boat: Boat, tick: number): void;
+  /** Forgets the sailors' poses so far: for when the model is given another race to show. */
+  restart(): void;
+  /**
+   * What the sailors' next poses carry on from, to be put back with `recall`: the model then goes on from the
+   * tick it was remembered at as it did then. `recalls` says whether it can be put back, which it cannot once
+   * a sailor is another model than the one that remembered (the rigged one having loaded since).
+   */
+  remember(): BoatMemory;
+  recalls(memory: BoatMemory): boolean;
+  recall(memory: BoatMemory): void;
+  /** Draws the boat for a rendered frame. The sailors are drawn as last posed by `step`. */
   update(boat: Boat, frame: BoatFrame): void;
   dispose(): void;
+}
+
+/** A boat model's pose memory: its helm's and, in a two-up boat, its crew's. */
+export interface BoatMemory {
+  helm: SailorMemory;
+  crew: SailorMemory | null;
 }
 
 export interface BoatOptions {
@@ -243,6 +268,16 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   let lastHeel = 0;
   const phase = serial * 1.9;
 
+  /** Key points of the gear in the hull frame for a sailing state: the boom's end and sheet block, the tiller's end. */
+  const gear = (boat: Boat) => {
+    const sin = Math.sin(boat.boom);
+    const cos = Math.cos(boat.boom);
+    const helm = boat.steer * RUDDER_MAX;
+    boomEnd.set(sin * SHEET_END, BOOM_Y - 0.075, MAST_Z + cos * SHEET_END);
+    boomMid.set(sin * SHEET_MID, BOOM_Y - 0.075, MAST_Z + cos * SHEET_MID);
+    tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
+  };
+
   return {
     group,
     sailor,
@@ -258,6 +293,21 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     extensionRod(from, to) {
       from.copy(extension.position);
       to.set(0, extension.scale.y * EXTENSION_LEN, 0).applyQuaternion(extension.quaternion).add(from);
+    },
+    step(boat, tick) {
+      gear(boat);
+      sailor.step(boat, tick, tillerTip, boomMid);
+      crew?.step(boat, tick, tillerTip, boomMid);
+    },
+    restart() {
+      sailor.restart();
+      crew?.restart();
+    },
+    remember: () => ({ helm: sailor.remember(), crew: crew?.remember() ?? null }),
+    recalls: (memory) => sailor.recalls(memory.helm) && (crew === null ? memory.crew === null : memory.crew !== null && crew.recalls(memory.crew)),
+    recall(memory) {
+      sailor.recall(memory.helm);
+      if (memory.crew) crew?.recall(memory.crew);
     },
     update(boat, frame) {
       const { time, dt } = frame;
@@ -303,15 +353,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       rudder.rotation.y = helm;
       centreboard.position.y = boat.board * BOARD_TRAVEL;
 
-      // Key points in the hull frame.
-      const sin = Math.sin(boat.boom);
-      const cos = Math.cos(boat.boom);
-      boomEnd.set(sin * SHEET_END, BOOM_Y - 0.075, MAST_Z + cos * SHEET_END);
-      boomMid.set(sin * SHEET_MID, BOOM_Y - 0.075, MAST_Z + cos * SHEET_MID);
-      tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
-
-      sailor.update(boat, time, dt, tillerTip, boomMid);
-      crew?.update(boat, time, dt, tillerTip, boomMid);
+      // The sailors were posed by step(), tick by tick; one with no pose yet is given this state's.
+      gear(boat);
+      sailor.ready(boat, tillerTip, boomMid);
+      crew?.ready(boat, tillerTip, boomMid);
 
       // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
       aim.copy(sailor.tillerHand).sub(tillerTip);

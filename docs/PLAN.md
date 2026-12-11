@@ -77,6 +77,11 @@ Second review (2026-12-12): Sol 6.2, FIX-FIRST, on the fixes and the M7 crew. Fi
 - **Stand-in crew.** The capsule sailor has a crew pose (`tests/sailor-standin.test.ts`).
 - **Liveries cost test.** Painted and plain runs alternate, and the renderer's submission is timed on its own (`window.__tomtom.renderMs`).
 
+Re-check (2026-12-12): Sol 6.2 found two follow-ups in those fixes. Fixed by Fable 5.2 on `t3/fix-replay-pose-drift`:
+
+- **Replay pose drift.** The pose kept its history by rendered frames, so the sailor at a tick depended on the display rate and on how a replay got there. Going back to tick 673 of a paused capsize replay drew the cap 33 cm from live play in the test harness (56 cm in the review), and across 30, 60 and 144 Hz the cap moved up to 20 cm. The pose now steps once per sim tick. Live play keeps how each sailor stood every 120 ticks, and a replay that jumps picks up from the mark before. `tests/sailor-replay.test.ts` holds all of these to 1 mm, and `tests/e2e/sailor.spec.ts` takes the game's own replay to five ticks of a capsize. Details: `docs/sailor-pipeline.md`, "Posed by sim tick".
+- **Allocations.** Pacing the weight made up to eleven seat poses and a cockpit per sailor per frame. The rig now reuses three seat poses, hands the pacing the cockpit already worked out, and works the cockpit out again only when the weight moves fore or aft.
+
 ### M4 — Lane Cove River in 3D (built 2026-12-11; merged 2026-12-12; review fixes in progress)
 Club, wharf, moorings, the far bank with jacarandas and terracotta roofs; time-of-day light. Built from OpenStreetMap (ODbL, credited) and free elevation data, baked into the repo. Decided: no wind shadow in the sim near the banks (the owner removed gusts as too hard); calmer-looking water near the windward bank is a visual only.
 
