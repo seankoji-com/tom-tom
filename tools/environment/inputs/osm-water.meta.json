@@ -1,0 +1,5 @@
+{
+  "endpoint": "https://overpass.openstreetmap.fr/api/interpreter",
+  "snapshot": "live",
+  "query": "[out:json][timeout:170][maxsize:1073741824];\n(\n  relation[\"natural\"~\"^(water|bay|coastline)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  relation[\"waterway\"=\"riverbank\"](-33.85432,151.14503,-33.82018,151.19477);\n  relation[\"place\"~\"^(island|islet)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"place\"~\"^(island|islet)$\"](-33.85432,151.14503,-33.82018,151.19477);\n);\nout body geom(-33.85432,151.14503,-33.82018,151.19477);"
+}

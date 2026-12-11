@@ -43,13 +43,148 @@ test("river scenery from the chase and scenery cameras", async ({ page }, testIn
   expect(info.environment.sunAzimuth).toBeLessThan(295);
   expect(info.environment.sunElevation).toBeGreaterThan(45);
 
-  for (const view of ["club", "aerial", "across", "mark"]) {
+  // "maskedge" looks along the west edge of the water's shore mask, where shelter used to stop at a straight line.
+  for (const view of ["club", "aerial", "across", "mark", "maskedge"]) {
     await open(page, `quality=${quality}&debugCam=${view}`);
     await page.screenshot({ path: prefix + view + ".png" });
     const calls = await page.evaluate(() => window.__tomtom.renderInfo().calls);
     expect(calls, view + " draw calls").toBeLessThanOrEqual(DRAW_CALL_BUDGET);
   }
   expect(errors).toEqual([]);
+});
+
+// The flat far-water sheet lies 0.2 m under the surface, and a heeled hull's floor dips below it.
+// The animated water skips cockpit pixels (the stencil lid); the sheet must too, or it paints flat
+// water inside the boat. The hook draws the frame with and without the sheet and counts the pixels
+// around Tom Tom that differ.
+test("far water stays out of a heeled cockpit", async ({ page }, testInfo) => {
+  const errors = watchErrors(page);
+  const quality = testInfo.project.name.includes("low") ? "low" : "high";
+  for (const { heel, camera } of [
+    { heel: 35, camera: "" }, { heel: -35, camera: "" }, { heel: 35, camera: "cockpit" }, { heel: -35, camera: "portquarter" },
+  ]) {
+    await open(page, `quality=${quality}&debugHeel=${heel}` + (camera ? `&debugCam=${camera}` : ""));
+    const tilt = await page.evaluate(() => window.__tomtom.playerTiltDeg());
+    expect(tilt, `drawn heel for ${heel}°`).toBeGreaterThan(30);
+    const leak = await page.evaluate(() => window.__tomtom.farWaterLeak());
+    expect(leak, "scenery loaded").not.toBeNull();
+    // The box holds the whole boat, so the check is looking at the cockpit.
+    expect(leak!.box).toBeGreaterThan(20_000);
+    expect(leak!.pixels, `far-water pixels inside the hull at ${heel}° heel, ${camera || "chase"} camera`).toBe(0);
+    await page.screenshot({ path: `${shots}scenery-${quality}-heeled-${heel > 0 ? "starboard" : "port"}-${camera || "chase"}.png` });
+  }
+  expect(errors).toEqual([]);
+});
+
+// The map licence asks for a visible credit and a route to the licence. The credit line links to
+// OpenStreetMap's copyright page and to the credits page that ships with the game.
+test("credit links lead to the licence and the full credits", async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name.includes("low"), "the page furniture is the same at both quality levels");
+  const errors = watchErrors(page);
+  await open(page, "quality=low");
+
+  const osm = page.locator('#credit a[href="https://www.openstreetmap.org/copyright"]');
+  await expect(osm).toBeVisible();
+  await expect(osm).toHaveText("© OpenStreetMap contributors");
+  await expect(osm).toHaveAttribute("target", "_blank");
+  await expect(osm).toHaveAttribute("rel", /noopener/);
+  await expect(page.locator("#credit")).toContainText("Terrain: Mapzen");
+  const credits = page.locator("#credits-link");
+  await expect(credits).toHaveText("Credits");
+  await expect(credits).toHaveAttribute("href", "credits.html");
+
+  // The manifest the game ships names the licence by URI and points at the credits page.
+  const sources = await page.evaluate(async () => (await (await fetch("environment/lane-cove.json")).json()).sources);
+  expect(sources.osm.licenceUrl).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+  expect(sources.osm.attributionUrl).toBe("https://www.openstreetmap.org/copyright");
+  expect(sources.credits).toBe("credits.html");
+
+  // Credits opens in its own tab, so the race is not thrown away.
+  const [creditsPage] = await Promise.all([context.waitForEvent("page"), credits.click()]);
+  await creditsPage.waitForLoadState();
+  expect(new URL(creditsPage.url()).pathname).toBe("/credits.html");
+  await expect(creditsPage.locator('a[href="https://opendatacommons.org/licenses/odbl/1-0/"]')).toBeVisible();
+  await expect(creditsPage.locator('a[href="https://www.openstreetmap.org/copyright"]')).toHaveText("© OpenStreetMap contributors");
+  await expect(creditsPage.locator('a[href="https://creativecommons.org/publicdomain/zero/1.0/"]')).toBeVisible();
+  await expect(creditsPage.locator('a[href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md"]')).toBeVisible();
+  for (const text of ["MakeHuman", "Mapzen", "Geoscience Australia", "U.S. Geological Survey", "ODbL", "lane-cove-river-view.jpg"]) {
+    await expect(creditsPage.locator("body")).toContainText(text);
+  }
+  await creditsPage.screenshot({ path: shots + "credits-page.png", fullPage: true });
+  await creditsPage.close();
+
+  // Back in the game the link has given up the keyboard: Enter and Space do not open it again,
+  // and the helm still answers.
+  await page.bringToFront();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.waitForFunction(() => window.__tomtom.state().countdown === 0, undefined, { timeout: 15_000 });
+  await page.keyboard.press("Enter");
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => [...window.__tomtom.state().held])).toContain("ArrowRight");
+  await page.keyboard.up("ArrowRight");
+  expect(context.pages().length).toBe(1);
+
+  // With touch pads on, both links stay clear of them at phone and tablet sizes, either way up.
+  for (const [width, height] of [[390, 844], [844, 390], [667, 375], [1024, 768]]) {
+    await page.setViewportSize({ width, height });
+    await open(page, "quality=low&touch=1");
+    const boxes = await page.evaluate(() => {
+      const box = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      };
+      return {
+        links: [...document.querySelectorAll("#credit a")].map(box),
+        pads: [...document.querySelectorAll(".pads")].map(box),
+        buttons: [...document.querySelectorAll("#feel-toggle, #windclock, #top .card, #controls .card")]
+          .filter((element) => getComputedStyle(element).display !== "none" && (element as HTMLElement).offsetParent !== null)
+          .map(box),
+      };
+    });
+    expect(boxes.links.length).toBe(2);
+    expect(boxes.pads.length).toBe(2);
+    const gap = (a: (typeof boxes.links)[number], b: (typeof boxes.links)[number]) =>
+      Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+    for (const link of boxes.links) {
+      const where = `${width}×${height} link at ${Math.round(link.left)},${Math.round(link.top)}`;
+      expect(link.left, where).toBeGreaterThanOrEqual(0);
+      expect(link.right, where).toBeLessThanOrEqual(width);
+      expect(link.top, where).toBeGreaterThanOrEqual(0);
+      expect(link.bottom, where).toBeLessThanOrEqual(height);
+      for (const pad of boxes.pads) expect(gap(link, pad), where + " to a touch pad").toBeGreaterThanOrEqual(8);
+      for (const button of boxes.buttons) expect(gap(link, button), where + " to a HUD card").toBeGreaterThanOrEqual(0);
+    }
+    await page.screenshot({ path: `${shots}credit-touch-${width}x${height}.png` });
+  }
+  expect(errors).toEqual([]);
+});
+
+// A stale or damaged download must not take the game down with it: the scenery is left out and
+// the race still runs on open water.
+test("the game runs without scenery when the baked data is invalid", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.includes("low"), "loading is the same at both quality levels");
+  const errors = watchErrors(page);
+  await page.route("**/environment/lane-cove.json", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), version: 99 } });
+  });
+  await page.goto("/?quality=low");
+  await page.waitForFunction(() => window.__tomtom?.frames() > 60, null, { timeout: 30_000 });
+  const before = await page.evaluate(() => ({ frames: window.__tomtom.frames(), environment: window.__tomtom.environment() }));
+  expect(before.environment.ready).toBe(false);
+  expect(before.environment.trees).toBeUndefined();
+  await page.waitForFunction(() => window.__tomtom.state().countdown === 0, undefined, { timeout: 15_000 });
+  await page.waitForTimeout(500);
+  const after = await page.evaluate(() => ({ frames: window.__tomtom.frames(), tick: window.__tomtom.state().tick, leak: window.__tomtom.farWaterLeak() }));
+  expect(after.frames).toBeGreaterThan(before.frames);
+  expect(after.tick).toBeGreaterThan(0);
+  expect(after.leak).toBeNull();
+  // One logged explanation, and nothing else went wrong.
+  expect(errors.length).toBe(1);
+  expect(errors[0]).toContain("The river scenery failed to load");
+  expect(errors[0]).toContain("manifest version 99 is not supported");
+  await page.screenshot({ path: shots + "scenery-rejected.png" });
 });
 
 // Opt-in, like the frame-rate sample: PERF=1 npx playwright test tests/e2e/scenery.spec.ts

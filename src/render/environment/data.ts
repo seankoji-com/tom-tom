@@ -117,10 +117,134 @@ export interface EnvironmentData {
   ground(x: number, z: number): number;
 }
 
+/** The manifest layout this build reads. The bake raises it when the layout changes. */
+export const ENVIRONMENT_VERSION = 1;
+/** Bytes per record, as written by tools/environment/bake.mjs and read by trees.ts, houses.ts and shore.ts. */
+const TREE_BYTES = 8;
+const BUILDING_BYTES = 14;
+const CHAIN_HEADER_BYTES = 4;
+const SHORE_POINT_BYTES = 8;
+
+function fail(problem: string): never {
+  throw new Error("environment data: " + problem);
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const isSize = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
+
+/**
+ * Checks the manifest against the binary before anything is built from them: the version, each
+ * section's place and size, and the record counts. Throws on the first problem, so a stale or
+ * truncated download leaves the game without scenery instead of with a broken river.
+ */
+export function validateEnvironment(manifest: unknown, buffer: ArrayBuffer): asserts manifest is Manifest {
+  if (!isRecord(manifest)) fail("the manifest is not an object");
+  if (manifest.version !== ENVIRONMENT_VERSION) {
+    fail(`manifest version ${String(manifest.version)} is not supported (this build reads version ${ENVIRONMENT_VERSION})`);
+  }
+  const sections = manifest.sections;
+  if (!isRecord(sections)) fail("the manifest has no sections");
+
+  const spans: { name: string; offset: number; end: number }[] = [];
+  const section = (name: string) => {
+    const entry = sections[name];
+    if (!isRecord(entry)) fail(`section ${name} is missing`);
+    const { offset, bytes } = entry;
+    if (!isCount(offset) || !isCount(bytes)) fail(`section ${name} has no valid offset and size`);
+    if (offset + bytes > buffer.byteLength) {
+      fail(`section ${name} needs bytes ${offset} to ${offset + bytes}, but the data file has ${buffer.byteLength}`);
+    }
+    spans.push({ name, offset, end: offset + bytes });
+    return entry as Record<string, unknown> & { offset: number; bytes: number };
+  };
+  const sized = (name: string, bytes: number, expected: number, what: string) => {
+    if (bytes !== expected) fail(`section ${name} holds ${bytes} bytes, but ${what} needs ${expected}`);
+  };
+  const heights = (name: string) => {
+    const grid = section(name);
+    const { nx, nz, cell, step, offsetMetres, west, east, south, north } = grid;
+    if (!isCount(nx) || !isCount(nz) || nx < 2 || nz < 2) fail(`section ${name} has no valid grid size`);
+    if (!isSize(cell) || !isSize(step) || typeof offsetMetres !== "number" || !Number.isFinite(offsetMetres)) {
+      fail(`section ${name} has no valid cell size or height scale`);
+    }
+    for (const edge of [west, east, south, north]) {
+      if (typeof edge !== "number" || !Number.isFinite(edge)) fail(`section ${name} has no valid extent`);
+    }
+    if (Math.abs((west as number) + (nx - 1) * cell - (east as number)) > cell / 2 ||
+        Math.abs((south as number) + (nz - 1) * cell - (north as number)) > cell / 2) {
+      fail(`section ${name} has a ${nx} by ${nz} grid that does not span its extent`);
+    }
+    sized(name, grid.bytes, nx * nz * 2, `a ${nx} by ${nz} height grid`);
+    return { nx, nz };
+  };
+  const records = (name: string, stride: number) => {
+    const entry = section(name);
+    if (entry.stride !== stride) fail(`section ${name} has ${String(entry.stride)}-byte records, but this build reads ${stride}-byte records`);
+    if (!isCount(entry.count)) fail(`section ${name} has no valid record count`);
+    sized(name, entry.bytes, entry.count * stride, `${entry.count} records`);
+  };
+
+  const near = heights("nearHeights");
+  sized("nearCover", section("nearCover").bytes, near.nx * near.nz, "one byte per near-grid vertex");
+  heights("farHeights");
+
+  const mask = section("shoreMask");
+  if (!isCount(mask.width) || !isCount(mask.height) || mask.width < 1 || mask.height < 1) fail("section shoreMask has no valid texture size");
+  if (!isSize(mask.cell) || !isSize(mask.distanceRange) || typeof mask.west !== "number" || typeof mask.south !== "number" ||
+      !Number.isFinite(mask.west) || !Number.isFinite(mask.south)) {
+    fail("section shoreMask has no valid placement");
+  }
+  sized("shoreMask", mask.bytes, mask.width * mask.height * 2, `a ${mask.width} by ${mask.height} two-channel texture`);
+
+  records("trees", TREE_BYTES);
+  records("buildings", BUILDING_BYTES);
+
+  const shoreline = section("shoreline");
+  if (!isCount(shoreline.chains) || !isCount(shoreline.points)) fail("section shoreline has no valid chain and point counts");
+  sized("shoreline", shoreline.bytes, shoreline.chains * CHAIN_HEADER_BYTES + shoreline.points * SHORE_POINT_BYTES,
+    `${shoreline.chains} chains of ${shoreline.points} points`);
+  // Each chain says how many points follow it; together they must use the section exactly.
+  const chainView = new DataView(buffer, shoreline.offset, shoreline.bytes);
+  let at = 0;
+  let points = 0;
+  for (let chain = 0; chain < shoreline.chains; chain++) {
+    if (at + CHAIN_HEADER_BYTES > shoreline.bytes) fail(`shoreline chain ${chain} starts past the end of its section`);
+    const count = chainView.getUint16(at, true);
+    points += count;
+    at += CHAIN_HEADER_BYTES + count * SHORE_POINT_BYTES;
+  }
+  if (points !== shoreline.points || at !== shoreline.bytes) {
+    fail(`the shoreline chains hold ${points} points in ${at} bytes, but the manifest says ${shoreline.points} points in ${shoreline.bytes} bytes`);
+  }
+
+  spans.sort((a, b) => a.offset - b.offset);
+  for (let k = 1; k < spans.length; k++) {
+    if (spans[k].offset < spans[k - 1].end) fail(`sections ${spans[k - 1].name} and ${spans[k].name} overlap`);
+  }
+
+  const lists: [string, unknown][] = [
+    ["piers", manifest.piers], ["piles", manifest.piles], ["yachts", manifest.yachts],
+    ["club.outline", isRecord(manifest.club) ? manifest.club.outline : undefined],
+    ["wharf.outline", isRecord(manifest.wharf) ? manifest.wharf.outline : undefined],
+  ];
+  for (const [name, list] of lists) if (!Array.isArray(list)) fail(`the manifest has no ${name} list`);
+}
+
+/** Heights are stored little-endian; read them that way whatever the machine's own byte order is. */
+function readHeights(buffer: ArrayBuffer, section: GridSection) {
+  const view = new DataView(buffer, section.offset, section.bytes);
+  const heights = new Uint16Array(section.nx * section.nz);
+  for (let k = 0; k < heights.length; k++) heights[k] = view.getUint16(k * 2, true);
+  return heights;
+}
+
+/** Builds the scenery data from the two baked files. Throws if they do not belong together. */
 export function parseEnvironment(manifest: Manifest, buffer: ArrayBuffer): EnvironmentData {
+  validateEnvironment(manifest, buffer);
   const s = manifest.sections;
-  const near = new HeightGrid(s.nearHeights, new Uint16Array(buffer, s.nearHeights.offset, s.nearHeights.nx * s.nearHeights.nz));
-  const far = new HeightGrid(s.farHeights, new Uint16Array(buffer, s.farHeights.offset, s.farHeights.nx * s.farHeights.nz));
+  const near = new HeightGrid(s.nearHeights, readHeights(buffer, s.nearHeights));
+  const far = new HeightGrid(s.farHeights, readHeights(buffer, s.farHeights));
   return {
     manifest,
     near,
@@ -134,7 +258,10 @@ export function parseEnvironment(manifest: Manifest, buffer: ArrayBuffer): Envir
   };
 }
 
-/** Fetches the two baked files that ship with the game. No remote data is used at runtime. */
+/**
+ * Fetches the two baked files that ship with the game. No remote data is used at runtime.
+ * Rejects if either file is missing or they fail validation; the game then runs without scenery.
+ */
 export async function loadEnvironment(base = "environment/"): Promise<EnvironmentData> {
   const [manifest, buffer] = await Promise.all([
     fetch(base + "lane-cove.json").then((response) => {

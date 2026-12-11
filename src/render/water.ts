@@ -7,6 +7,7 @@ import type { Boat } from "../sim/boat";
 import { COCKPIT_STENCIL, type Quality } from "./frame";
 import { createRippleTexture } from "./water/detail";
 import { waterFragment } from "./water/fragment";
+import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createWakeMask } from "./water/wake";
 
@@ -21,19 +22,7 @@ export interface WaterFrame {
   camera: Camera;
 }
 
-/** Where the banks are, for the wind shadow and the reflections under them. Sim metres. */
-export interface ShoreMask {
-  /** Two bytes per texel, rows running south to north: distance from the bank, then shelter. */
-  data: Uint8Array;
-  width: number;
-  height: number;
-  west: number;
-  south: number;
-  /** Texel size in metres. */
-  cell: number;
-  /** Distance from the bank, in metres, that a full first byte stands for. */
-  distanceRange: number;
-}
+export type { ShoreMask } from "./water/shore";
 
 export interface WaterLook {
   /** Colour the water fades to in the distance. */
@@ -75,7 +64,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   if (hasCubemap) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
   // Open water until setShore is called: far from any bank, no shelter.
-  let shore = shoreTexture(new Uint8Array([255, 0]), 1, 1);
+  let shore = shoreTexture(new Uint8Array(OPEN_WATER), 1, 1);
   const uniforms = {
     ...UniformsUtils.clone(UniformsLib.lights),
     ...UniformsUtils.clone(UniformsLib.fog),
@@ -130,7 +119,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     heightAt: chop.heightAt,
     setShore(mask) {
       shore.dispose();
-      shore = shoreTexture(mask.data, mask.width, mask.height);
+      // The mask's border is blended to open water so its edges leave no seam (./water/shore.ts).
+      shore = shoreTexture(featherShoreMask(mask), mask.width, mask.height);
       uniforms.shoreMap.value = shore;
       uniforms.shoreRect.value.set(mask.west, mask.south, 1 / (mask.width * mask.cell), 1 / (mask.height * mask.cell));
       uniforms.shoreRange.value = mask.distanceRange;

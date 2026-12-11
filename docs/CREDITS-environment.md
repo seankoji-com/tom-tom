@@ -11,7 +11,13 @@ The river around the course is built from free, open data. The game ships two ba
 
 Required elevation credit: Mapzen. Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017. Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration. United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. The tiles used here cover Sydney only, so the other regional credits in the Mapzen list do not apply.
 
-The baked files contain data derived from OpenStreetMap. They are offered under ODbL 1.0. The game shows "© OpenStreetMap contributors" on screen.
+The baked files contain data derived from OpenStreetMap. They are offered under ODbL 1.0.
+
+## What players see
+
+The game keeps a credit line on screen: "Map data © OpenStreetMap contributors · Terrain: Mapzen · Credits". The OpenStreetMap credit links to https://www.openstreetmap.org/copyright. "Credits" opens `public/credits.html`, a page that ships with the game and lists each source with its credit and licence URI: OpenStreetMap under ODbL 1.0, the elevation sources, the MakeHuman data behind the sailor (CC0 1.0, see `art/sailor/CREDITS.md`), the generated river image and three.js. Both links open in a new tab and give up keyboard focus when clicked. On touch screens the line moves clear of the thumb pads.
+
+The manifest carries the same facts for anyone who has only the data files: `sources.osm.licenceUrl`, `sources.osm.attributionUrl`, `sources.elevation.attribution` and `sources.credits`.
 
 ## Snapshot
 
@@ -23,6 +29,19 @@ The bake recorded where each extract came from. The same record is in the manife
 | water, cover, buildings, roads | overpass.openstreetmap.fr | current data | 2026-12-11T12:09:01Z |
 
 The main Overpass server was at capacity on 11 December 2026 and answered only the first date-pinned query. The French mirror keeps no history, so the other four extracts are a live snapshot taken about twelve hours after the pinned date. Elevation tiles are zoom 14 for the 4.4 km by 3.6 km near field and zoom 12 for the 12.8 km far field.
+
+## Archived inputs
+
+A fresh Overpass query cannot return that live snapshot again, so the five responses the shipped files were baked from are kept in `tools/environment/inputs/`: `osm-<extract>.json.gz` (gzip, about 1 MB in total, 7.1 MB unpacked) and `osm-<extract>.meta.json`, which records the instance, the snapshot asked for and the query. `SHA256SUMS` in that directory lists the SHA-256 checksum of each file. They are OpenStreetMap data under ODbL 1.0.
+
+The 18 elevation tiles are not archived. They come from a fixed public mosaic, and `tools/environment/inputs/DEM-SHA256SUMS` pins the checksum of each one.
+
+The bake reads the extracts from the archive and stops if any extract or tile differs from its checksum. To check by hand:
+
+```sh
+(cd tools/environment/inputs && shasum -a 256 -c SHA256SUMS)
+(cd .artifacts/environment-raw && shasum -a 256 -c ../../tools/environment/inputs/DEM-SHA256SUMS)
+```
 
 ## Place
 
@@ -58,8 +77,16 @@ Looked at for modelling only. No pixels from them are in the game.
 ## Rebuilding the assets
 
 ```sh
-NODE_USE_ENV_PROXY=1 node tools/environment/fetch.mjs   # downloads to .artifacts/environment-raw/
+NODE_USE_ENV_PROXY=1 node tools/environment/fetch.mjs   # elevation tiles to .artifacts/environment-raw/, checked against their checksums
 node tools/environment/bake.mjs                         # writes public/environment/
 ```
 
-`fetch.mjs` holds the Overpass queries and skips files it already has (`--force` refetches). `OSM_DATE=live` asks for current data and `OVERPASS_URL` picks another instance. The bake is deterministic: the same downloads give byte-identical files. It also writes a map of the result to `.artifacts/environment-raw/bake-preview.png` for checking by eye. `tools/environment/config.mjs` holds the origin, extents and grid sizes.
+From a clean checkout those two commands give byte-identical files: `lane-cove.bin` has SHA-256 `6a7aa19c828494aabc9c6a5ebf34a70bb9412cf0f3a2db4184d9ffdf2c88d2ad`. `fetch.mjs` downloads only the elevation tiles and skips those it already has (`--force` refetches). The bake also writes a map of the result to `.artifacts/environment-raw/bake-preview.png` for checking by eye. `tools/environment/config.mjs` holds the origin, extents and grid sizes.
+
+Taking a new OpenStreetMap snapshot changes the shipped river, so it is a separate, deliberate step:
+
+```sh
+NODE_USE_ENV_PROXY=1 node tools/environment/fetch.mjs --new-snapshot --force   # queries Overpass, then archives and re-pins the result
+```
+
+`fetch.mjs` holds the Overpass queries. `OSM_DATE=live` asks for current data and `OVERPASS_URL` picks another instance. `--repin` archives and pins whatever is already in `.artifacts/environment-raw/` without querying. Commit the new archive, checksum files and baked assets together, and update the snapshot table above.

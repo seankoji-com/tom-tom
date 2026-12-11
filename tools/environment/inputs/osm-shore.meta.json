@@ -1,0 +1,5 @@
+{
+  "endpoint": "https://overpass-api.de/api/interpreter",
+  "snapshot": "2026-12-11T00:00:00Z",
+  "query": "[out:json][timeout:170][maxsize:1073741824][date:\"2026-12-11T00:00:00Z\"];\n(\n  way[\"natural\"=\"coastline\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"natural\"~\"^(water|beach|bare_rock|cliff|wetland|sand|shingle)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  nwr[\"man_made\"~\"^(pier|breakwater|groyne|quay)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"leisure\"~\"^(marina|slipway)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"waterway\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"barrier\"~\"^(retaining_wall|wall)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  node[\"seamark:type\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"seamark:type\"](-33.85432,151.14503,-33.82018,151.19477);\n  node[\"mooring\"](-33.85432,151.14503,-33.82018,151.19477);\n  nwr[\"amenity\"=\"ferry_terminal\"](-33.85432,151.14503,-33.82018,151.19477);\n);\nout body geom(-33.85432,151.14503,-33.82018,151.19477);"
+}

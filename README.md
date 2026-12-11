@@ -49,4 +49,4 @@ The browser tests use the installed Google Chrome and start their own preview se
 
 ## Assets and credits
 
-Everything is free to use. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos.
+Everything is free to use. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.

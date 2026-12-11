@@ -3,17 +3,20 @@
 //
 //   node tools/environment/bake.mjs
 //
-// Reads  .artifacts/environment-raw/   (from fetch.mjs)
+// Reads  tools/environment/inputs/     the archived OpenStreetMap extracts
+//        .artifacts/environment-raw/   elevation tiles (from fetch.mjs)
+//        Every input must match its pinned SHA-256 checksum (inputs.mjs) or the bake stops.
 // Writes public/environment/lane-cove.json   manifest, piers, moorings, club and wharf outlines
 //        public/environment/lane-cove.bin    height grids, land cover, shore mask, trees, buildings, shoreline
 //        .artifacts/environment-raw/bake-preview.png   a map for checking the result by eye
 //
 // Coordinates are sim metres: +x true east and +z true north of the course start (config ORIGIN).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import {
   FAR, FAR_CELL, FAR_ZOOM, MASK_CELL, NEAR, NEAR_CELL, NEAR_ZOOM, ORIGIN, OUT_DIR, RAW_DIR, SHORE_CELL, toLocal, WIND_FROM,
 } from "./config.mjs";
 import { loadDem } from "./dem.mjs";
+import { osmMeta } from "./inputs.mjs";
 import { area, boundingRectangle, centroid, isClosed, loadOsm, pointInRing, points, ringsOf, runs } from "./osm.mjs";
 import { encodePng } from "./png.mjs";
 import { blur, distanceTransform, flood, Grid, seeded, valueNoise } from "./raster.mjs";
@@ -38,6 +41,12 @@ const PIER_RADIUS = 1400;
 /** Course centre and the clear-water circle around it (start to mark is 36 m). */
 const COURSE = { x: 18, z: 2, clear: 150 };
 
+/** The credit the elevation mosaic asks for, for the sources these Sydney tiles are made from. */
+const ELEVATION_CREDIT =
+  "Mapzen. Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017. Global ETOPO1 terrain data " +
+  "U.S. National Oceanic and Atmospheric Administration. United States 3DEP (formerly NED) and global GMTED2010 and SRTM " +
+  "terrain data courtesy of the U.S. Geological Survey.";
+
 const smoothstep = (a, b, v) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -59,8 +68,7 @@ const roadData = loadOsm("roads");
 // and the OSM data timestamp the instance reported.
 const osmExtracts = Object.fromEntries(
   Object.entries({ shore: shoreData, water: waterData, cover: coverData, buildings: buildingData, roads: roadData }).map(([name, extract]) => {
-    const metaFile = new URL(`osm-${name}.meta.json`, RAW_DIR);
-    const meta = existsSync(metaFile) ? JSON.parse(readFileSync(metaFile, "utf8")) : {};
+    const meta = osmMeta(name);
     return [name, { endpoint: meta.endpoint ?? "unrecorded", requested: meta.snapshot ?? "unrecorded", osmBase: extract.osm3s?.timestamp_osm_base }];
   }),
 );
@@ -845,8 +853,23 @@ const manifest = {
   origin: ORIGIN,
   axes: "x east, z north, metres from the origin (the sim's course start); heights in metres above the water",
   sources: {
-    osm: { licence: "ODbL 1.0", attribution: "© OpenStreetMap contributors", extracts: osmExtracts },
-    elevation: { tiles: "AWS Terrain Tiles (terrarium)", nearZoom: NEAR_ZOOM, farZoom: FAR_ZOOM },
+    osm: {
+      licence: "ODbL 1.0",
+      licenceUrl: "https://opendatacommons.org/licenses/odbl/1-0/",
+      attribution: "© OpenStreetMap contributors",
+      attributionUrl: "https://www.openstreetmap.org/copyright",
+      extracts: osmExtracts,
+    },
+    elevation: {
+      tiles: "AWS Terrain Tiles (terrarium)",
+      tilesUrl: "https://registry.opendata.aws/terrain-tiles/",
+      attribution: ELEVATION_CREDIT,
+      attributionUrl: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md",
+      nearZoom: NEAR_ZOOM,
+      farZoom: FAR_ZOOM,
+    },
+    /** The page shipped with the game that lists every source and licence. */
+    credits: "credits.html",
   },
   windFrom: WIND_FROM,
   stripRadius: STRIP_RADIUS,

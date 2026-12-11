@@ -14,7 +14,7 @@ import { bindFeelMode, syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
-import type { Quality } from "./render/frame";
+import { toWorld, type Quality } from "./render/frame";
 import { cockpitAt, sailorModel } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
 import { createSpray } from "./render/spray";
@@ -29,6 +29,8 @@ const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
 /** Art-check views such as `?debugCam=abeam`; changes the camera only. */
 const debugCam = params.get("debugCam");
+/** Art-check pose such as `?debugHeel=35`: draws Tom Tom heeled that many degrees. Looks only; the sim is untouched. */
+const debugHeel = params.has("debugHeel") ? Number(params.get("debugHeel")) || 0 : null;
 /** `?time=morning|afternoon|evening`: where the sun is; afternoon unless asked. */
 const timeOfDay = parseTime(params.get("time"));
 
@@ -261,7 +263,8 @@ function frame(now: number) {
   spray.update(waterFrame);
   const boatsFrom = performance.now();
   boats.forEach((boat, i) => {
-    views[i].update(boat, { time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
+    const drawn = i === 0 && debugHeel !== null ? { ...boat, heel: debugHeel } : boat;
+    views[i].update(drawn, { time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
   });
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   for (const bob of world.markBobs) {
@@ -307,6 +310,12 @@ document.getElementById("race-mode")!.addEventListener("click", (event) => {
   restart(undefined, { startMode: race.startMode === "learn" ? "club" : "learn" });
 });
 
+// The credit links open in a new tab. Give the keyboard back to the helm afterwards: a link left
+// focused would be followed again by the next Enter.
+for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a")) {
+  link.addEventListener("click", () => link.blur());
+}
+
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {
   interface Window {
@@ -343,6 +352,12 @@ declare global {
       showEnvironment: (visible: boolean) => void;
       /** Average GPU milliseconds per frame since the last reset; null without `?gpuTimer=1` or browser support. */
       gpuMs: (reset?: boolean) => number | null;
+      /**
+       * Draws the current frame with and without the flat far-water sheet and counts the pixels
+       * around Tom Tom that differ. The animated water covers the sheet there, so anything above
+       * zero is the sheet showing through a hull. Null until the scenery has loaded.
+       */
+      farWaterLeak: () => { pixels: number; box: number } | null;
     };
   }
 }
@@ -371,6 +386,42 @@ window.__tomtom = {
     const average = gpuTimer?.average() ?? null;
     if (reset) gpuTimer?.reset();
     return average;
+  },
+  farWaterLeak: () => {
+    const sheet = world.scene.getObjectByName("far-water");
+    if (!sheet) return null;
+    const gl = renderer.getContext();
+    const boat = displayedRace().boat;
+    // The part of the picture within 1.7 m of the middle of the boat: the hull and what shows inside it.
+    const corner = new Vector3();
+    let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+    for (let k = 0; k < 8; k++) {
+      toWorld(boat.x + (k & 1 ? 1.7 : -1.7), boat.z + (k & 2 ? 1.7 : -1.7), k & 4 ? 1.4 : -0.6, corner).project(chase.camera);
+      left = Math.min(left, corner.x); right = Math.max(right, corner.x);
+      bottom = Math.min(bottom, corner.y); top = Math.max(top, corner.y);
+    }
+    const pixel = (ndc: number, size: number) => Math.min(size, Math.max(0, Math.round((ndc * 0.5 + 0.5) * size)));
+    const x = pixel(left, gl.drawingBufferWidth);
+    const y = pixel(bottom, gl.drawingBufferHeight);
+    const width = pixel(right, gl.drawingBufferWidth) - x;
+    const height = pixel(top, gl.drawingBufferHeight) - y;
+    if (width <= 0 || height <= 0) return { pixels: 0, box: 0 };
+    const draw = () => {
+      renderer.render(world.scene, chase.camera);
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    const withSheet = draw();
+    sheet.visible = false;
+    const withoutSheet = draw();
+    sheet.visible = true;
+    let pixels = 0;
+    for (let k = 0; k < withSheet.length; k += 4) {
+      if (Math.abs(withSheet[k] - withoutSheet[k]) + Math.abs(withSheet[k + 1] - withoutSheet[k + 1]) +
+          Math.abs(withSheet[k + 2] - withoutSheet[k + 2]) > 6) pixels++;
+    }
+    return { pixels, box: width * height };
   },
   playerTiltDeg: () => {
     // The innermost child group carries the visual roll on top of the sim heel.

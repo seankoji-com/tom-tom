@@ -1,9 +1,13 @@
 // Checks on the baked Lane Cove River assets and the sun model: the course must sit in clear
 // water off the club with the sim's axes left true to the compass, and the assets must stay small.
 import { readFileSync, statSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { parseEnvironment, type Manifest } from "../src/render/environment/data";
+import { KeepStencilOp, NotEqualStencilFunc, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
+import { describe, expect, it, vi } from "vitest";
+import { loadEnvironment, parseEnvironment, validateEnvironment, type Manifest } from "../src/render/environment/data";
 import { lightingFor, parseTime, sunPosition } from "../src/render/environment/sun";
+import { createTerrain } from "../src/render/environment/terrain";
+import { COCKPIT_STENCIL } from "../src/render/frame";
+import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
 import { coursePoint, markAcross, markAlong, startLine, steadyWind } from "../src/sim/boat";
 
 const manifestPath = "public/environment/lane-cove.json";
@@ -77,6 +81,285 @@ describe("baked river", () => {
 
   it("stays well inside the 8 MB asset budget", () => {
     expect(statSync(manifestPath).size + statSync(binPath).size).toBeLessThan(2 * 1024 * 1024);
+  });
+});
+
+describe("credits in the shipped files", () => {
+  it("names the licence, its URI and the credits page in the manifest", () => {
+    const sources = (manifest as unknown as { sources: Record<string, Record<string, string>> }).sources;
+    expect(sources.osm.licence).toBe("ODbL 1.0");
+    expect(sources.osm.licenceUrl).toBe("https://opendatacommons.org/licenses/odbl/1-0/");
+    expect(sources.osm.attribution).toBe("© OpenStreetMap contributors");
+    expect(sources.osm.attributionUrl).toBe("https://www.openstreetmap.org/copyright");
+    expect(sources.elevation.attribution).toContain("Geoscience Australia");
+    expect(sources.elevation.attributionUrl).toMatch(/^https:\/\//);
+    expect(sources.credits).toBe("credits.html");
+  });
+
+  it("ships a credits page with every source and licence", () => {
+    const page = readFileSync("public/credits.html", "utf8");
+    for (const text of [
+      "https://www.openstreetmap.org/copyright",
+      "https://opendatacommons.org/licenses/odbl/1-0/",
+      "© OpenStreetMap contributors",
+      "Mapzen",
+      "© Commonwealth of Australia (Geoscience Australia) 2017",
+      "U.S. National Oceanic and Atmospheric Administration",
+      "U.S. Geological Survey",
+      "https://github.com/tilezen/joerd/blob/master/docs/attribution.md",
+      "MakeHuman",
+      "https://creativecommons.org/publicdomain/zero/1.0/",
+      "lane-cove-river-view.jpg",
+    ]) expect(page, text).toContain(text);
+    // Self-contained: no script, stylesheet or image is loaded from anywhere.
+    expect(page).not.toMatch(/<script|<link|<img|@import|url\(/);
+  });
+});
+
+describe("baked data that does not fit its manifest", () => {
+  const buffer = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
+  /** The shipped manifest with one thing changed. */
+  const changed = (change: (copy: Manifest) => void) => {
+    const copy = structuredClone(manifest);
+    change(copy);
+    return copy;
+  };
+  const rejects = (bad: unknown, data: ArrayBuffer, problem: RegExp) => {
+    expect(() => parseEnvironment(bad as Manifest, data)).toThrow(problem);
+  };
+
+  it("accepts the shipped files", () => {
+    expect(() => validateEnvironment(manifest, buffer)).not.toThrow();
+  });
+
+  it("rejects a manifest version it does not know", () => {
+    rejects(changed((m) => { m.version = 99; }), buffer, /manifest version 99 is not supported/);
+    rejects(changed((m) => { delete (m as Partial<Manifest>).version; }), buffer, /manifest version undefined is not supported/);
+  });
+
+  it("rejects something that is not a manifest", () => {
+    rejects(null, buffer, /manifest is not an object/);
+    rejects([], buffer, /manifest is not an object/);
+    rejects({ version: 1 }, buffer, /has no sections/);
+  });
+
+  it("rejects a missing section", () => {
+    rejects(changed((m) => { delete (m.sections as Partial<Manifest["sections"]>).trees; }), buffer, /section trees is missing/);
+  });
+
+  it("rejects a section offset or size that is not a whole number of bytes", () => {
+    rejects(changed((m) => { m.sections.trees.offset = -8; }), buffer, /section trees has no valid offset and size/);
+    rejects(changed((m) => { m.sections.nearCover.bytes = 1.5; }), buffer, /section nearCover has no valid offset and size/);
+  });
+
+  it("rejects a data file that stops short of a section", () => {
+    rejects(manifest, buffer.slice(0, 1000), /section nearHeights needs bytes 0 to \d+, but the data file has 1000/);
+    rejects(manifest, buffer.slice(0, buffer.byteLength - 1), /section shoreline needs bytes/);
+    rejects(changed((m) => { m.sections.buildings.offset = buffer.byteLength; }), buffer, /section buildings needs bytes/);
+  });
+
+  it("rejects a two-byte payload for the shore texture", () => {
+    const { width, height } = manifest.sections.shoreMask;
+    rejects(changed((m) => { m.sections.shoreMask.bytes = 2; }), buffer,
+      new RegExp(`section shoreMask holds 2 bytes, but a ${width} by ${height} two-channel texture needs ${width * height * 2}`));
+  });
+
+  it("rejects a shore texture with no size or placement", () => {
+    rejects(changed((m) => { m.sections.shoreMask.width = 0; }), buffer, /shoreMask has no valid texture size/);
+    rejects(changed((m) => { m.sections.shoreMask.cell = 0; }), buffer, /shoreMask has no valid placement/);
+  });
+
+  it("rejects a height grid whose size, scale or extent does not match", () => {
+    rejects(changed((m) => { m.sections.nearHeights.nx += 1; }), buffer, /section nearHeights has a \d+ by \d+ grid that does not span its extent/);
+    rejects(changed((m) => { m.sections.farHeights.bytes -= 2; }), buffer, /section farHeights holds \d+ bytes, but a \d+ by \d+ height grid needs \d+/);
+    rejects(changed((m) => { m.sections.nearHeights.nz = 1; }), buffer, /section nearHeights has no valid grid size/);
+    rejects(changed((m) => { m.sections.farHeights.step = 0; }), buffer, /section farHeights has no valid cell size or height scale/);
+    rejects(changed((m) => { m.sections.farHeights.west = Number.NaN; }), buffer, /section farHeights has no valid extent/);
+  });
+
+  it("rejects land cover that does not cover the near grid", () => {
+    rejects(changed((m) => { m.sections.nearCover.bytes -= 1; }), buffer, /section nearCover holds \d+ bytes, but one byte per near-grid vertex needs \d+/);
+  });
+
+  it("rejects tree and building counts that do not match their sections", () => {
+    rejects(changed((m) => { m.sections.trees.count += 1; }), buffer, /section trees holds \d+ bytes, but \d+ records needs \d+/);
+    rejects(changed((m) => { m.sections.buildings.count -= 1; }), buffer, /section buildings holds \d+ bytes, but \d+ records needs \d+/);
+    rejects(changed((m) => { m.sections.trees.count = -1; }), buffer, /section trees has no valid record count/);
+  });
+
+  it("rejects a record layout this build does not read", () => {
+    rejects(changed((m) => { m.sections.trees.stride = 12; }), buffer, /section trees has 12-byte records, but this build reads 8-byte records/);
+    rejects(changed((m) => { m.sections.buildings.stride = 16; }), buffer, /section buildings has 16-byte records, but this build reads 14-byte records/);
+  });
+
+  it("rejects shoreline counts that do not match the section or its chains", () => {
+    rejects(changed((m) => { m.sections.shoreline.points += 1; }), buffer, /section shoreline holds \d+ bytes, but \d+ chains of \d+ points needs \d+/);
+    // Same total size, but the last chain now claims one point more than it has.
+    const { offset, chains } = manifest.sections.shoreline;
+    const corrupt = buffer.slice(0);
+    const view = new DataView(corrupt, offset);
+    let last = 0;
+    for (let chain = 0; chain + 1 < chains; chain++) last += 4 + view.getUint16(last, true) * 8;
+    view.setUint16(last, view.getUint16(last, true) + 1, true);
+    rejects(manifest, corrupt, /shoreline chains hold \d+ points in \d+ bytes, but the manifest says/);
+    // The first chain claims more points than the whole section holds, so a later chain has nowhere to start.
+    view.setUint16(0, 65535, true);
+    rejects(manifest, corrupt, /shoreline chain 1 starts past the end of its section/);
+  });
+
+  it("rejects sections that overlap", () => {
+    rejects(changed((m) => { m.sections.nearCover.offset = m.sections.nearHeights.offset; }), buffer, /sections nearHeights and nearCover overlap|sections nearCover and nearHeights overlap/);
+  });
+
+  it("rejects a manifest without its pier, pile, yacht, club or wharf lists", () => {
+    rejects(changed((m) => { delete (m as Partial<Manifest>).piers; }), buffer, /manifest has no piers list/);
+    rejects(changed((m) => { delete (m as Partial<Manifest>).yachts; }), buffer, /manifest has no yachts list/);
+    rejects(changed((m) => { delete (m as Partial<Manifest>).club; }), buffer, /manifest has no club.outline list/);
+    rejects(changed((m) => { (m.wharf as { outline: unknown }).outline = "none"; }), buffer, /manifest has no wharf.outline list/);
+  });
+
+  it("reads heights as little-endian from any byte offset", () => {
+    // The smallest files that fit together: 2 by 2 grids, a 1 by 1 shore texture and nothing else.
+    // The near heights start at an odd offset, where a Uint16Array view could not be made.
+    const grid = { west: 0, east: 10, south: 0, north: 10, cell: 10, nx: 2, nz: 2, offsetMetres: 20, step: 0.02 };
+    const tiny = changed((m) => {
+      m.sections = {
+        nearHeights: { ...grid, offset: 1, bytes: 8 },
+        nearCover: { offset: 9, bytes: 4 },
+        farHeights: { ...grid, offset: 13, bytes: 8 },
+        shoreMask: { offset: 21, bytes: 2, west: 0, south: 0, cell: 4, width: 1, height: 1, distanceRange: 48 },
+        trees: { offset: 23, bytes: 0, count: 0, stride: 8 },
+        buildings: { offset: 23, bytes: 0, count: 0, stride: 14 },
+        shoreline: { offset: 23, bytes: 0, chains: 0, points: 0 },
+      };
+    });
+    const bytes = new Uint8Array(23);
+    bytes.set([0x34, 0x12, 0xe8, 0x03], 1); // 0x1234 then 1000, low byte first
+    const parsed = parseEnvironment(tiny, bytes.buffer);
+    expect(parsed.near.vertex(0, 0)).toBeCloseTo(0x1234 * 0.02 - 20, 9);
+    expect(parsed.near.vertex(1, 0)).toBeCloseTo(1000 * 0.02 - 20, 9);
+    expect(parsed.far.vertex(0, 0)).toBe(-20);
+  });
+
+  it("makes the loader reject, so the game carries on without scenery", async () => {
+    const respond = (body: unknown) => ({ ok: true, status: 200, json: async () => body, arrayBuffer: async () => buffer });
+    vi.stubGlobal("fetch", async (url: string) => respond(url.endsWith(".json") ? changed((m) => { m.version = 99; }) : null));
+    await expect(loadEnvironment()).rejects.toThrow(/environment data: manifest version 99 is not supported/);
+    vi.stubGlobal("fetch", async (url: string) => respond(url.endsWith(".json") ? manifest : null));
+    await expect(loadEnvironment()).resolves.toMatchObject({ manifest: { version: 1 } });
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("shore mask border", () => {
+  const section = manifest.sections.shoreMask;
+  const mask: ShoreMask = {
+    data: data.shoreMask, width: section.width, height: section.height, west: section.west, south: section.south,
+    cell: section.cell, distanceRange: section.distanceRange,
+  };
+  const feathered = featherShoreMask(mask);
+  const texel = (bytes: Uint8Array, i: number, j: number) => [bytes[(j * mask.width + i) * 2], bytes[(j * mask.width + i) * 2 + 1]];
+  /** What the water shader reads at a sim position: bilinear, clamped to the texture's edge. Returns [metres offshore, shelter]. */
+  const sample = (bytes: Uint8Array, x: number, z: number) => {
+    const u = Math.min(mask.width - 1, Math.max(0, (x - mask.west) / mask.cell - 0.5));
+    const v = Math.min(mask.height - 1, Math.max(0, (z - mask.south) / mask.cell - 0.5));
+    const i = Math.min(mask.width - 2, Math.floor(u));
+    const j = Math.min(mask.height - 2, Math.floor(v));
+    const tx = u - i;
+    const tz = v - j;
+    const blend = (channel: number) =>
+      texel(bytes, i, j)[channel] * (1 - tx) * (1 - tz) + texel(bytes, i + 1, j)[channel] * tx * (1 - tz) +
+      texel(bytes, i, j + 1)[channel] * (1 - tx) * tz + texel(bytes, i + 1, j + 1)[channel] * tx * tz;
+    return [(blend(0) / 255) * mask.distanceRange, blend(1) / 255];
+  };
+  const east = mask.west + mask.width * mask.cell;
+  const north = mask.south + mask.height * mask.cell;
+
+  it("starts from a baked mask that is sheltered right up to its west edge", () => {
+    // The seam the review found: 12 m off the north bank at sim north 358 m, fully in the bank's lee
+    // at the very edge of the mask, with open water assumed one step further west.
+    const [offshore, shelter] = sample(mask.data, mask.west + 0.1, 358);
+    expect(offshore).toBeGreaterThan(8);
+    expect(offshore).toBeLessThan(16);
+    expect(shelter).toBeGreaterThan(0.95);
+  });
+
+  it("weights the mask from nothing at every edge to full strength one border in", () => {
+    const { width, height, cell } = mask;
+    const last = SHORE_BORDER / cell;
+    for (const [i, j] of [[0, 100], [width - 1, 100], [100, 0], [100, height - 1], [0, 0], [width - 1, height - 1]]) {
+      expect(shoreBorderWeight(i, j, width, height, cell)).toBe(0);
+    }
+    for (const [i, j] of [[last, 100], [width - 1 - last, 100], [100, last], [100, height - 1 - last], [128, 128]]) {
+      expect(shoreBorderWeight(i, j, width, height, cell)).toBe(1);
+    }
+    expect(shoreBorderWeight(last / 2, 100, width, height, cell)).toBeCloseTo(0.5, 9);
+    // The same on all four sides.
+    const inset = 5;
+    const sides = [[inset, 100], [width - 1 - inset, 100], [100, inset], [100, height - 1 - inset]].map(([i, j]) => shoreBorderWeight(i, j, width, height, cell));
+    expect(new Set(sides).size).toBe(1);
+    expect(sides[0]).toBeGreaterThan(0);
+    expect(sides[0]).toBeLessThan(1);
+  });
+
+  it("is open water along all four edges, so nothing changes where the mask ends", () => {
+    for (let k = 0; k < mask.width; k++) {
+      for (const [i, j] of [[0, k], [mask.width - 1, k], [k, 0], [k, mask.height - 1]]) {
+        expect(texel(feathered, i, j), `texel ${i}, ${j}`).toEqual([...OPEN_WATER]);
+      }
+    }
+    // Just inside and just outside each edge the shader reads the same thing: far offshore, no shelter.
+    for (let along = -510; along <= 510; along += 6) {
+      for (const [x, z] of [
+        [mask.west + 0.05, along], [mask.west - 0.05, along], [east - 0.05, along], [east + 0.05, along],
+        [along, mask.south + 0.05], [along, mask.south - 0.05], [along, north - 0.05], [along, north + 0.05],
+      ]) {
+        const [offshore, shelter] = sample(feathered, x, z);
+        expect(offshore, `offshore at ${x}, ${z}`).toBe(mask.distanceRange);
+        expect(shelter, `shelter at ${x}, ${z}`).toBe(0);
+      }
+    }
+  });
+
+  it("fades the west-edge shelter in gradually instead of cutting it", () => {
+    let before = 0;
+    let largestStep = 0;
+    for (let x = mask.west - 4; x <= mask.west + SHORE_BORDER + 8; x += 1) {
+      const shelter = sample(feathered, x, 358)[1];
+      expect(shelter, `shelter at ${x}`).toBeGreaterThanOrEqual(before - 1e-9);
+      largestStep = Math.max(largestStep, shelter - before);
+      before = shelter;
+    }
+    // Fully sheltered again once past the border, and never more than 3% of the way per metre.
+    expect(before).toBeGreaterThan(0.95);
+    expect(largestStep).toBeLessThan(0.03);
+  });
+
+  it("leaves the mask alone inside the border, and the baked data untouched", () => {
+    const inset = SHORE_BORDER / mask.cell;
+    for (let j = inset; j < mask.height - inset; j += 3) {
+      for (let i = inset; i < mask.width - inset; i += 3) {
+        expect(texel(feathered, i, j)).toEqual(texel(mask.data, i, j));
+      }
+    }
+    expect(feathered).not.toBe(mask.data);
+    // The course and the club's bank are well inside it.
+    expect(sample(feathered, 0, 0)).toEqual(sample(mask.data, 0, 0));
+    expect(sample(feathered, -20, 120)).toEqual(sample(mask.data, -20, 120));
+  });
+});
+
+describe("far water", () => {
+  it("skips pixels marked by a cockpit lid, like the animated water", () => {
+    const sheet = createTerrain(data, "low", lightingFor("afternoon")).getObjectByName("far-water") as Mesh<BufferGeometry, MeshBasicMaterial>;
+    const { material } = sheet;
+    expect(material.stencilWrite).toBe(true);
+    expect(material.stencilRef).toBe(COCKPIT_STENCIL);
+    expect(material.stencilFunc).toBe(NotEqualStencilFunc);
+    // It tests the mark and never changes it.
+    expect([material.stencilFail, material.stencilZFail, material.stencilZPass]).toEqual([KeepStencilOp, KeepStencilOp, KeepStencilOp]);
+    // Drawn after the boats (order −2) and their lids (order −1), which write the mark.
+    expect(sheet.renderOrder).toBe(0);
   });
 });
 

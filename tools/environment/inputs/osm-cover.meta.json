@@ -1,0 +1,5 @@
+{
+  "endpoint": "https://overpass.openstreetmap.fr/api/interpreter",
+  "snapshot": "live",
+  "query": "[out:json][timeout:170][maxsize:1073741824];\n(\n  way[\"natural\"~\"^(wood|scrub)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  relation[\"natural\"~\"^(wood|scrub)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"landuse\"~\"^(forest|grass|recreation_ground|cemetery|industrial|commercial|retail)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  way[\"leisure\"~\"^(park|garden|nature_reserve|pitch|golf_course|playground|swimming_pool)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  relation[\"leisure\"~\"^(park|nature_reserve)$\"](-33.85432,151.14503,-33.82018,151.19477);\n  node[\"natural\"=\"tree\"](-33.85432,151.14503,-33.82018,151.19477);\n);\nout body geom(-33.85432,151.14503,-33.82018,151.19477);"
+}

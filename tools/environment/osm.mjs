@@ -1,9 +1,10 @@
 // Reading Overpass extracts into local-metre geometry.
-import { readFileSync } from "node:fs";
-import { RAW_DIR, toLocal } from "./config.mjs";
+import { toLocal } from "./config.mjs";
+import { osmInput } from "./inputs.mjs";
 
+/** Reads an archived extract (tools/environment/inputs/), refusing one that fails its checksum. */
 export function loadOsm(name) {
-  const data = JSON.parse(readFileSync(new URL(`osm-${name}.json`, RAW_DIR), "utf8"));
+  const data = osmInput(name);
   if (data.remark) throw new Error(`osm-${name}.json is incomplete: ${data.remark}`);
   return data;
 }
