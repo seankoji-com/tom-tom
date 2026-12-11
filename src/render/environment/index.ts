@@ -1,0 +1,70 @@
+// The Lane Cove River around the course, in 3D: both banks and their hills, the waterline,
+// trees, houses, jetties, the club and wharf, and the moored yachts. Built once from the baked
+// assets in public/environment/ (see tools/environment/ and docs/CREDITS-environment.md).
+//
+// Nothing here casts or receives shadows: the sun's shadow map only spans the boats.
+import { Group, Mesh, type Scene } from "three";
+import type { Quality } from "../frame";
+import { MeshBuilder, sceneryLight, sceneryMaterial } from "./build";
+import { addClub } from "./club";
+import { loadEnvironment, type EnvironmentData } from "./data";
+import { createHouses } from "./houses";
+import { addJetties } from "./jetties";
+import { createShore } from "./shore";
+import type { Lighting } from "./sun";
+import { createTerrain } from "./terrain";
+import { createTrees } from "./trees";
+import { createYachts, type Yachts } from "./yachts";
+
+export interface Environment {
+  /** Holds every piece of scenery; empty until the data has loaded. */
+  group: Group;
+  /** Resolves with the baked data once the scenery is in the scene. */
+  ready: Promise<EnvironmentData>;
+  /** Per-frame animation: the yachts swinging on their moorings. */
+  update(time: number, windFrom: number): void;
+  /** Counts for the performance report; empty until loaded. */
+  stats: Record<string, number>;
+}
+
+export function buildEnvironment(data: EnvironmentData, quality: Quality, lighting: Lighting) {
+  const group = new Group();
+  sceneryLight.fill.value.set(lighting.skyColour).multiplyScalar(lighting.sceneryFill);
+  sceneryLight.gain.value = lighting.sceneryGain;
+  const trees = createTrees(data, quality);
+  const houses = createHouses(data, quality, lighting);
+  const yachts = createYachts(data, quality);
+  // Jetties, the clubhouse and the wharf share one mesh: small parts, one draw call.
+  const builder = new MeshBuilder();
+  addJetties(builder, data, quality);
+  addClub(builder, data);
+  const waterfront = new Mesh(builder.build(), sceneryMaterial({ doubleSided: true }));
+  waterfront.name = "waterfront";
+  waterfront.frustumCulled = false;
+  waterfront.matrixAutoUpdate = false;
+  group.add(createTerrain(data, quality, lighting), createShore(data, quality), trees, houses, waterfront, yachts.group);
+  const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
+  return { group, yachts, stats };
+}
+
+export function createEnvironment(scene: Scene, quality: Quality, lighting: Lighting): Environment {
+  const group = new Group();
+  group.name = "environment";
+  scene.add(group);
+  let yachts: Yachts | null = null;
+  const environment: Environment = {
+    group,
+    stats: {},
+    ready: loadEnvironment().then((data) => {
+      const built = buildEnvironment(data, quality, lighting);
+      group.add(built.group);
+      yachts = built.yachts;
+      Object.assign(environment.stats, built.stats);
+      return data;
+    }),
+    update(time, windFrom) {
+      yachts?.update(time, windFrom);
+    },
+  };
+  return environment;
+}

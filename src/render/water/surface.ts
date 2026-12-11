@@ -112,6 +112,7 @@ export function createChop(quality: Quality) {
 export const waveVertex = /* glsl */ `
   #include <common>
   #include <shadowmap_pars_vertex>
+  #include <fog_pars_vertex>
   uniform vec4 waves[WAVE_COUNT];
   uniform float phases[WAVE_COUNT];
   uniform float time;
@@ -151,5 +152,6 @@ export const waveVertex = /* glsl */ `
     vec4 mvPosition = viewMatrix * worldPosition;
     gl_Position = projectionMatrix * mvPosition;
     #include <shadowmap_vertex>
+    #include <fog_vertex>
   }
 `;

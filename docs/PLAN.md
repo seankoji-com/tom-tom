@@ -68,12 +68,23 @@ Status: rigged MakeHuman-based sailor (Fable 5.2) replaces the capsule stand-in,
 
 Character source (user, 2026-12-11): **MakeHuman** CC0 base mesh, joint locations, skin weights and body-shape presets ([base.obj @ a8bc2d5](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj)). Reuse the web-blitz pipeline (`~/repos/web-blitz/docs/original-rig.md` on the user's Linux host, not this Mac): Blender scripts shape a 10-year-old body, build Toby's gear (grey cap, red life jacket with black straps, navy sleeves, orange cuffs), add a custom rig and sailing animations, and export `.glb` for Three.js.
 
-Status (2026-12-11): in progress (Fable 5.2, worktree). Pipeline source found in the private repo `seankoji-com/web-blitz` (`docs/original-rig.md`, `art/original/`); runs on this Mac's Blender 5.4 on the CPU. Toby is identified by his gear; the face is friendly and generic, not a likeness.
+Review (2026-12-12): Sol 6.2 cross-family review, FIX-FIRST (hand beyond the tiller extension, forearm flips, ghost sailor not translucent, two weak tests, download cached before its hash check). Merged into the integration branch; fixes in progress with Fable 5.2 together with M7 liveries.
 
-### M4 — Lane Cove River in 3D
-Club, wharf, moorings, the far bank with jacarandas and terracotta roofs; time-of-day light. Built from OpenStreetMap (ODbL, credited) and free elevation data, baked into the repo.
+### M4 — Lane Cove River in 3D (built 2026-12-11; merged 2026-12-12; review fixes in progress)
+Club, wharf, moorings, the far bank with jacarandas and terracotta roofs; time-of-day light. Built from OpenStreetMap (ODbL, credited) and free elevation data, baked into the repo. Decided: no wind shadow in the sim near the banks (the owner removed gusts as too hard); calmer-looking water near the windward bank is a visual only.
 
-Status (2026-12-11): in progress (second Fable 5.2 instance, worktree). Decided: no wind shadow in the sim near the banks (the owner removed gusts as too hard); calmer-looking water near the windward bank is allowed as a visual only. True north is kept; a conflict between the real river and the 085° course gets reported, not hidden.
+Review (2026-12-12): Sol 6.2 cross-family review, FIX-FIRST: far-water sheet ignores the cockpit stencil at large heel; ODbL attribution lacks a route to the licence and full credits in the shipped game; a seam at the shore-mask edge; the binary loader accepts invalid files; GPU-timer reset keeps a stale query; four map extracts are not archived for an exact rebuild.
+
+Status: the photo plate is gone. The river around the course is modelled from OpenStreetMap and open elevation tiles, baked by `tools/environment/` into `public/environment/` (1.2 MB) and drawn by `src/render/environment/`. Sources, licences and what is real or made up are in `docs/CREDITS-environment.md`.
+
+- **Place:** the course start is on the river about 150 m south-south-east of the club, with 126 m of clear water to the nearest bank. True north is kept, so the 085° course runs down-river and the 030° breeze comes over Longueville. The bank in the owner's photos (Hunters Hill) is abeam to starboard at the start and ahead on the leg back.
+- **Scenery:** both banks and their hills, a waterline of rock shelves, seawalls, beaches and mud, 16,080 instanced trees in three levels of detail, 2,714 houses (823 from mapped footprints, the rest placed along mapped streets and flagged synthetic), 314 jetties, the clubhouse with its deck and pontoon, Longueville Wharf, and 360 yachts swinging to the breeze in the mapped mooring fields.
+- **Light:** `?time=morning|afternoon|evening` (default afternoon) puts the sun where it is over the river on 15 December at 9:00, 15:30 and 19:15 AEDT. Haze makes the far hills recede. Windows glow in the evening.
+- **Water:** the shader takes a shore mask. Water within about 40 m of the windward (north-east) bank looks calmer and the banks reflect at their feet. The sim's breeze is unchanged.
+- **Measured** (headless Chrome, Apple M3 Pro, Metal, 2026-12-11): scenery costs 1.0 to 1.3 ms of GPU time at 1280×720 High and 0.4 ms at 1024×768 Low when nothing else is using the GPU, against a 2 ms budget. Another browser test running at the same time roughly doubles every reading, and one such sample read 2.15 ms. Scenery is 18 draw calls and 1.35 M triangles (0.47 M on Low). The whole frame peaks at 194 draw calls at the start, 172 to 177 of them the boats and water, so the 200 budget has little room for more boat parts. The reference race holds 60 fps on High and Low at DPR 1 and 2.
+- **Debug views:** `?debugCam=club`, `aerial` and `across`. `tests/e2e/scenery.spec.ts` saves screenshots of each, and `PERF=1` adds the GPU sample.
+
+Known gaps: houses are boxes with hipped roofs, not their real shapes; the far-bank houses are placed, not mapped; trees do not sway; nothing in the scenery casts shadows; no city skyline beyond Greenwich; ground between the trees is plain.
 
 ### M5 — Race craft and coaching
 Countdown start sequence, rivals that keep port/starboard right of way, coach callouts, a replay after each race, a ghost of the best race, a club series with building wind.

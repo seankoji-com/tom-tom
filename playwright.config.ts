@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-// PW_PORT lets several checkouts run their browser tests at the same time.
-const port = Number(process.env.PW_PORT ?? 4317);
+// PW_PORT (or E2E_PORT) lets several checkouts run their browser tests at the same time.
+const port = Number(process.env.PW_PORT ?? process.env.E2E_PORT ?? 4317);
 const url = `http://127.0.0.1:${port}`;
 
 export default defineConfig({

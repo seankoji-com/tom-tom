@@ -46,6 +46,8 @@
     .keys { font-size: 12px; opacity: .75; }
     #result { inset: 0; display: grid; place-items: center; pointer-events: auto; background: rgba(8, 20, 28, .35); }
     #result[hidden], #message[hidden] { display: none; }
+    /* Map data credit, required by the OpenStreetMap licence. See docs/CREDITS-environment.md. */
+    #credit { right: 8px; bottom: 2px; font-size: 10px; color: rgba(255, 255, 255, .78); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
     #result .card { text-align: center; padding: 20px 28px; }
     #result h1 { margin: 0 0 6px; font-size: 28px; }
     #series-table { border-collapse: collapse; margin: 14px auto 0; font-variant-numeric: tabular-nums; }
@@ -151,6 +153,8 @@
     <button class="pad right" type="button" data-key="ArrowRight" aria-label="Steer to starboard"><span class="arrow">▶</span>Helm</button>
     <button class="pad down" type="button" data-key="ArrowDown" aria-label="Ease the sheet"><span class="arrow">▼</span>Ease</button>
   </div>
+
+  <div id="credit" class="hud">Map data © OpenStreetMap contributors · Terrain: Mapzen</div>
 
   <div id="result" class="hud" hidden>
     <div class="card"><h1 id="result-title">Race won!</h1><div id="result-copy"></div>

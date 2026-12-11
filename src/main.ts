@@ -13,8 +13,10 @@ import { bindKeyboard, bindTouch, type InputSink } from "./input";
 import { bindFeelMode, syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView } from "./render/camera";
+import { parseTime } from "./render/environment/sun";
 import type { Quality } from "./render/frame";
 import { cockpitAt, sailorModel } from "./render/sabot/sailor";
+import { createGpuTimer } from "./render/gpuTimer";
 import { createSpray } from "./render/spray";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
@@ -27,6 +29,8 @@ const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
 /** Art-check views such as `?debugCam=abeam`; changes the camera only. */
 const debugCam = params.get("debugCam");
+/** `?time=morning|afternoon|evening`: where the sun is; afternoon unless asked. */
+const timeOfDay = parseTime(params.get("time"));
 
 /** `?sailor=standin` keeps the procedural sailor, as when the rigged model fails to load. */
 if (params.get("sailor") === "standin") sailorModel.url = null;
@@ -37,12 +41,28 @@ const renderer = new WebGLRenderer({
   canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
 });
 configureRenderer(renderer, quality);
-const world = createWorld(renderer, quality);
+const world = createWorld(renderer, quality, timeOfDay);
 const chase = new ChaseCamera(1);
-const water = createWater(world.scene, quality);
+const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
 const spray = createSpray(world.scene, quality, water.heightAt);
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
+/** GPU time per frame, measured only when asked for with `?gpuTimer=1`. */
+const gpuTimer = params.has("gpuTimer") ? createGpuTimer(renderer) : null;
+
+// The river banks load a moment after start-up; the water then learns where they are.
+let environmentReady = false;
+world.environment.ready.then(
+  (data) => {
+    const mask = data.manifest.sections.shoreMask;
+    water.setShore({
+      data: data.shoreMask, width: mask.width, height: mask.height, west: mask.west, south: mask.south, cell: mask.cell,
+      distanceRange: mask.distanceRange,
+    });
+    environmentReady = true;
+  },
+  (error) => console.error("The river scenery failed to load:", error),
+);
 
 let race: RaceState = createRace();
 const review = bindReview(canvas, chase, () => restart(), () => {
@@ -249,7 +269,9 @@ function frame(now: number) {
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
   }
-  renderer.render(world.scene, chase.camera);
+  world.environment.update(elapsed, race.boat.from);
+  if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
+  else renderer.render(world.scene, chase.camera);
   frames++;
 
   hudClock += dt;
@@ -313,6 +335,14 @@ declare global {
         headTop: [number, number, number]; tillerHand: [number, number, number]; sheetHand: [number, number, number];
         boomClear: number | null;
       } | null;
+      /** River scenery: whether it has loaded, and how much of it there is. */
+      environment: () => { ready: boolean; time: string; sunAzimuth: number; sunElevation: number } & Record<string, number | string | boolean>;
+      /** Draw calls and triangles in the last rendered frame (shadow pass included). */
+      renderInfo: () => { calls: number; triangles: number };
+      /** Hides or shows the river scenery, to measure what it costs. */
+      showEnvironment: (visible: boolean) => void;
+      /** Average GPU milliseconds per frame since the last reset; null without `?gpuTimer=1` or browser support. */
+      gpuMs: (reset?: boolean) => number | null;
     };
   }
 }
@@ -329,6 +359,19 @@ window.__tomtom = {
   audioMs: sound.cpuMs,
   captureAudio: sound.capture,
   boatMs: () => boatMs,
+  environment: () => ({
+    ready: environmentReady, time: world.lighting.time, sunAzimuth: world.lighting.azimuth, sunElevation: world.lighting.elevation,
+    ...world.environment.stats,
+  }),
+  renderInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+  showEnvironment: (visible) => {
+    world.environment.group.visible = visible;
+  },
+  gpuMs: (reset = false) => {
+    const average = gpuTimer?.average() ?? null;
+    if (reset) gpuTimer?.reset();
+    return average;
+  },
   playerTiltDeg: () => {
     // The innermost child group carries the visual roll on top of the sim heel.
     const rig = views[0].group.children[0] ?? views[0].group;
