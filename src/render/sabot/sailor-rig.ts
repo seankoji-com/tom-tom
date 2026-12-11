@@ -885,7 +885,7 @@ export class SailorRig {
    * sailor is drawn as that tick's state alone asks.
    * @param tick the sim tick `boat` is the state of
    * @param tillerTip end of the tiller, where the extension is hinged
-   * @param sheetBlock the boom block the mainsheet comes down from
+   * @param sheetBlock the ratchet block on the thwart that the mainsheet tail comes out of
    */
   step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
     if (tick !== this.tick + 1) this.started = false;
@@ -1090,10 +1090,10 @@ export class SailorRig {
       this.sheetHand.copy(palms[0]);
     } else {
       // Both hands are on the extension halfway through the change, so each line passes between them there.
-      // Let go of both in the water: the extension drops along the tiller and the sheet hangs from the boom.
+      // Let go of both in the water: the extension drops along the tiller and the sheet trails aft from its block.
       const mix = this.handsMix;
       this.tillerHand.copy(palms[0]).lerp(palms[1], mix).lerp(v1.copy(tillerTip).add(v2.set(0, -0.12, -0.5)), swim);
-      this.sheetHand.copy(palms[1]).lerp(palms[0], mix).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.45, 0.1)), swim);
+      this.sheetHand.copy(palms[1]).lerp(palms[0], mix).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.1, 0.3)), swim);
     }
 
     // ── Write the pose to the joints ──

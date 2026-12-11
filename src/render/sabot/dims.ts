@@ -12,13 +12,19 @@ export const MAST_TOP = 3.98;
 /** Gooseneck height; the boom pivot sits here on the mast axis. */
 export const BOOM_Y = 0.66;
 export const BOOM_LEN = 1.95;
-/** Distances along the boom from the mast to the mainsheet blocks. */
-export const SHEET_END = BOOM_LEN - 0.07;
-export const SHEET_MID = 0.98;
+/** Radius of the boom section. */
+export const BOOM_RADIUS = 0.021;
+/**
+ * Where a mainsheet boom block is in the boat's frame with the boom at `boom` radians: `along` metres from the
+ * mast, hanging `drop` metres under the boom's axis. The layouts are in ./hull.ts (SheetLayout).
+ */
+export const boomBlockAt = <T extends { set(x: number, y: number, z: number): T }>(boom: number, along: number, drop: number, out: T) =>
+  out.set(Math.sin(boom) * along, BOOM_Y - drop, MAST_Z + Math.cos(boom) * along);
 
 /** Sail planform, measured in the boom pivot's frame. */
 export const SAIL = {
-  tackY: 0.05,
+  /** The foot's bolt rope runs in the groove along the top of the boom, so the cloth starts at the boom. */
+  tackY: 0.016,
   luff: 3.0,
   foot: 1.86,
   head: 0.13,

@@ -8,6 +8,7 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { BOOM_Y } from "../src/render/sabot/dims";
+import { STERN_SHEET } from "../src/render/sabot/hull";
 import { cockpitFor } from "../src/render/sabot/sailor";
 import { boomDistance } from "../src/render/sabot/sailor-pose";
 import { SailorRig } from "../src/render/sabot/sailor-rig";
@@ -120,7 +121,7 @@ describe("two-up crew clear of the boat", () => {
         for (let i = 0; i <= 480; i++) {
           const weight = Math.cos((i / 240) * Math.PI);
           const boat = { ...makeBoat(), weight, fore, boom, tack: weight > 0 ? "starboard" as const : "port" as const, ...change(i) };
-          gearPoints(boat, tillerTip, sheetBlock);
+          gearPoints(boat, tillerTip, sheetBlock, STERN_SHEET);
           rig.step(boat, i, tillerTip, sheetBlock);
           poses++;
           const inside = verticesInside(skinned(), allowed?.(rig));

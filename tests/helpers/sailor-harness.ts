@@ -3,8 +3,10 @@
 // tiller and boom points src/render/boat.ts hands the rig.
 import { readFileSync } from "node:fs";
 import { Bone, Matrix4, Object3D, Quaternion, Vector3 } from "three";
-import { BOOM_Y, MAST_FOOT, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_MID, TILLER_LEN, TILLER_Y } from "../../src/render/sabot/dims";
-import { beam, BULKHEAD_Z, COCKPIT_SOLIDS, foredeckTop, MAST_RADIUS, stationAt } from "../../src/render/sabot/hull";
+import { MAST_FOOT, MAST_Z, RUDDER_MAX, RUDDER_Z, TILLER_LEN, TILLER_Y } from "../../src/render/sabot/dims";
+import {
+  beam, BULKHEAD_Z, CENTRE_SHEET, COCKPIT_SOLIDS, foredeckTop, MAST_RADIUS, stationAt, STERN_SHEET, type SheetLayout,
+} from "../../src/render/sabot/hull";
 import { cockpitFor, type Seat } from "../../src/render/sabot/sailor";
 import { SailorRig, type RigMeasures } from "../../src/render/sabot/sailor-rig";
 import type { Boat } from "../../src/sim/boat";
@@ -107,12 +109,18 @@ export const hold = (key: Key, from: number, to: number): InputEvent[] => [down(
 /** The sim's "Go!" tick in a learn race; the boats start sailing on the next one. */
 export const GO = 163;
 
-/** Where the boat model puts the tiller's end and the mainsheet's boom block for a sailing state. */
-export function gearPoints(boat: Boat, tillerTip: Vector3, sheetBlock: Vector3) {
+/**
+ * Where the boat model puts the tiller's end, and the ratchet block the mainsheet tail comes out of, for a
+ * sailing state: a single-hander's centre mainsheet unless another layout is given.
+ */
+export function gearPoints(boat: Boat, tillerTip: Vector3, sheetBlock: Vector3, sheet: SheetLayout = CENTRE_SHEET) {
   const helm = boat.steer * RUDDER_MAX;
   tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
-  sheetBlock.set(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
+  sheetBlock.set(...sheet.ratchet);
 }
+
+/** The mainsheet layout of the boat a sailor in `seat` sails: the two-up boat sheets from the stern. */
+export const sheetFor = (seat: Seat) => (seat === "crew" || seat === "helm-two-up" ? STERN_SHEET : CENTRE_SHEET);
 
 /**
  * A rigged sailor on the shipped skeleton, posed with the tiller and boom points src/render/boat.ts hands it:
@@ -120,6 +128,7 @@ export function gearPoints(boat: Boat, tillerTip: Vector3, sheetBlock: Vector3) 
  */
 export function posedSailor(seat: Seat = "helm") {
   const { root, joint } = skeleton();
+  const sheet = sheetFor(seat);
   const rig = new SailorRig(root, measures, cockpitFor(seat), 0, seat === "crew");
   const tillerTip = new Vector3();
   const sheetBlock = new Vector3();
@@ -127,7 +136,7 @@ export function posedSailor(seat: Seat = "helm") {
     rig,
     /** Poses the sailor for a sim tick, as BoatView.step in src/render/boat.ts does. */
     step(boat: Boat, tick: number) {
-      gearPoints(boat, tillerTip, sheetBlock);
+      gearPoints(boat, tillerTip, sheetBlock, sheet);
       rig.step(boat, tick, tillerTip, sheetBlock);
     },
     restart: () => rig.restart(),
@@ -188,6 +197,7 @@ export interface SailOptions {
 export function sail(options: SailOptions, each: (seen: Sailed) => void) {
   const { root, joint, skinned } = skeleton();
   const seat = options.seat ?? "helm";
+  const sheet = sheetFor(seat);
   const rig = new SailorRig(root, measures, cockpitFor(seat), 0, seat === "crew");
   rig.follows = options.follows ?? true;
   const other = options.partner ? skeleton() : null;
@@ -205,7 +215,7 @@ export function sail(options: SailOptions, each: (seen: Sailed) => void) {
     stepRace(race, TICK);
     if (race.tick < (options.from ?? 0)) continue;
     const boat = index === 0 ? race.boat : race.rivals[index - 1];
-    gearPoints(boat, tillerTip, sheetBlock);
+    gearPoints(boat, tillerTip, sheetBlock, sheet);
     rig.step(boat, race.tick, tillerTip, sheetBlock);
     otherRig?.step(boat, race.tick, tillerTip, sheetBlock);
     root.updateMatrixWorld(true);

@@ -14,11 +14,11 @@ import type { Boat } from "../sim/boat";
 import type { FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
-  BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, extensionDrawn, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
+  BOARD_TRAVEL, BOOM_Y, boomBlockAt, ease, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, smoothstep,
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
-  bridleCorner, buildBoom, buildCentreboard, buildHull, buildRudder, buildWaterMask, GRP, SHEET_TAIL,
+  buildBoom, buildCentreboard, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, SHEET_TAIL, STERN_SHEET,
 } from "./sabot/hull";
 import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
@@ -109,9 +109,8 @@ const RIVAL_KITS: Omit<SailorKit, "straps" | "shorts">[] = [
 
 const UP = new Vector3(0, 1, 0);
 const tillerTip = new Vector3();
-const boomEnd = new Vector3();
-const boomMid = new Vector3();
-const apex = new Vector3();
+const boomAft = new Vector3();
+const boomFore = new Vector3();
 const tail = new Vector3(...SHEET_TAIL);
 const aim = new Vector3();
 
@@ -130,6 +129,12 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // alive and for a while after, so the next race with the same boat finds them ready.
   const fleet = livery.kind === "rival" ? livery.fleet : undefined;
   const key = fleet ? liveryKey(fleet) : "";
+  const twoUp = fleet?.crew === 2;
+  // Single-handers carry the centre mainsheet; the two-up boat sheets from the stern, clear of its crew.
+  const sheet = twoUp ? STERN_SHEET : CENTRE_SHEET;
+  const sheetBlock = new Vector3(...sheet.block);
+  /** The ratchet block the sheet's tail comes out of to the hand: the sailors pull toward it. */
+  const ratchet = new Vector3(...sheet.ratchet);
   const owned: { dispose(): void }[] = [];
   const shared = (part: string, make: () => Texture) => {
     const texture = liveryTextures.acquire(key + part, make);
@@ -163,7 +168,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const hullColour = tomtom ? new Color(GRP)
     : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
     : new Color(livery.colour).multiplyScalar(0.7);
-  const hull = buildHull(hullColour, high ? 22 : 10);
+  const hull = buildHull(hullColour, high ? 22 : 10, sheet);
   add(rig, hull.painted, painted);
   add(rig, hull.soft, soft);
   add(rig, hull.metal, metal);
@@ -181,7 +186,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   boomPivot.position.set(0, BOOM_Y, MAST_Z);
   rig.add(boomPivot);
   const cloth = fleet ? shadeHex(fleet.livery.sail, CLOTH_IN_SUN) : undefined;
-  const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined);
+  const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined, sheet);
   add(boomPivot, boom.metal, metal);
   add(boomPivot, boom.soft, soft, false);
   let sailArt: Texture;
@@ -199,16 +204,18 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   boomPivot.add(sail.mesh);
   if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
 
-  // Mainsheet: bridle on the transom → boom-end block → along the boom → down to the hand → tail on the floor.
+  // Mainsheet through four blocks, two under the boom and two on the boat (layout above): tied to the after boom
+  // block → down under the plain boat block → up over the forward boom block → down through the ratchet block →
+  // the hand → the tail lying on the floor.
   sheetRope ??= ropeTexture("#eceef0", "#3566c8");
   const cut = high ? 1 : 0.5;
   const ropes = new Ropes(
     [
-      { segments: 1, radius: 0.007 },
-      { segments: 1, radius: 0.007 },
-      { segments: Math.round(6 * cut), radius: 0.01 },
-      { segments: Math.round(12 * cut), radius: 0.01 },
-      { segments: Math.round(10 * cut), radius: 0.01 },
+      { segments: Math.round(6 * cut), radius: 0.006 },
+      { segments: Math.round(6 * cut), radius: 0.006 },
+      { segments: Math.round(6 * cut), radius: 0.006 },
+      { segments: Math.round(10 * cut), radius: 0.007 },
+      { segments: Math.round(10 * cut), radius: 0.007 },
     ],
     high ? 6 : 3,
     sheetRope,
@@ -218,7 +225,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const kit: SailorKit = tomtom ? TOBY_KIT
     : fleet ? kitFor(fleet)
     : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
-  const twoUp = fleet?.crew === 2;
   // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
   // asked for through style(), when it arrives.
   const styles: ((mesh: Mesh) => void)[] = [];
@@ -255,10 +261,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
 
-  // Fixed bridle corners on the transom (hull frame).
-  const [, bridleY, bridleZ] = bridleCorner(1);
-  const bridleCorners = [1, -1].map((side) => new Vector3(...bridleCorner(side)));
-
   // Smoothed motion that is purely visual.
   let pitch = 0;
   let roll = 0;
@@ -268,13 +270,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   let lastHeel = 0;
   const phase = serial * 1.9;
 
-  /** Key points of the gear in the hull frame for a sailing state: the boom's end and sheet block, the tiller's end. */
+  /** Key points of the gear in the hull frame for a sailing state: the boom's two blocks, the tiller's end. */
   const gear = (boat: Boat) => {
-    const sin = Math.sin(boat.boom);
-    const cos = Math.cos(boat.boom);
     const helm = boat.steer * RUDDER_MAX;
-    boomEnd.set(sin * SHEET_END, BOOM_Y - 0.075, MAST_Z + cos * SHEET_END);
-    boomMid.set(sin * SHEET_MID, BOOM_Y - 0.075, MAST_Z + cos * SHEET_MID);
+    boomBlockAt(boat.boom, sheet.boom[1], sheet.drop, boomAft);
+    boomBlockAt(boat.boom, sheet.boom[0], sheet.drop, boomFore);
     tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
   };
 
@@ -296,8 +296,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     },
     step(boat, tick) {
       gear(boat);
-      sailor.step(boat, tick, tillerTip, boomMid);
-      crew?.step(boat, tick, tillerTip, boomMid);
+      sailor.step(boat, tick, tillerTip, ratchet);
+      crew?.step(boat, tick, tillerTip, ratchet);
     },
     restart() {
       sailor.restart();
@@ -355,8 +355,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
 
       // The sailors were posed by step(), tick by tick; one with no pose yet is given this state's.
       gear(boat);
-      sailor.ready(boat, tillerTip, boomMid);
-      crew?.ready(boat, tillerTip, boomMid);
+      sailor.ready(boat, tillerTip, ratchet);
+      crew?.ready(boat, tillerTip, ratchet);
 
       // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
       aim.copy(sailor.tillerHand).sub(tillerTip);
@@ -371,14 +371,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
       const slack = 1 - taut;
       const swing = slack * 0.02 * Math.sin(time * 2.6 + phase);
-      // The bridle's apex is hauled up toward the boom end under load and flops down when slack.
-      aim.copy(boomEnd).sub(apex.set(0, bridleY, bridleZ)).normalize();
-      apex.addScaledVector(aim, lerp(0.07, 0.2, taut));
-      apex.y = Math.max(apex.y, bridleY + 0.03);
-      ropes.hang(0, bridleCorners[0], apex, slack * 0.015);
-      ropes.hang(1, bridleCorners[1], apex, slack * 0.015);
-      ropes.hang(2, apex, boomEnd, slack * 0.13 * apex.distanceTo(boomEnd), swing);
-      ropes.hang(3, boomMid, sailor.sheetHand, slack * 0.2 * boomMid.distanceTo(sailor.sheetHand), swing, swing * 0.6);
+      // The parts between boom and boat pull straight under load and bow out a little when slack.
+      ropes.hang(0, boomAft, sheetBlock, slack * 0.06 * boomAft.distanceTo(sheetBlock), swing);
+      ropes.hang(1, sheetBlock, boomFore, slack * 0.06 * sheetBlock.distanceTo(boomFore), -swing);
+      ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
+      ropes.hang(3, ratchet, sailor.sheetHand, slack * 0.15 * ratchet.distanceTo(sailor.sheetHand), swing, swing * 0.6);
       ropes.hang(4, sailor.sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
       ropes.commit();
 

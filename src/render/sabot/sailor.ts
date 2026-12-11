@@ -185,7 +185,7 @@ export class Sailor {
    * for any other tick the sailor is drawn as that tick's state alone asks (see SailorRig.step).
    * @param tick the sim tick `boat` is the state of
    * @param tillerTip end of the tiller, where the extension is hinged
-   * @param sheetBlock the boom block the mainsheet comes down from
+   * @param sheetBlock the ratchet block on the thwart that the mainsheet tail comes out of
    */
   step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
     const active = this.rigged?.rig ?? this.standIn;
@@ -395,7 +395,7 @@ export class ProceduralSailor {
   /**
    * Poses the sailor from the sim state at a sim tick, carrying on from the tick before (see SailorRig.step).
    * @param tillerTip end of the tiller, where the extension is hinged
-   * @param sheetBlock the boom block the mainsheet comes down from
+   * @param sheetBlock the ratchet block on the thwart that the mainsheet tail comes out of
    */
   step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
     const fresh = tick !== this.tick + 1;

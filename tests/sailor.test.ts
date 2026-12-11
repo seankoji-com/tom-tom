@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { Bone, Object3D, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
-  BOOM_LEN, BOOM_Y, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_MID, TILLER_LEN, TILLER_Y,
+  BOOM_LEN, BOOM_Y, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, TILLER_LEN, TILLER_Y,
 } from "../src/render/sabot/dims";
+import { CENTRE_SHEET } from "../src/render/sabot/hull";
 import { cockpitAt, TOBY_KIT } from "../src/render/sabot/sailor";
 import { aimRotation, solveTwoBone } from "../src/render/sabot/sailor-ik";
 import {
@@ -65,7 +66,7 @@ function rigFor(change: Partial<Boat>, seconds = 2) {
   const boat = { ...makeBoat(), ...change };
   const helm = boat.steer * (35 * Math.PI) / 180;
   const tillerTip = new Vector3(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
-  const sheetBlock = new Vector3(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
+  const sheetBlock = new Vector3(...CENTRE_SHEET.ratchet);
   for (let i = 0; i < seconds * 60; i++) rig.step(boat, i, tillerTip, sheetBlock);
   root.updateMatrixWorld(true);
   const at = (name: string) => new Vector3().setFromMatrixPosition(joint(name).matrixWorld);
@@ -107,7 +108,7 @@ function sail(script: InputEvent[], ticks: number, each: (seen: Sailed) => void)
     const boat = race.boat;
     const helm = boat.steer * RUDDER_MAX;
     tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
-    sheetBlock.set(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
+    sheetBlock.set(...CENTRE_SHEET.ratchet);
     rig.step(boat, race.tick, tillerTip, sheetBlock);
     root.updateMatrixWorld(true);
     each({

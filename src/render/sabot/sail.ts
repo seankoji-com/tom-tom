@@ -44,6 +44,9 @@ export function sailMaterial(texture: Texture) {
   return material;
 }
 
+/** Height fraction over which the cloth goes from the boom's groove to its full belly (about 20 cm). */
+const FOOT_SHELF = 0.07;
+
 const TELL_NODES = 6;
 const TELL_SEGMENT = 0.05;
 const TELL_HALF_WIDTH = 0.011;
@@ -109,7 +112,10 @@ export class Sail {
     for (let j = 0; j <= rows; j++) {
       const v = j / rows;
       this.chords[j] = sailChord(v);
-      this.depth[j] = Math.sin(Math.PI * Math.min(1, 0.06 + 0.9 * v)) ** 0.6;
+      // The foot's bolt rope is held straight in the boom's groove, but the soft panel above it is free to
+      // belly out: the cloth leaves the boom on the centreline and is already near full depth a hand's width up.
+      const shelf = Math.min(1, v / FOOT_SHELF);
+      this.depth[j] = Math.sin(Math.PI * Math.min(1, 0.2 + 0.8 * v)) ** 0.5 * (1 - (1 - shelf) ** 2);
       for (let i = 0; i <= columns; i++) {
         const k = (j * (columns + 1) + i) * 2;
         uv[k] = 1 - (this.us[i] * this.chords[j]) / SAIL.texW;
@@ -203,8 +209,8 @@ export class Sail {
       const angle = twist * v ** 1.3;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
-      // The foot is held by the boom, so the flutter builds with height.
-      const free = 0.2 + 0.8 * Math.min(1, v / 0.15);
+      // The foot is held in the boom's groove, so the flutter builds from nothing there.
+      const free = Math.min(1, v / 0.15);
       const luffRow = luffAmp * free * (0.7 + 0.3 * Math.sin(t2 + 11 * v));
       const flogRow = flogAmp * free;
       const y = SAIL.tackY + v * SAIL.luff;

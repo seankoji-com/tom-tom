@@ -6,8 +6,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
-  BOARD_Z, BOOM_LEN, BOOM_Y, BOW_Z, LOA, MAST_FOOT, MAST_TOP, MAST_Z, RUDDER_Z, SAIL, SHEET_END, SHEET_MID,
-  TILLER_LEN, TILLER_Y,
+  BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, LOA, MAST_FOOT,
+  MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y,
 } from "./dims";
 import { ATLAS, type UvRect } from "./textures";
 
@@ -204,6 +204,38 @@ export const CASE_TOP = BOARD_HEAD.centre[1] + BOARD_HEAD.size[1] / 2;
 export const CASE_HALF_WIDTH = CASE_CAP.size[0] / 2;
 export const CASE_FRONT_Z = CASE_CAP.centre[2] - CASE_CAP.size[2] / 2;
 export const THWART_AFT_Z = THWART_Z + THWART.size[2] / 2;
+/** Top of the stern buoyancy tank: the seat across the back of the boat. */
+const TANK_TOP = sheer(TANK_T) - 0.11;
+
+/**
+ * Where a boat's mainsheet blocks are. There are four: two hang under the boom and two stand on the boat, either
+ * side of the centreline. The sheet is tied to the after boom block, comes down under the plain boat block, goes
+ * back up over the forward boom block, down again through the ratchet block on its swivel, and out of that to
+ * the sailor's hand.
+ */
+export interface SheetLayout {
+  /** The boom blocks' distances from the mast, forward one first, and how far under the boom's axis they hang. */
+  boom: readonly [number, number];
+  drop: number;
+  /** Height of what the boat blocks stand on, and the centres of the plain block and the ratchet block. */
+  deckY: number;
+  block: readonly [number, number, number];
+  ratchet: readonly [number, number, number];
+}
+const sheetLayout = (boom: readonly [number, number], drop: number, deckY: number, z: number): SheetLayout => ({
+  boom, drop, deckY, block: [0.05, deckY + 0.03, z], ratchet: [-0.035, deckY + 0.055, z],
+});
+/**
+ * Centre mainsheet, as the club Sabots are rigged: the boom blocks hang on short strops from the middle of the
+ * boom, over the thwart, and the boat blocks stand on the thwart by its after edge.
+ */
+export const CENTRE_SHEET = sheetLayout([0.72, 0.86], 0.15, THWART_TOP, THWART_AFT_Z - 0.04);
+/**
+ * The two-up boat sheets from the stern instead: its crew sits just aft of the thwart, right under where the
+ * centre mainsheet's blocks hang, and its helm sits aft of the crew. Its boom blocks are near the end of the boom,
+ * clear of both heads, and its boat blocks stand on the stern tank.
+ */
+export const STERN_SHEET = sheetLayout([1.7, 1.86], 0.07, TANK_TOP, 0.95);
 /** Top of the foredeck on the centreline, where it is highest. */
 export const foredeckTop = (z: number) => sheer(stationAt(z)) + 0.008;
 /** Radius of the mast where it stands on the foredeck, its collar included. */
@@ -212,7 +244,7 @@ export const MAST_RADIUS = 0.046;
 const solidBox = (solid: Solid) => new BoxGeometry(...solid.size);
 const solidAt = (solid: Solid) => at(...solid.centre);
 
-export function buildHull(hullColour: Color, stations: number): HullParts {
+export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET): HullParts {
   const painted = new Bucket();
   const soft = new Bucket();
   const metal = new Bucket();
@@ -281,7 +313,7 @@ export function buildHull(hullColour: Color, stations: number): HullParts {
   };
   face(DECK_T, sheer(DECK_T) - 0.006, GRP_INSIDE);
   // Stern buoyancy tank: the seat across the back of the boat.
-  const tankTop = sheer(TANK_T) - 0.11;
+  const tankTop = TANK_TOP;
   face(TANK_T, tankTop, GRP);
   painted.add(
     grid(5, 3, (r, c) => {
@@ -323,11 +355,21 @@ export function buildHull(hullColour: Color, stations: number): HullParts {
   metal.add(new CylinderGeometry(0.02, 0.022, 0.03, 12), DARK, at(0, MAST_TOP + 0.01, MAST_Z));
   metal.add(new CylinderGeometry(0.04, 0.046, 0.03, 12), DARK, at(0, sheer(stationAt(MAST_Z)) + 0.02, MAST_Z));
   metal.add(new CylinderGeometry(0.03, 0.03, 0.05, 10), DARK, at(0, BOOM_Y, MAST_Z));
-  // Rudder gudgeons and the eyes the mainsheet bridle ties to.
+  // Rudder gudgeons.
   for (const y of [0.05, 0.24]) metal.add(new BoxGeometry(0.03, 0.02, 0.05), ALLOY, at(0, y, RUDDER_Z - 0.02));
-  for (const side of [1, -1]) {
-    const [bx, by, bz] = bridleCorner(side);
-    metal.add(new TorusGeometry(0.014, 0.004, 5, 10), ALLOY, at(bx, by - 0.006, bz));
+  // The mainsheet's boat blocks: a plain block on a deck eye, and the black ratchet block on its swivel.
+  // Both sheaves turn about the athwartships axis, the sheet running fore and aft over them.
+  {
+    const [x, y, z] = sheet.block;
+    metal.add(new CylinderGeometry(0.013, 0.015, 0.006, 10), ALLOY, at(x, sheet.deckY + 0.003, z));
+    metal.add(new BoxGeometry(0.014, 0.05, 0.03), ALLOY, at(x, y - 0.002, z));
+    metal.add(new CylinderGeometry(0.019, 0.019, 0.018, 12).rotateZ(Math.PI / 2), DARK, at(x, y + 0.004, z));
+  }
+  {
+    const [x, y, z] = sheet.ratchet;
+    metal.add(new CylinderGeometry(0.018, 0.022, 0.024, 12), DARK, at(x, sheet.deckY + 0.012, z));
+    metal.add(new BoxGeometry(0.02, 0.058, 0.046), 0x17181b, at(x, y - 0.004, z));
+    metal.add(new CylinderGeometry(0.025, 0.025, 0.024, 14).rotateZ(Math.PI / 2), 0x3a3d43, at(x, y + 0.004, z));
   }
 
   // Yellow sponge on the foredeck and the yellow bow line draped along the port bow.
@@ -388,8 +430,6 @@ export function buildWaterMask(stations: number) {
   });
 }
 
-/** Where the mainsheet bridle ties to each quarter. */
-export const bridleCorner = (side: number): [number, number, number] => [side * (beam(0.985) - 0.06), sheer(0.985) + 0.004, zAt(0.985, sheer(0.985))];
 /** Where the loose end of the mainsheet rests on the cockpit floor. */
 export const SHEET_TAIL: [number, number, number] = [0.04, floorAt(0.56) + 0.012, 0.56];
 
@@ -442,25 +482,33 @@ export interface BoomParts {
 }
 
 /**
- * Boom, its blocks, the mast sleeve and the sheet's run along the boom; in the boom pivot's frame.
+ * Boom with the groove its sail's foot runs in, the mainsheet's two boom blocks, the mast sleeve, the vang and
+ * the outhaul; in the boom pivot's frame.
  * @param sleeve colour of the sail's sleeve round the mast: the sail's own cloth
  */
-export function buildBoom(sleeve: string | number = 0xf3f4f5): BoomParts {
+export function buildBoom(sleeve: string | number = 0xf3f4f5, sheet: SheetLayout = CENTRE_SHEET): BoomParts {
   const metal = new Bucket();
   const soft = new Bucket();
-  metal.add(new CylinderGeometry(0.021, 0.021, BOOM_LEN - 0.03, 10).rotateX(Math.PI / 2), DARK, at(0, 0, 0.03 + (BOOM_LEN - 0.03) / 2));
+  const spar = BOOM_LEN - 0.03;
+  metal.add(new CylinderGeometry(BOOM_RADIUS, BOOM_RADIUS, spar, 10).rotateX(Math.PI / 2), DARK, at(0, 0, 0.03 + spar / 2));
   metal.add(new SphereGeometry(0.024, 8, 6), 0x15161a, at(0, 0, BOOM_LEN));
-  for (const z of [SHEET_END, SHEET_MID]) {
-    metal.add(new BoxGeometry(0.012, 0.05, 0.02), ALLOY, at(0, -0.035, z));
-    metal.add(new CylinderGeometry(0.022, 0.022, 0.016, 10).rotateZ(Math.PI / 2), 0x17181b, at(0, -0.06, z));
+  // The groove along the top of the boom that takes the bolt rope in the sail's foot: the cloth leaves the
+  // boom straight out of it, with no gap underneath for the wind to slip through.
+  metal.add(new BoxGeometry(0.01, 0.005, spar - 0.02), 0x0d0e10, at(0, BOOM_RADIUS - 0.0015, 0.03 + spar / 2));
+  // The mainsheet's boom blocks, each hanging on a short strop, their sheaves square to the boom: the parts of
+  // the sheet run down from them to the boat blocks either side of the centreline.
+  const drop = sheet.drop;
+  for (const along of sheet.boom) {
+    soft.add(rod([0, -BOOM_RADIUS, along], [0, -drop + 0.02, along], 0.0035, 5), 0x2b2f36);
+    metal.add(new BoxGeometry(0.03, 0.046, 0.012), ALLOY, at(0, -drop + 0.004, along));
+    metal.add(new CylinderGeometry(0.018, 0.018, 0.016, 12).rotateX(Math.PI / 2), 0x17181b, at(0, -drop, along));
   }
   // Sleeve: the sail's luff wraps the mast.
   soft.add(
     new CylinderGeometry(0.031, 0.034, SAIL.luff, 10, 1, true), sleeve,
     at(0, SAIL.tackY + SAIL.luff / 2, 0),
   );
-  // Sheet along the underside of the boom between its two blocks, the vang and the outhaul.
-  soft.add(rod([0, -0.058, SHEET_MID], [0, -0.058, SHEET_END], 0.008, 5), 0xe9eaec);
+  // The vang and the outhaul.
   soft.add(rod([0, -0.02, 0.42], [0, -0.42, 0.035], 0.005, 5), 0x2b2f36);
   soft.add(rod([0, 0.025, BOOM_LEN - 0.02], [0, SAIL.tackY + 0.02, SAIL.z0 + SAIL.foot], 0.005, 5), 0x2b2f36);
   return { metal: metal.build(), soft: soft.build() };
