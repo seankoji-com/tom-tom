@@ -1,0 +1,146 @@
+// Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
+import { WebGLRenderer } from "three";
+import { bindKeyboard } from "./input";
+import { syncHud } from "./hud";
+import { createBoatModel, type BoatView } from "./render/boat";
+import { ChaseCamera } from "./render/camera";
+import type { Quality } from "./render/frame";
+import { createWater } from "./render/water";
+import { configureRenderer, createWorld } from "./render/world";
+import { rivalEntries } from "./sim/boat";
+import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceState } from "./sim/race";
+
+const params = new URLSearchParams(location.search);
+const quality: Quality = params.get("quality") === "low" ? "low" : "high";
+
+const canvas = document.getElementById("scene") as HTMLCanvasElement;
+const renderer = new WebGLRenderer({ canvas, antialias: quality === "high", powerPreference: "high-performance" });
+configureRenderer(renderer, quality);
+const world = createWorld(renderer, quality);
+const chase = new ChaseCamera(1);
+const water = createWater(world.scene, quality);
+
+let race: RaceState = createRace();
+const views: BoatView[] = [
+  createBoatModel({ kind: "tomtom" }, quality),
+  ...rivalEntries.map((entry) => createBoatModel({ kind: "rival", number: entry.number, colour: entry.colour }, quality)),
+];
+for (const view of views) world.scene.add(view.group);
+
+// Pending events are applied when the sim reaches their tick (input for a tick applies before its step).
+let pending: InputEvent[] = [];
+let replaying = false;
+
+const bestKey = "tom-tom-3d-best";
+let best: number | null = null;
+try {
+  const saved = Number(localStorage.getItem(bestKey));
+  if (Number.isFinite(saved) && saved > 0) best = saved;
+} catch {
+  /* storage unavailable */
+}
+
+function restart(script: InputEvent[] = []) {
+  race = createRace();
+  pending = [...script].sort((a, b) => a.tick - b.tick);
+  replaying = script.length > 0;
+  chase.reset(race.boat);
+  recorded = [];
+}
+
+let recorded: InputEvent[] = [];
+bindKeyboard({
+  tick: () => race.tick,
+  push(event) {
+    if (replaying) return;
+    pending.push(event);
+    recorded.push(event);
+  },
+  restart: () => restart(),
+});
+
+function step() {
+  while (pending.length && pending[0].tick <= race.tick) applyEvent(race, pending.shift()!);
+  const wasSailing = race.mode === "sailing";
+  stepRace(race, TICK);
+  if (wasSailing && race.mode === "finished" && race.boat.finishTime !== null && !replaying) {
+    if (best === null || race.boat.finishTime < best) {
+      best = race.boat.finishTime;
+      try {
+        localStorage.setItem(bestKey, String(best));
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }
+}
+
+function resize() {
+  const { clientWidth: width, clientHeight: height } = canvas;
+  renderer.setSize(width, height, false);
+  chase.camera.aspect = width / height;
+  chase.camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+let previous = performance.now();
+let accumulator = 0;
+let elapsed = 0;
+let hudClock = 0;
+let frames = 0;
+function frame(now: number) {
+  const dt = Math.min((now - previous) / 1000, 0.25);
+  previous = now;
+  elapsed += dt;
+  accumulator += dt;
+  let steps = 0;
+  while (accumulator >= TICK && steps < 8) {
+    step();
+    accumulator -= TICK;
+    steps++;
+  }
+  if (steps === 8) accumulator = 0; // drop time rather than spiral after a long stall
+
+  const boats = [race.boat, ...race.rivals];
+  water.update({ time: elapsed, dt, wind: { speed: race.boat.wind, from: race.boat.from }, boats, camera: chase.camera });
+  boats.forEach((boat, i) => views[i].update(boat, { time: elapsed, dt }));
+  for (const bob of world.markBobs) {
+    bob.mesh.position.y = Math.sin(elapsed * 1.6 + bob.phase) * 0.06;
+    bob.mesh.rotation.z = Math.sin(elapsed * 1.3 + bob.phase) * 0.05;
+  }
+  chase.update(race.boat, dt);
+  world.follow(race.boat.x, race.boat.z);
+  renderer.render(world.scene, chase.camera);
+  frames++;
+
+  hudClock += dt;
+  if (hudClock > 0.075) {
+    syncHud(race, chase.heading, best);
+    hudClock = 0;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+document.getElementById("again")!.addEventListener("click", () => restart());
+
+// Test and replay hook for Playwright. Not part of gameplay.
+declare global {
+  interface Window {
+    __tomtom: {
+      quality: Quality;
+      state: () => RaceState;
+      replay: (events: InputEvent[]) => void;
+      recorded: () => InputEvent[];
+      frames: () => number;
+    };
+  }
+}
+window.__tomtom = {
+  quality,
+  state: () => race,
+  replay: (events) => restart(events),
+  recorded: () => [...recorded],
+  frames: () => frames,
+};
