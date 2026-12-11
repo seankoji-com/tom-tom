@@ -76,9 +76,20 @@ Status (2026-12-11): in progress (second Fable 5.2 instance, worktree). Decided:
 ### M5 — Race craft and coaching
 Countdown start sequence, rivals that keep port/starboard right of way, coach callouts, a replay after each race, a ghost of the best race, a club series with building wind.
 
-Status (2026-12-11): in progress as two parallel parts. M5a rules (Sol 6.2): learn/club start modes, a 60 s club sequence modelled on RRS 26 with OCS recall, boat contact with simplified RRS 10/11/12/13/16/18 and a one-turn penalty, legal rival AI, a 3-race series with steady wind building 7 → 9 → 11 kn. M5b coaching (Astra 6.2): a data-table coach with optional spoken en-AU voice, post-race replay with key moments, and a ghost of the best race.
+Status (2026-12-11): built and merged. M5a rules (Sol 6.2, `c30c27d`, reviewed by Opus 5.5) and M5b coaching (Astra 6.2, `d55a357`, reviewed by Opus 5.5 with fixes in `e0d9984`). Merge decisions: replays re-simulate with the race's own options (start mode, series); the ghost and personal best are learn-mode only; club-mode finish handling acts on the moment Tom Tom finishes, not every tick while the fleet comes in.
 
 Already added alongside (`90e2357`): a wind clock with the no-go zone and points of sail, feel mode (H) that hides the instruments, and wind panned to the side it blows from. Touch pads restored (`089bdf5`).
+
+#### M5a race rules
+
+- **Learn.** The opening race uses the 2.7-second held start. Contact slows and separates boats. A protest explains the rule and gives a warning.
+- **Club.** Sail during the 60-second sequence. The Sabot flag goes up at 1:00, the P flag goes up at 0:45 and down at 0:15, and the Sabot flag goes down at the start. At the gun, any hull over the line or its extension earns a recall. The whole hull must return behind that line before starting between the buoys.
+- **Contact.** The game umpire uses 2.4 × 1.2 m hulls and gives one ruling per incident. Rules 10–13 cover tack, overlap and clear astern. Rule 16 compares the right-of-way boat's change of course with its recent straight track. Rule 18 locks inside room for same-tack overlapped boats at the three-length zone. Contact adds no heel.
+- **Penalty.** In Club, the boat at fault gets clear and makes one 360° turn, including a tack and a gybe, before any further start, rounding or finish counts. The game uses one turn as a junior sailing instruction. Standard Part 2 penalties under RRS 44 are two turns unless the event specifies another penalty.
+- **Series.** The three races use steady 7, 9 and 11 kn winds from 030°. A race ends when the fleet finishes, 50 seconds after Tom Tom finishes, or three minutes after the gun, whichever comes first. Every race counts. DNF scores five in the four-boat fleet. Race ties share points. Series ties compare best scores first, then the most recent scores.
+- **Replays.** The existing Learn key script still finishes in 39.462902 s. The separate Club fixture includes the full sequence, an early-start recall and a legal finish. Regenerate it with `GEN_CLUB_SCRIPT=1 npx vitest run tests/fixtures/make-club-script.gen.test.ts`.
+
+Reference rules are in the [World Sailing Racing Rules of Sailing](https://www.sailing.org/inside-world-sailing/rules-regulations/racingrules/).
 
 ## Design research (owner, 2026-12-11)
 
@@ -111,6 +122,6 @@ Stars unlock the next challenge and then the club series. Instruments fade as st
 
 ## Open items
 
-- M3, M4, M5a and M5b in flight; each gets a cross-family review, then a merge and full re-check here.
+- M3 and M4 in flight; each gets a cross-family review, then a merge and full re-check here.
 - Owner play and listening check for M1/M2 still pending.
 - M5c and M6 wait for M5 to land, to avoid two agents editing the race loop.

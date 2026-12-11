@@ -2,7 +2,7 @@ import { Vector3 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { ChaseCamera } from "../render/camera";
 import { toWorld } from "../render/frame";
-import { TICK_RATE, type InputEvent } from "../sim/race";
+import { TICK_RATE, type InputEvent, type RaceOptions } from "../sim/race";
 import type { Moment } from "./moments";
 import { Playback } from "./playback";
 import "./review.css";
@@ -74,9 +74,9 @@ export function bindReview(canvas: HTMLCanvasElement, chase: ChaseCamera, restar
   el("review-again").addEventListener("click", restart);
   return {
     get state() { return run?.state; },
-    open(events: InputEvent[], finishTick: number, moments: Moment[], startGunTick = 0) {
+    open(events: InputEvent[], finishTick: number, moments: Moment[], startGunTick = 0, options: RaceOptions = {}) {
       goTick = startGunTick;
-      run = new Playback(events);
+      run = new Playback(events, options);
       end = finishTick;
       carry = 0;
       playing = true;

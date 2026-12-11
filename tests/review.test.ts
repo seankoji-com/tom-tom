@@ -4,6 +4,7 @@ import { MomentLog } from "../src/replay/moments";
 import { loadBest, storeBest } from "../src/ghost/record";
 import { createRace, runScript, stepRace, type InputEvent } from "../src/sim/race";
 import script from "./fixtures/reference-script.json";
+import clubScript from "./fixtures/club-script.json";
 
 const events = script as InputEvent[];
 it("seeks both ways and reproduces the live finish and every announced event", () => {
@@ -20,6 +21,21 @@ it("seeks both ways and reproduces the live finish and every announced event", (
   replay.seek(live.tick);
   expect(replay.state.boat.finishTime).toBeCloseTo(live.boat.finishTime!, 10);
   expect(replay.state.log).toEqual(live.log);
+});
+
+it("replays a club race as a club race, not a learn race", () => {
+  const club = clubScript as InputEvent[];
+  const options = { startMode: "club" as const };
+  const live = runScript(club, 60 * 300, options);
+  const replay = new Playback(club, options);
+  replay.seek(live.tick);
+  expect(replay.state.startMode).toBe("club");
+  expect(replay.state.boat.finishTime).toBeCloseTo(live.boat.finishTime!, 10);
+  // Seeking backwards rebuilds with the same options.
+  replay.seek(10);
+  expect(replay.state.startMode).toBe("club");
+  // Without the options the same inputs make a different (learn) race.
+  expect(new Playback(club).state.startMode).toBe("learn");
 });
 
 it("times moments on the race clock and ignores the settle after the gun", () => {

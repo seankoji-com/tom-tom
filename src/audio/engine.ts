@@ -130,7 +130,11 @@ export class AudioEngine {
       this.target(voice.wash.level, r.wash, now);
       this.target(voice.luff.level, r.luff, now);
     });
-    for (const cue of mix.cues) this.play(cue, now);
+    const startHorn = mix.cues.find((cue) => cue.name === "start-horn");
+    for (const cue of mix.cues) {
+      const afterStart = cue.name === "recall-horn" && startHorn?.tick === cue.tick;
+      this.play(cue, now + (afterStart ? 1.15 : 0));
+    }
   }
 
   stopShots() {
@@ -160,11 +164,15 @@ export class AudioEngine {
     switch (cue.name) {
       case "countdown-pip": tone("sine", 630, 640, 0.17, 0.18); break;
       case "rival-pip": tone("triangle", 510, 495, 0.25, 0.13); break;
+      case "warning-horn":
+      case "preparatory-horn":
+      case "one-minute-horn":
+      case "recall-horn":
       case "start-horn":
       case "finish-horn": {
         const finish = cue.name === "finish-horn";
-        const pitch = finish ? 316 : 254;
-        const length = finish ? 0.83 : 1.1;
+        const pitch = finish ? 316 : cue.name === "recall-horn" ? 288 : 254;
+        const length = finish ? 0.83 : cue.name === "one-minute-horn" ? 1.5 : cue.name === "start-horn" ? 1.1 : 0.53;
         tone("triangle", pitch * 0.94, pitch, length, 0.24, true);
         tone("sine", pitch * 1.46, pitch * 1.50, length, 0.095, true);
         burst(1500, 900, 0.8, 0.16, 0.18);

@@ -15,7 +15,8 @@ import { createSpray } from "./render/spray";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import { rivalEntries } from "./sim/boat";
-import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceState } from "./sim/race";
+import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState } from "./sim/race";
+import { createSeries, restoreSeries } from "./sim/series";
 
 const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
@@ -55,25 +56,34 @@ let pending: InputEvent[] = [];
 let replaying = false;
 
 const bestKey = "tom-tom-3d-best";
+const seriesKey = "tom-tom-club-series-v1";
 let best: number | null = null;
+let clubSeries = createSeries();
 try {
   const saved = Number(localStorage.getItem(bestKey));
   if (Number.isFinite(saved) && saved > 0) best = saved;
+  clubSeries = restoreSeries(JSON.parse(localStorage.getItem(seriesKey) ?? "null"), rivalEntries.length + 1);
 } catch {
   /* storage unavailable */
 }
 
-function restart(script: InputEvent[] = []) {
+/** Options the current race was created with, so replays and the ghost re-simulate the same race. */
+let raceOptions: RaceOptions = {};
+
+function restart(script?: InputEvent[], options?: RaceOptions) {
   hudClock = Infinity;
   review.close();
-  race = createRace();
+  const startMode = options?.startMode ?? race.startMode;
+  const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
+  raceOptions = { startMode, series: options?.series ?? series };
+  race = createRace(raceOptions);
   coach = new CoachMemory();
   moments = new MomentLog(race);
   ghost.reset();
   voice.clear();
   sound.reset();
-  pending = [...script].sort((a, b) => a.tick - b.tick);
-  replaying = script.length > 0;
+  pending = [...(script ?? [])].sort((a, b) => a.tick - b.tick);
+  replaying = script !== undefined;
   chase.reset(race.boat);
   recorded = [];
 }
@@ -98,11 +108,15 @@ function step() {
     applyEvent(race, event);
     recorded.push(event);
   }
+  const boatWasRacing = !race.boat.finished;
   stepRace(race, TICK);
   moments.observe(race);
   const call = updateCoach(race, coach);
   if (call) voice.say(call.say);
-  if (race.boat.finished && race.boat.finishTime !== null) {
+  // Tom Tom crosses the finish. In a club race the race carries on while the fleet finishes,
+  // so act on the moment of finishing, not on every tick afterwards.
+  if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
+    // The ghost and personal best are learn-mode races, which always start the same way.
     ghost.save({ finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!replaying && (best === null || race.boat.finishTime < best)) {
@@ -112,6 +126,15 @@ function step() {
       } catch {
         /* storage unavailable */
       }
+    }
+  }
+  // stepRace may have just ended the race (TypeScript can't see that mutation, hence the widening).
+  if ((race.mode as RaceState["mode"]) === "finished" && race.series && !replaying) {
+    clubSeries = race.series;
+    try {
+      localStorage.setItem(seriesKey, JSON.stringify(clubSeries));
+    } catch {
+      /* Series still works for this session. */
     }
   }
 }
@@ -158,7 +181,9 @@ function frame(now: number) {
     debugView(debugCam, chase.camera, shown.boat);
   }
   sound.update(chase.camera);
-  ghost.update(race.tick, !review.state && race.mode === "sailing", elapsed, dt, water.heightAt);
+  // The ghost is a learn-mode best race; it doesn't line up with a club start.
+  const ghostVisible = !review.state && race.mode === "sailing" && race.startMode === "learn";
+  ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt);
   world.follow(shown.boat.x, shown.boat.z);
   const boats = [shown.boat, ...shown.rivals];
   const waterFrame: WaterFrame = {
@@ -180,7 +205,9 @@ function frame(now: number) {
 
   hudClock += dt;
   if (hudClock > 0.075) {
-    syncHud(shown, heading ?? chase.heading, best, coach.active?.say);
+    syncHud(shown, heading ?? chase.heading, best, {
+      coachLine: coach.active?.say, savedRaces: clubSeries.results.length,
+    });
     hudClock = 0;
   }
   requestAnimationFrame(frame);
@@ -189,7 +216,7 @@ requestAnimationFrame(frame);
 
 document.getElementById("again")!.addEventListener("click", () => restart());
 document.getElementById("watch")!.addEventListener("click", () => {
-  review.open(recorded, race.tick, moments.list(), moments.goTick);
+  review.open(recorded, race.tick, moments.list(), moments.goTick, raceOptions);
   hudClock = Infinity;
   voice.clear();
   sound.reset();
@@ -203,6 +230,10 @@ for (const control of document.querySelectorAll("#review, #voice, #ghost, #resul
         event.target instanceof HTMLInputElement))) event.stopPropagation();
   });
 }
+document.getElementById("race-mode")!.addEventListener("click", (event) => {
+  (event.currentTarget as HTMLButtonElement).blur();
+  restart(undefined, { startMode: race.startMode === "learn" ? "club" : "learn" });
+});
 
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {
@@ -210,7 +241,7 @@ declare global {
     __tomtom: {
       quality: Quality;
       state: () => RaceState;
-      replay: (events: InputEvent[]) => void;
+      replay: (events: InputEvent[], options?: RaceOptions) => void;
       ghost: typeof ghost.status;
       recorded: () => InputEvent[];
       frames: () => number;
@@ -228,7 +259,7 @@ const mastUp = new Vector3();
 window.__tomtom = {
   quality,
   state: displayedRace,
-  replay: (events) => restart(events),
+  replay: (events, options) => restart(events, options),
   ghost: ghost.status,
   recorded: () => [...recorded],
   frames: () => frames,

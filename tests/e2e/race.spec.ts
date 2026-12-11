@@ -3,8 +3,10 @@
 // Run after `npm run build`: npx playwright test
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import type { InputEvent } from "../../src/sim/race";
 
 const referenceScript = JSON.parse(readFileSync("tests/fixtures/reference-script.json", "utf8"));
+const clubScript = JSON.parse(readFileSync("tests/fixtures/club-script.json", "utf8")) as InputEvent[];
 
 const shots = ".artifacts/screens/";
 
@@ -56,5 +58,41 @@ test("replays the reference race end to end", async ({ page }, testInfo) => {
   // Same script, same fixed-step sim: the browser must match the headless run exactly.
   expect(result.finishTime).toBeCloseTo(39.462902, 5);
   await expect(page.locator("#result")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("sails a Club start, clears recall and scores the fleet", async ({ page }, testInfo) => {
+  // This replay includes the real 60-second Club countdown.
+  test.setTimeout(220_000);
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?quality=" + testInfo.project.name);
+  await expect(page.getByRole("button", { name: "Start club series" })).toBeVisible();
+  await page.getByRole("button", { name: "Start club series" }).click();
+  await page.evaluate((script) => window.__tomtom.replay(script, { startMode: "club" }), clubScript);
+  await expect(page.locator("#class-flag")).toBeVisible();
+  await expect(page.locator("#p-flag")).toBeVisible({ timeout: 40_000 });
+  await expect(page.locator("#p-flag")).toBeHidden({ timeout: 60_000 });
+  await expect(page.locator("#x-flag")).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator("#x-flag")).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible({ timeout: 110_000 });
+  const result = await page.evaluate(() => {
+    const { boat, mode, log, series } = window.__tomtom.state();
+    return {
+      mode, finishTime: boat.finishTime, results: series?.results,
+      order: log.map(({ text }) => text).filter((text) => /^(Go!|Over early!|You're back|Started!|Mark rounded|Finished!)/.test(text)),
+    };
+  });
+  expect(result.mode).toBe("finished");
+  expect(result.order.map((text) => text.split(/[!.]/)[0])).toEqual([
+    "Go", "Over early", "You're back behind the line", "Started", "Mark rounded", "Finished",
+  ]);
+  expect(result.finishTime).toBeCloseTo(58.988219, 5);
+  expect(result.results?.[0].every((time) => time !== null)).toBe(true);
+  await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next club race (R)" })).toBeVisible();
   expect(errors).toEqual([]);
 });
