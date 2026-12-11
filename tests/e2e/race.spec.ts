@@ -67,7 +67,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
     "Finished!",
   ]);
   // Same script, same fixed-step sim: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(133.474268, 5);
+  expect(result.finishTime).toBeCloseTo(137.569538, 5);
   await expect(page.locator("#result")).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -101,7 +101,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   expect(result.order.map((text) => text.split(/[!.]/)[0])).toEqual([
     "Go", "Over early", "You're back behind the line", "Started", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(249.395546, 5);
+  expect(result.finishTime).toBeCloseTo(249.003257, 5);
   expect(result.results?.[0]).toHaveLength(6);
   expect(result.results?.[0].every(time => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();

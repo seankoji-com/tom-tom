@@ -6,13 +6,14 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { it } from "vitest";
-import { raceTarget, rivalInput } from "../../src/sim/boat";
+import { PROTOTYPE_COURSE, raceTarget, rivalInput } from "../../src/sim/boat";
 import { applyEvent, createRace, stepRace, type InputEvent, type Key } from "../../src/sim/race";
 
 it.runIf(process.env.GEN_SCRIPT)("generates the reference race script", generate);
 
 function generate() {
-const race = createRace();
+// The 2D prototype's one-mark course: this script is the parity reference (tests/parity.test.ts).
+const race = createRace({ course: PROTOTYPE_COURSE });
 const events: InputEvent[] = [];
 const held = new Set<Key>();
 const set = (key: Key, on: boolean) => {

@@ -49,9 +49,10 @@ export class MomentLog {
       const rounded = marks[(boat.leg - 1) % marks.length];
       const home = boat.phase === 2;
       const label = marks.length > 1 ? (rounded.facing === 1 ? "Top mark" : "Bottom mark") : "Mark rounding";
+      // The turn's own tack or gybe comes a moment later and is a moment of its own; this one is the rounding.
       const note = rounded.facing === 1
-        ? `You kept the mark on your right and gybed round it. Watch where you straighten the rudder for the ${home ? "run home" : "run back"}.`
-        : "You kept the mark on your right and tacked round it. Watch your speed as the bow comes through the wind.";
+        ? `You kept the mark on your right. Turning onto the ${home ? "run home" : "run back"} brings a gybe: watch where you straighten the rudder.`
+        : "You kept the mark on your right. Turning back out brings a tack: keep your speed up as the bow comes through the wind.";
       this.events.push({ tick, label, note });
     }
     if (boat.recover > 0 && !this.recovering)

@@ -110,6 +110,44 @@ describe("lap course", () => {
     expect(seen.abeam).toBeLessThan(0);
   });
 
+  // Review finding (LAPS-03): progress measured as distance to the mark fell while a boat sailed the arc round it,
+  // so a close rival could take the place during a correct rounding.
+  it("never loses progress while rounding a mark", () => {
+    const boat = racingOn(1);
+    let last = raceProgress(boat);
+    let worst = 0;
+    let roundingDrop = 0;
+    for (let i = 0; i < 120 / TICK && boat.leg === 1; i++) {
+      updateBoat(boat, rivalInput(boat), TICK);
+      const now = raceProgress(boat);
+      worst = Math.max(worst, last - now);
+      if (boat.roundStep > 0 || (boat.leg as number) === 2) roundingDrop = Math.max(roundingDrop, last - now);
+      last = now;
+    }
+    expect(boat.leg).toBe(2);
+    expect(roundingDrop).toBe(0);
+    expect(worst).toBeLessThan(0.002);
+  });
+
+  // Review finding (LAPS-01): righting put the boat 12 m before its next mark, so a capsize just after the bottom
+  // mark carried Tom Tom most of a leg ahead (a learn race in 104 s instead of 133 s).
+  it("rights a capsized boat where it went over, on the same leg, clear of the buoy", () => {
+    const boat = racingOn(2);
+    Object.assign(boat, nearMark(BOTTOM_MARK, 3, 5), { recover: TICK / 2, heading: 30 });
+    const before = { x: boat.x, z: boat.z };
+    expect(updateBoat(boat, { turn: 0, lean: 0 }, TICK)).toBe("Back afloat. Rejoin the race.");
+    expect(Math.hypot(boat.x - before.x, boat.z - before.z)).toBeLessThan(1e-9);
+    expect(boat.leg).toBe(2);
+    expect(boat.heading).toBe(85);
+    // Over right beside a buoy, it comes up clear of it.
+    const close = racingOn(1);
+    Object.assign(close, nearMark(BOTTOM_MARK, 0.5, -0.8), { recover: TICK / 2 });
+    updateBoat(close, { turn: 0, lean: 0 }, TICK);
+    const { along, across } = coursePosition(close);
+    expect(Math.hypot(along - BOTTOM_MARK.along, across - BOTTOM_MARK.across)).toBeCloseTo(3, 6);
+    expect(close.leg).toBe(1);
+  });
+
   it("shows the next mark and the lap in the HUD", () => {
     const boat = racingOn(0);
     expect(legText(boat)).toBe("Top mark · lap 1/3");

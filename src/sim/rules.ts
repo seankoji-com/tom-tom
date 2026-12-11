@@ -131,6 +131,20 @@ export function markRoom(a: MarkRuleBoat, b: MarkRuleBoat): 0 | 1 | null {
   return Math.abs(inside) < 0.01 ? null : inside > 0 ? 1 : 0;
 }
 
+/** A pair's latched mark-room (markRoom), and the legs the two boats were on when it was latched. */
+export interface MarkRoomLatch {
+  inside: 0 | 1 | null | undefined;
+  legs?: readonly [number, number];
+}
+
+/**
+ * The inside boat of a pair, if room was latched while both were on the legs they are on now. Once either has
+ * rounded and is sailing to another mark, room at the old one no longer applies, even before the latch is redone.
+ */
+export function latchedInside(latch: MarkRoomLatch, a: Pick<Boat, "leg">, b: Pick<Boat, "leg">) {
+  return latch.legs && latch.legs[0] === a.leg && latch.legs[1] === b.leg ? latch.inside ?? null : null;
+}
+
 /** How far a boat is from the mark that matters to it now (courseMark). */
 export function markDistance(boat: MarkBoat) {
   const mark = boatMark(boat);

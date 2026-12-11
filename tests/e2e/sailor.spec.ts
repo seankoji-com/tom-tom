@@ -233,7 +233,7 @@ test.describe("rigged sailor", () => {
   // Review finding: the ghost was styled once, before its sailor model had loaded, so the sailor stayed solid.
   test("the ghost's sailor is as see-through as its boat and casts no shadow", async ({ page }) => {
     const errors = watchErrors(page);
-    const best = JSON.stringify({ finishTime: 133.5, events: JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) });
+    const best = JSON.stringify({ finishTime: 137.6, events: JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) });
     await page.addInitScript((saved) => localStorage.setItem("tom-tom-ghost-v2", saved), best);
     await page.goto("/?debugCam=portquarter&debugBoat=ghost");
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.ghostSailor() !== null);

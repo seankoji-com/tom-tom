@@ -8,7 +8,9 @@ import { clubTarget, fleetInput, sailingHeading } from "../src/sim/pilot";
 import {
   CLUB_RIVALS, createRace, RACE_LIMIT, runScript, stepRace, TICK, TICK_RATE, type InputEvent, type RaceState,
 } from "../src/sim/race";
-import { advancePenalty, capsuleContact, giveWay, inMarkZone, isTacking, markDistance, markRoom, separate } from "../src/sim/rules";
+import {
+  advancePenalty, capsuleContact, giveWay, inMarkZone, isTacking, latchedInside, markDistance, markRoom, separate,
+} from "../src/sim/rules";
 import { createSeries, recordRace, restoreSeries, scoreRace, seriesStandings } from "../src/sim/series";
 import clubScript from "./fixtures/club-script.json";
 
@@ -70,6 +72,26 @@ describe("racing rules", () => {
     expect(markRoom(outside, { ...inside, ...coursePoint(markAlong - 8, markAcross - 2.4) })).toBeNull();
     stepRace(race);
     expect(race.log.find((entry) => entry.protest)?.protest).toEqual({ boat: 0, rule: 18 });
+  });
+
+  // Review finding (LAPS-02): room latched at the top mark stayed after the outside boat had rounded and was
+  // sailing to the bottom mark, so it could be penalised under rule 18 at a mark it had left.
+  it("drops mark-room once either boat has rounded and sails to the other mark", () => {
+    const race = createRace({ startMode: "club" });
+    race.tick = gun;
+    race.countdown = 0;
+    separateFleet(race);
+    const outside = place(race.boat, markAlong - 4, markAcross - 3.4);
+    const inside = place(race.rivals[0], markAlong - 4, markAcross - 2.4);
+    outside.phase = inside.phase = 1;
+    stepRace(race);
+    const pair = race.encounters.find((encounter) => encounter.a === 0 && encounter.b === 1)!;
+    expect(latchedInside(pair, outside, inside)).toBe(1);
+    outside.leg = 1;
+    expect(latchedInside(pair, outside, inside)).toBeNull();
+    stepRace(race);
+    expect(pair.inside).toBeNull();
+    expect(pair.legs).toEqual([1, 0]);
   });
 
   it("penalises a right-of-way boat that turns into contact", () => {
@@ -343,7 +365,7 @@ describe("club starts and series", () => {
     expect(race.log.some(({ signal }) => signal === "recall")).toBe(true);
     expect(race.log.some(({ protest }) => protest && protest.boat > 0)).toBe(true);
     expect(race.sailors.every(({ penalty }) => penalty === null)).toBe(true);
-    expect(race.boat.finishTime).toBeCloseTo(249.395546, 5);
+    expect(race.boat.finishTime).toBeCloseTo(249.003257, 5);
     expect(race.rivals).toHaveLength(CLUB_RIVALS);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
     expect(runScript(clubScript as InputEvent[], 60 * 600, options)).toEqual(race);

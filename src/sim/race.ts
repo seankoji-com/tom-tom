@@ -11,7 +11,8 @@ import { difference } from "./math";
 import { fleetInput } from "./pilot";
 import {
   advancePenalty, between, capsuleContact, dot, giveWay, inMarkZone, isTacking, lineSides,
-  markRoom, needsPenaltyMarkClearance, PENALTY_CLEARANCE, ruleWords, separate, velocity, type Penalty, type Rule,
+  markRoom, needsPenaltyMarkClearance, PENALTY_CLEARANCE, ruleWords, separate, velocity, type MarkRoomLatch, type Penalty,
+  type Rule,
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { windShadowAt } from "./wind-shadow";
@@ -62,11 +63,10 @@ export interface RaceBoat extends Boat {
   gybeRoll: number;
   boomSide: number;
 }
-interface Encounter {
+interface Encounter extends MarkRoomLatch {
   a: number;
   b: number;
   contacting: boolean;
-  inside: 0 | 1 | null | undefined;
   approach?: { boats: [BoatFrame, BoatFrame]; tick: number };
 }
 
@@ -323,8 +323,15 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
     const a = boats[pair.a], b = boats[pair.b];
     const initialA = before[pair.a], initialB = before[pair.b];
     if (a.phase === 1 && b.phase === 1 && (inMarkZone(a) || inMarkZone(b))) {
-      if (pair.inside === undefined) pair.inside = markRoom(a, b);
-    } else pair.inside = undefined;
+      // Latch once per pair of legs: when either boat rounds and sails to another mark, decide again.
+      if (pair.inside === undefined || pair.legs?.[0] !== a.leg || pair.legs?.[1] !== b.leg) {
+        pair.inside = markRoom(a, b);
+        pair.legs = [a.leg, b.leg];
+      }
+    } else {
+      pair.inside = undefined;
+      pair.legs = undefined;
+    }
     const offset = between(a, b);
     const spacing = Math.hypot(offset.x, offset.z);
     if (spacing > 4.5) pair.approach = undefined;

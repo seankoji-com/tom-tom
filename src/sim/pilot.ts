@@ -5,7 +5,8 @@ import {
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
 import type { RaceState } from "./race";
 import {
-  between, boatMark, closestApproach, dot, giveWay, HULL_LENGTH, markDistance, needsPenaltyMarkClearance, PENALTY_CLEARANCE,
+  between, boatMark, closestApproach, dot, giveWay, HULL_LENGTH, latchedInside, markDistance, needsPenaltyMarkClearance,
+  PENALTY_CLEARANCE,
 } from "./rules";
 
 const closeHauled = 54;
@@ -143,13 +144,15 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
     const otherIndex = slot === 0 ? pair.b : pair.a;
     const other = fleet[otherIndex];
     if (Math.hypot(other.x - boat.x, other.z - boat.z) > 11) continue;
-    if (pair.inside !== undefined && pair.inside !== null) {
-      inside ||= pair.inside === slot;
-      outside ||= pair.inside !== slot;
+    // Room latched at a mark one of them has since rounded no longer counts (the race loop redoes it after this).
+    const room = latchedInside(pair, a, b);
+    if (room !== null) {
+      inside ||= room === slot;
+      outside ||= room !== slot;
     }
     const approach = closestApproach(boat, other, 2.6);
     if (approach.distance > 2.15 || approach.seconds === 0 && approach.distance > 1.65) continue;
-    const ruling = giveWay(a, b, [state.sailors[pair.a].tacking, state.sailors[pair.b].tacking], pair.inside);
+    const ruling = giveWay(a, b, [state.sailors[pair.a].tacking, state.sailors[pair.b].tacking], room);
     if (ruling.boat === slot || sailor.recalled || state.sailors[otherIndex].penalty?.cleared) {
       if (!danger || approach.seconds < danger.seconds) danger = { boat: other, seconds: approach.seconds, rule: ruling.rule };
     } else if (!state.sailors[otherIndex].penalty) hold = true;

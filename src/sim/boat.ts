@@ -269,8 +269,10 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
 }
 
 /**
- * Monotonic race progress used for placings: 0–1 before the start, then one unit for each leg to a mark
- * (1 + leg … 2 + leg), one for the leg home after the last rounding, and that plus one once finished.
+ * Race progress used for placings: 0–1 before the start, then one unit for each leg to a mark (1 + leg … 2 + leg),
+ * one for the leg home after the last rounding, and that plus one once finished. On a leg it is how far the boat
+ * has come along the line from where the leg began toward the mark, up to 0.34; each step of the rounding then
+ * adds a fixed amount, so following the arc round the buoy never loses ground.
  */
 export function raceProgress(boat: Boat) {
   const total = roundings(boat.course);
@@ -281,10 +283,11 @@ export function raceProgress(boat: Boat) {
   if (boat.phase === 1) {
     const { marks } = boat.course;
     const from = boat.leg === 0 ? coursePoint(startLine.along, 0) : markPoint(marks[(boat.leg - 1) % marks.length]);
+    if (boat.roundStep > 0) return 1 + boat.leg + 0.34 + boat.roundStep * 0.22;
     const to = markPoint(mark);
     const leg = Math.max(1, distance(from.x, from.z, to));
-    const covered = clamp(1 - distance(boat.x, boat.z, to) / leg, 0, 1);
-    return 1 + boat.leg + boat.roundStep * 0.22 + 0.34 * covered;
+    const covered = clamp(((boat.x - from.x) * (to.x - from.x) + (boat.z - from.z) * (to.z - from.z)) / (leg * leg), 0, 1);
+    return 1 + boat.leg + 0.34 * covered;
   }
   return 1 + total + 0.98 * clamp((mark.along + 5 - along) / (mark.along + 5 - startLine.along), 0, 1);
 }
@@ -313,15 +316,41 @@ export function sailForWind(boat: Boat, offWind: number, wind: { speed: number }
   return { drive, pressure };
 }
 
-/** The heading a boat is put back on the course at after a capsize or straying too far: see resetToCourse. */
-export function resetHeading(boat: Pick<Boat, "phase" | "course" | "leg">) {
+/**
+ * The heading a boat is set on after a capsize or after straying too far (rightBoat, resetToCourse): along its
+ * leg, or, if it went over part-way round a mark, the way it was pointing.
+ */
+export function resetHeading(boat: Pick<Boat, "phase" | "course" | "leg" | "roundStep" | "heading">) {
   if (boat.phase === 0) return courseHeading;
+  if (boat.phase === 1 && boat.roundStep > 0) return boat.heading;
   const mark = courseMark(boat);
   return boat.phase === 2 ? headingFrom(mark) : headingTo(mark);
 }
 
+/** How far from a buoy a righted boat is put, so it comes up clear of it. */
+const RIGHTED_CLEAR = 3;
+
+/**
+ * Brings a capsized boat upright where it went over, keeping its leg, clear of any buoy. (The prototype put it
+ * back before its mark, which on the lap course could carry it most of a leg ahead.)
+ */
+export function rightBoat(boat: Boat) {
+  for (const mark of boat.course.marks) {
+    const at = markPoint(mark);
+    const dx = boat.x - at.x;
+    const dz = boat.z - at.z;
+    const gap = Math.hypot(dx, dz);
+    if (gap >= RIGHTED_CLEAR) continue;
+    boat.x = at.x + (gap > 1e-6 ? (dx / gap) * RIGHTED_CLEAR : RIGHTED_CLEAR);
+    boat.z = at.z + (gap > 1e-6 ? (dz / gap) * RIGHTED_CLEAR : 0);
+  }
+  settle(boat);
+}
+
+/** Puts a boat that strayed far from its course back on it, before its next mark (or behind the line). */
 export function resetToCourse(boat: Boat) {
   const mark = courseMark(boat);
+  if (boat.phase === 1) boat.roundStep = 0;
   const reset =
     boat.phase === 0
       ? coursePoint(0, boat.lane)
@@ -330,8 +359,12 @@ export function resetToCourse(boat: Boat) {
         : nearMark(mark, -12, -3.6);
   boat.x = reset.x;
   boat.z = reset.z;
+  settle(boat);
+}
+
+/** Sets a righted or replaced boat sailing on its reset heading, trimmed, flat and slow. */
+function settle(boat: Boat) {
   boat.heading = resetHeading(boat);
-  if (boat.phase === 1) boat.roundStep = 0;
   boat.speed = 1.25;
   boat.tack = tackForWind(boat.from, boat.heading, boat.tack);
   boat.weight = windwardSide(boat) * 0.42;
@@ -356,7 +389,7 @@ export function updateBoat(
     boat.recover -= dt;
     boat.speed = approach(boat.speed, 0.2, 3, dt);
     if (boat.recover <= 0) {
-      resetToCourse(boat);
+      rightBoat(boat);
       boat.spill = 0;
       return "Back afloat. Rejoin the race.";
     }
