@@ -1,28 +1,28 @@
-// Sky, light, far-bank backdrop and course marks.
-// The backdrop is the ImageGen Lane Cove River plate from the 2D prototype,
-// wrapped on a cylinder as an M1 placeholder until M4 models the river in 3D.
+// Sky, light, the Lane Cove River scenery and the course marks.
+// The far bank used to be a photo wrapped on a cylinder; it is now modelled in 3D from open
+// map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
-  ACESFilmicToneMapping, BackSide, Color, CylinderGeometry, DirectionalLight, Fog, Group, HemisphereLight, Mesh,
-  MeshBasicMaterial, MirroredRepeatWrapping, PMREMGenerator, Scene,
-  SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Color, DirectionalLight, FogExp2, Group, HemisphereLight, PMREMGenerator, Scene,
+  SRGBColorSpace, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markAcross, markAlong, startLine } from "../sim/boat";
+import { createEnvironment, type Environment } from "./environment";
+import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
 import { startBuoy, turningMark } from "./marks";
-import { RIVER_HORIZON } from "./water/surface";
 
 export interface World {
   scene: Scene;
   sun: DirectionalLight;
+  /** Sun position and colours for the chosen time of day. */
+  lighting: Lighting;
+  /** The river banks, trees, houses, club and moorings; loads shortly after start-up. */
+  environment: Environment;
   /** Keeps the sun's shadow camera centred on the player. */
   follow(x: number, z: number): void;
   markBobs: { mesh: Group; phase: number }[];
 }
-
-/** Afternoon sun from the north-west, as on the river in summer. */
-const SUN_ELEVATION = 38;
-const SUN_AZIMUTH = 300;
 
 export function configureRenderer(renderer: WebGLRenderer, quality: Quality) {
   renderer.outputColorSpace = SRGBColorSpace;
@@ -32,20 +32,21 @@ export function configureRenderer(renderer: WebGLRenderer, quality: Quality) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1));
 }
 
-export function createWorld(renderer: WebGLRenderer, quality: Quality): World {
+export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon"): World {
+  const lighting = lightingFor(time);
+  renderer.toneMappingExposure = lighting.exposure;
   const scene = new Scene();
-  scene.background = new Color(0x9cc7e6);
-  scene.fog = new Fog(0xb7d2e3, 160, 900);
+  scene.background = new Color(lighting.haze);
+  // Aerial perspective: the far bank stays crisp, the hills behind it step back into haze.
+  scene.fog = new FogExp2(lighting.haze, lighting.hazeDensity);
 
   const sky = new Sky();
   sky.scale.setScalar(4000);
-  const sunDirection = new Vector3().setFromSphericalCoords(
-    1, ((90 - SUN_ELEVATION) * Math.PI) / 180, (-SUN_AZIMUTH * Math.PI) / 180 + Math.PI,
-  );
+  const sunDirection = lighting.direction;
   const uniforms = sky.material.uniforms;
-  uniforms.turbidity.value = 3.2;
-  uniforms.rayleigh.value = 1.4;
-  uniforms.mieCoefficient.value = 0.004;
+  uniforms.turbidity.value = lighting.turbidity;
+  uniforms.rayleigh.value = lighting.rayleigh;
+  uniforms.mieCoefficient.value = lighting.mie;
   uniforms.mieDirectionalG.value = 0.82;
   uniforms.sunPosition.value.copy(sunDirection);
 
@@ -57,8 +58,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality): World {
   pmrem.dispose();
   scene.add(sky);
 
-  scene.add(new HemisphereLight(0xcfe6ff, 0x34505a, 0.6));
-  const sun = new DirectionalLight(0xfff1dc, 2.6);
+  scene.add(new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere));
+  const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
   sun.shadow.mapSize.set(2048, 2048);
@@ -67,12 +68,14 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality): World {
   sun.shadow.bias = -0.0004;
   scene.add(sun, sun.target);
 
-  addBackdrop(scene);
+  const environment = createEnvironment(scene, quality, lighting);
   const markBobs = addMarks(scene, quality);
 
   return {
     scene,
     sun,
+    lighting,
+    environment,
     markBobs,
     follow(x, z) {
       const centre = toWorld(x, z);
@@ -80,31 +83,6 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality): World {
       sun.position.copy(sunDirection).multiplyScalar(80).add(centre);
     },
   };
-}
-
-function addBackdrop(scene: Scene) {
-  const texture = new TextureLoader().load("lane-cove-river-view.jpg");
-  texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = MirroredRepeatWrapping;
-  texture.repeat.set(4, 0.476);
-  texture.offset.set(0, 0.514);
-  const radius = 700;
-  const height = 300;
-  const geometry = new CylinderGeometry(radius, radius, height, 96, 1, true);
-  // Writes depth so the sky dome (drawn later, farther away) cannot paint over it.
-  const material = new MeshBasicMaterial({ map: texture, side: BackSide, fog: false });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.riverHorizon = { value: new Color(RIVER_HORIZON) };
-    shader.fragmentShader = "uniform vec3 riverHorizon;\n" + shader.fragmentShader.replace(
-      "#include <map_fragment>",
-      `#include <map_fragment>
-       // Match the water shader below the photographed shoreline.
-       diffuseColor.rgb = mix(riverHorizon, diffuseColor.rgb, smoothstep(0.524, 0.532, vMapUv.y));`,
-    );
-  };
-  const band = new Mesh(geometry, material);
-  band.position.y = height / 2 - 6;
-  scene.add(band);
 }
 
 function addMarks(scene: Scene, quality: Quality) {

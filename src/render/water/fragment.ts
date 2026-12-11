@@ -17,11 +17,18 @@ export const waterFragment = /* glsl */ `
   uniform vec3 downwind;
   uniform float windStrength;
   uniform float time;
+  // Shore mask: R = distance from the bank over the water, G = shelter from the breeze.
+  // shoreRect holds the mask's west and south edges (sim metres) and 1 / its width and height.
+  uniform sampler2D shoreMap;
+  uniform vec4 shoreRect;
+  uniform float shoreRange;
+  uniform vec3 bankReflection;
   varying vec3 vWaterPosition;
   varying vec3 vWaterNormal;
+  #include <fog_pars_fragment>
 
   // Sparse, asymmetric streaks with a broad breaking head and a thinner tail.
-  float crestFoam(vec2 windPoint, float grain, float distanceToEye) {
+  float crestFoam(vec2 windPoint, float grain, float distanceToEye, float breeze) {
     vec2 uv = (windPoint - vec2(time * 0.58 * windStrength, 0.0)) / vec2(2.75, 0.91);
     vec2 cell = floor(uv);
     float seed = rand(cell);
@@ -35,7 +42,7 @@ export const waterFragment = /* glsl */ `
     float crest = smoothstep(0.005, 0.070, vWaterPosition.y + (grain - 0.5) * 0.020);
     // Beaufort 3 on a sheltered river: only the occasional crest breaks.
     return ribbon * smoothstep(0.74, 0.90, seed) * crest * smoothstep(0.15, 0.69, grain)
-      * (1.0 - smoothstep(23.0, 74.0, distanceToEye)) * min(windStrength, 1.0);
+      * (1.0 - smoothstep(23.0, 74.0, distanceToEye)) * min(breeze, 1.0);
   }
 
   void main() {
@@ -48,9 +55,19 @@ export const waterFragment = /* glsl */ `
     float distanceToEye = length(toEye);
     vec3 view = toEye / distanceToEye;
 
+    // Sim north is Three −Z. Outside the mask the water is open: far from any bank, full breeze.
+    vec2 shoreUV = (vec2(p.x, -p.y) - shoreRect.xy) * shoreRect.zw;
+    vec2 shore = texture2D(shoreMap, shoreUV).rg;
+    float inMask = step(0.0, min(shoreUV.x, shoreUV.y)) * step(max(shoreUV.x, shoreUV.y), 1.0);
+    float offshore = mix(shoreRange, shore.r * shoreRange, inMask);
+    // Wind shadow: calmer, glassier water in the lee of the windward bank. Looks only; the sim's
+    // breeze is steady everywhere.
+    float shelter = shore.g * inMask;
+    float breeze = windStrength * (1.0 - 0.74 * shelter);
+
     vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(0.76, 1.11));
     float patchField = texture2D(rippleMap, (windPoint - drift * 0.38) * vec2(0.024, 0.091)).a;
-    float catspaw = smoothstep(0.48, 0.80, patchField) * min(windStrength, 1.0)
+    float catspaw = smoothstep(0.48, 0.80, patchField) * min(breeze, 1.0)
       * (1.0 - smoothstep(20.0, 85.0, distanceToEye));
     vec2 ripple = detail.rg * 2.0 - 1.0;
     #ifdef HIGH_QUALITY
@@ -58,7 +75,7 @@ export const waterFragment = /* glsl */ `
       ripple += (fine.gr * 2.0 - 1.0) * 0.43;
     #endif
     vec2 microSlope = (ripple.x * wind + ripple.y * crosswind)
-      * (0.30 + 0.30 * catspaw) * windStrength * (1.0 - smoothstep(18.0, 90.0, distanceToEye));
+      * (0.30 + 0.30 * catspaw) * breeze * (1.0 - smoothstep(18.0, 90.0, distanceToEye));
     vec3 normal = normalize(vWaterNormal - vec3(microSlope.x, 0.0, microSlope.y));
     float facing = clamp(dot(normal, view), 0.0, 1.0);
     float fresnel = F_Schlick(0.0204, 1.0, facing);
@@ -84,14 +101,18 @@ export const waterFragment = /* glsl */ `
     #endif
     colour = colour * mix(0.70, 1.0, shadow) + vec3(1.0, 0.81, 0.56) * glitter * shadow;
 
-    float cap = crestFoam(windPoint, detail.b, distanceToEye);
+    float cap = crestFoam(windPoint, detail.b, distanceToEye, breeze);
     vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
     float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
     float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.34, 1.0, detail.b);
     colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
     colour = mix(colour, horizon, smoothstep(62.0, 370.0, distanceToEye));
+    // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
+    float underBank = (1.0 - smoothstep(2.0, 30.0, offshore)) * (0.42 + 0.3 * shelter);
+    colour = mix(colour, bankReflection * (0.8 + 0.4 * detail.b), underBank * (0.55 + 0.45 * fresnel));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #include <fog_fragment>
   }
 `;

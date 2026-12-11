@@ -81,7 +81,27 @@ const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; loo
   bow: { right: -1.6, up: 1.1, back: -3.6, lookUp: 0.8 },
 };
 
+/**
+ * Fixed views of the river scenery, in sim metres (x east, z north) with heights above the water:
+ * `?debugCam=club`, `aerial` and `across`. Camera only.
+ */
+const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [number, number, number] }> = {
+  // Looking back at the clubhouse and Longueville Wharf from the water off the point.
+  club: { from: [-128, 4.5, 122], at: [-82, 5, 146] },
+  // High over Woolwich, looking north-west across the course to the Longueville point.
+  aerial: { from: [300, 430, -520], at: [-40, 0, 70] },
+  // From the club's deck across the river to the Hunters Hill bank, as in the owner's photos.
+  across: { from: [-92, 6.5, 132], at: [-380, 6, -120] },
+};
+
 export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat) {
+  const scenery = name && Object.hasOwn(SCENERY_VIEWS, name) ? SCENERY_VIEWS[name] : undefined;
+  if (scenery) {
+    const [x, up, z] = scenery.from;
+    toWorld(x, z, up, camera.position);
+    camera.lookAt(toWorld(scenery.at[0], scenery.at[2], scenery.at[1]));
+    return true;
+  }
   if (name === "mark") {
     // Close on the turning mark, with the sun behind the camera.
     const mark = coursePoint(markAlong, markAcross);
