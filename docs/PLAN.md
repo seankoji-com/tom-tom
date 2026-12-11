@@ -56,8 +56,10 @@ Acceptance:
 
 Verification: Vitest for sim parity; a Playwright replay with screenshots at start, rounding and finish plus a console-error check; an fps sample (agent machine now, owner's laptop for acceptance); cross-family review of the diff (Sol reviews Claude code, Opus reviews Sol code).
 
-### M2 — Sound
+### M2 — Sound (built 2026-12-11; awaiting owner listening check)
 Wind rising with apparent wind speed, hull slap and wake, luffing flap, sheet creak under load, start horn sequence, finish gun. Synthesised or CC0.
+
+Status: all synthesised in WebAudio (GPT-6.2 Astra, `80892d1`; reviewed by Opus 5.5, no correctness findings; mute label fix). Pure mixer (`src/audio/mix.ts`) is unit-tested; the browser audio test checks that horns fire on the Go and finish ticks, that wind is louder upwind than downwind (0.269 vs 0.114), and that luffing has flutter and drawing doesn't. Audio update costs 0.04 ms per frame. M mutes; volume is remembered. Also in this milestone: chase camera lifts over rivals on the sight line (`34feee6`).
 
 ### M3 — Sailor and rigging
 Toby rigged and animated: hiking, moving in, ducking under the boom through a tack, hands on tiller and sheet; the mainsheet runs through its block.

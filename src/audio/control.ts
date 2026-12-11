@@ -31,6 +31,9 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   function syncVolume() {
     button.textContent = muted || volume === 0 ? "🔇" : "🔊";
     button.setAttribute("aria-pressed", String(muted));
+    const action = muted ? "Unmute sound" : "Mute sound";
+    button.setAttribute("aria-label", action);
+    button.title = action + " (M)";
     slider.value = String(volume);
     engine?.setVolume(muted ? 0 : volume);
   }
