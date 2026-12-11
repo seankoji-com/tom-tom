@@ -11,7 +11,7 @@ import { difference } from "./math";
 import { fleetInput } from "./pilot";
 import {
   advancePenalty, between, capsuleContact, dot, giveWay, inMarkZone, isTacking, lineSides,
-  markRoom, PENALTY_CLEARANCE, ruleWords, separate, velocity, type Penalty, type Rule,
+  markRoom, needsPenaltyMarkClearance, PENALTY_CLEARANCE, ruleWords, separate, velocity, type Penalty, type Rule,
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { windShadowAt } from "./wind-shadow";
@@ -243,6 +243,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     rules.tacking = normal && isTacking(before[i].heading, sailing.heading, sailing.from, rules.tacking);
     if (!normal || !rules.penalty) return;
     if (!rules.penalty.cleared) {
+      if (i > 0 && needsPenaltyMarkClearance(sailing)) return;
       rules.penalty.cleared = boats.every((other) => other === sailing || other.finished ||
         Math.hypot(other.x - sailing.x, other.z - sailing.z) >= PENALTY_CLEARANCE);
       if (!rules.penalty.cleared) return;
