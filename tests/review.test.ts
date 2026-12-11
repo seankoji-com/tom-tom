@@ -1,0 +1,71 @@
+import { expect, it } from "vitest";
+import { Playback } from "../src/replay/playback";
+import { MomentLog } from "../src/replay/moments";
+import { loadBest, storeBest } from "../src/ghost/record";
+import { createRace, runScript, stepRace, type InputEvent } from "../src/sim/race";
+import script from "./fixtures/reference-script.json";
+
+const events = script as InputEvent[];
+it("seeks both ways and reproduces the live finish and every announced event", () => {
+  const live = runScript(events);
+  const replay = new Playback(events);
+  const log = new MomentLog(replay.state);
+  while (replay.state.tick < live.tick) { replay.step(); log.observe(replay.state); }
+  const moments = log.list();
+  expect(moments.map(m => m.label)).toEqual(expect.arrayContaining(["Start", "Mark rounding", "Biggest speed loss"]));
+  for (const moment of moments.reverse()) {
+    replay.seek(moment.tick);
+    expect(replay.state).toEqual(runScript(events, moment.tick));
+  }
+  replay.seek(live.tick);
+  expect(replay.state.boat.finishTime).toBeCloseTo(live.boat.finishTime!, 10);
+  expect(replay.state.log).toEqual(live.log);
+});
+
+it("times moments on the race clock and ignores the settle after the gun", () => {
+  const replay = new Playback(events);
+  const log = new MomentLog(replay.state);
+  while (replay.state.mode === "sailing") { replay.step(); log.observe(replay.state); }
+  const go = replay.state.log.find(entry => entry.text.startsWith("Go!"))!;
+  expect(log.goTick).toBe(go.tick);
+  const loss = log.list().find(m => m.label === "Biggest speed loss");
+  // The boat slows from its starting speed right after the gun; that is not the sailor's mistake.
+  if (loss) expect((loss.tick - log.goTick) / 60).toBeGreaterThanOrEqual(4);
+});
+
+it("only records actual tacks and capsizes once per transition", () => {
+  const state = createRace(), log = new MomentLog(state);
+  state.countdown = 0;
+  Object.assign(state.boat, { tack: "starboard", heading: 10 });
+  log.observe(state);
+  state.tick++;
+  state.boat.recover = 1.8;
+  log.observe(state);
+  state.tick++;
+  log.observe(state);
+  expect(log.list().map(m => m.label)).toEqual(["Tack", "Capsize"]);
+});
+
+it("stepping or seeking a ghost leaves the live boat, rivals, inputs and clock isolated", () => {
+  const live = createRace(), ghost = new Playback(events);
+  for (let i = 0; i < 2100; i++) { ghost.step(); stepRace(live); }
+  ghost.seek(400);
+  expect(ghost.state.boat).not.toBe(live.boat);
+  expect(ghost.state.rivals[0]).not.toBe(live.rivals[0]);
+  expect(ghost.state.held).not.toBe(live.held);
+  expect(live).toEqual(runScript([], 2100));
+});
+
+it("keeps the fastest valid, size-bounded log and handles denied storage", () => {
+  let raw: string | null = null;
+  const storage = { getItem: () => raw, setItem: (_: string, v: string) => { raw = v; } };
+  const race = { finishTime: 40, events };
+  expect(storeBest(null, race, storage)).toEqual(race);
+  expect(storeBest(null, { ...race, finishTime: 41 }, storage)).toEqual(race);
+  expect(storeBest(race, { finishTime: 39, events: Array(15000).fill(events[0]) }, storage)).toEqual(race);
+  expect(loadBest(storage)).toEqual(race);
+  raw = JSON.stringify({ finishTime: 3, events: [{ type: "down", tick: 3, key: "bogus" }] });
+  expect(loadBest(storage)).toBeNull();
+  const blocked = () => { throw Error("storage unavailable"); };
+  expect(storeBest(null, race, { getItem: blocked, setItem: blocked })).toEqual(race);
+});

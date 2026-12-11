@@ -1,6 +1,11 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
 import { Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindAudio } from "./audio/control";
+import { CoachMemory, updateCoach } from "./coach/rules";
+import { bindVoice } from "./coach/voice";
+import { bindGhost } from "./ghost/ghost";
+import { MomentLog } from "./replay/moments";
+import { bindReview } from "./replay/review";
 import { bindKeyboard, bindTouch, type InputSink } from "./input";
 import { bindFeelMode, syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
@@ -29,7 +34,16 @@ const water = createWater(world.scene, quality);
 const spray = createSpray(world.scene, quality, water.heightAt);
 
 let race: RaceState = createRace();
-const sound = bindAudio(quality, () => race);
+const review = bindReview(canvas, chase, () => restart(), () => {
+  hudClock = Infinity;
+  sound.reset();
+});
+const displayedRace = (): RaceState => review.state ?? race;
+const sound = bindAudio(quality, displayedRace);
+const voice = bindVoice(document.querySelector("#voice")!);
+const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
+let coach = new CoachMemory();
+let moments = new MomentLog(race);
 const views: BoatView[] = [
   createBoatModel({ kind: "tomtom" }, quality),
   ...rivalEntries.map((entry) => createBoatModel({ kind: "rival", number: entry.number, colour: entry.colour }, quality)),
@@ -50,7 +64,13 @@ try {
 }
 
 function restart(script: InputEvent[] = []) {
+  hudClock = Infinity;
+  review.close();
   race = createRace();
+  coach = new CoachMemory();
+  moments = new MomentLog(race);
+  ghost.reset();
+  voice.clear();
   sound.reset();
   pending = [...script].sort((a, b) => a.tick - b.tick);
   replaying = script.length > 0;
@@ -62,9 +82,8 @@ let recorded: InputEvent[] = [];
 const inputSink: InputSink = {
   tick: () => race.tick,
   push(event) {
-    if (replaying) return;
+    if (replaying || review.state || race.mode !== "sailing") return;
     pending.push(event);
-    recorded.push(event);
   },
   restart: () => restart(),
 };
@@ -73,11 +92,20 @@ bindTouch(inputSink, params.get("touch") === "1");
 bindFeelMode();
 
 function step() {
-  while (pending.length && pending[0].tick <= race.tick) applyEvent(race, pending.shift()!);
-  const wasSailing = race.mode === "sailing";
+  if (race.mode === "finished") return;
+  while (pending.length && pending[0].tick <= race.tick) {
+    const event = pending.shift()!;
+    applyEvent(race, event);
+    recorded.push(event);
+  }
   stepRace(race, TICK);
-  if (wasSailing && race.mode === "finished" && race.boat.finishTime !== null && !replaying) {
-    if (best === null || race.boat.finishTime < best) {
+  moments.observe(race);
+  const call = updateCoach(race, coach);
+  if (call) voice.say(call.say);
+  if (race.boat.finished && race.boat.finishTime !== null) {
+    ghost.save({ finishTime: race.boat.finishTime, events: recorded });
+    // Scripted replays (the test hook) don't count as Toby's personal best.
+    if (!replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
       try {
         localStorage.setItem(bestKey, String(best));
@@ -104,11 +132,13 @@ let hudClock = 0;
 let frames = 0;
 /** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
 let boatMs = 0;
+let lastShownTick = 0;
 function frame(now: number) {
   const dt = Math.min((now - previous) / 1000, 0.25);
   previous = now;
   elapsed += dt;
-  accumulator += dt;
+  if (review.state) review.advance(dt);
+  else accumulator += dt;
   let steps = 0;
   while (accumulator >= TICK && steps < 8) {
     step();
@@ -118,31 +148,39 @@ function frame(now: number) {
   if (steps === 8) accumulator = 0; // drop time rather than spiral after a long stall
 
   // Camera first: the water grid and wake mask are positioned around it.
-  chase.update(race.boat, dt, race.rivals);
-  debugView(debugCam, chase.camera, race.boat);
+  const shown = displayedRace();
+  const sceneTime = review.state ? shown.tick * TICK : elapsed;
+  const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
+  lastShownTick = shown.tick;
+  const heading = review.orbitHeading();
+  if (heading === undefined) {
+    chase.update(shown.boat, dt, shown.rivals);
+    debugView(debugCam, chase.camera, shown.boat);
+  }
   sound.update(chase.camera);
-  world.follow(race.boat.x, race.boat.z);
-  const boats = [race.boat, ...race.rivals];
+  ghost.update(race.tick, !review.state && race.mode === "sailing", elapsed, dt, water.heightAt);
+  world.follow(shown.boat.x, shown.boat.z);
+  const boats = [shown.boat, ...shown.rivals];
   const waterFrame: WaterFrame = {
-    time: elapsed, dt, wind: { speed: race.boat.wind, from: race.boat.from }, boats, camera: chase.camera,
+    time: sceneTime, dt: sceneDt, wind: { speed: shown.boat.wind, from: shown.boat.from }, boats, camera: chase.camera,
   };
   water.update(waterFrame);
   spray.update(waterFrame);
   const boatsFrom = performance.now();
   boats.forEach((boat, i) => {
-    views[i].update(boat, { time: elapsed, dt, waterHeight: water.heightAt(boat.x, boat.z, elapsed) });
+    views[i].update(boat, { time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
   });
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   for (const bob of world.markBobs) {
-    bob.mesh.position.y = Math.sin(elapsed * 1.6 + bob.phase) * 0.06;
-    bob.mesh.rotation.z = Math.sin(elapsed * 1.3 + bob.phase) * 0.05;
+    bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
+    bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
   }
   renderer.render(world.scene, chase.camera);
   frames++;
 
   hudClock += dt;
   if (hudClock > 0.075) {
-    syncHud(race, chase.heading, best);
+    syncHud(shown, heading ?? chase.heading, best, coach.active?.say);
     hudClock = 0;
   }
   requestAnimationFrame(frame);
@@ -150,6 +188,21 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 document.getElementById("again")!.addEventListener("click", () => restart());
+document.getElementById("watch")!.addEventListener("click", () => {
+  review.open(recorded, race.tick, moments.list(), moments.goTick);
+  hudClock = Infinity;
+  voice.clear();
+  sound.reset();
+});
+
+// Keep native slider, select and button keyboard operation while the helm is listening.
+for (const control of document.querySelectorAll("#review, #voice, #ghost, #result")) {
+  control.addEventListener("keydown", event => {
+    const key = (event as KeyboardEvent).key;
+    if (key === " " || (key.startsWith("Arrow") && (event.target instanceof HTMLSelectElement ||
+        event.target instanceof HTMLInputElement))) event.stopPropagation();
+  });
+}
 
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {
@@ -158,6 +211,7 @@ declare global {
       quality: Quality;
       state: () => RaceState;
       replay: (events: InputEvent[]) => void;
+      ghost: typeof ghost.status;
       recorded: () => InputEvent[];
       frames: () => number;
       audio: () => { state: AudioContextState; levels: Record<string, number>; cues: { tick: number; name: string }[] };
@@ -173,8 +227,9 @@ declare global {
 const mastUp = new Vector3();
 window.__tomtom = {
   quality,
-  state: () => race,
+  state: displayedRace,
   replay: (events) => restart(events),
+  ghost: ghost.status,
   recorded: () => [...recorded],
   frames: () => frames,
   audio: sound.status,

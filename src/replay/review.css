@@ -1,0 +1,32 @@
+#voice, #ghost, #watch, #review button, #review select {
+  color: var(--ink); font: inherit; border: 1px solid #647a8255; border-radius: 8px;
+  padding: .35em .65em; background: #fff9; cursor: pointer;
+}
+#voice, #ghost { font-size: 13px; }
+#voice:disabled, #ghost:disabled { opacity: .55; cursor: default; }
+#watch { margin-right: 6px; }
+#review { position: fixed; inset: 0; pointer-events: none; }
+.reviewing #controls, .reviewing #message, .reviewing #result { display: none; }
+#review .card { pointer-events: auto; }
+#review-playback { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  width: min(630px, calc(100% - 24px)); padding: 10px 14px; }
+.review-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; }
+#review-time { font-variant-numeric: tabular-nums; margin-left: auto; }
+.review-track { position: relative; margin: 6px 0; }
+#scrub { width: 100%; margin: 0; accent-color: var(--accent); }
+#markers { height: 4px; position: relative; margin: 0 8px; }
+#markers i { position: absolute; height: 4px; border-left: 2px solid #ab411e; }
+/* Sits under the wind clock (top right, ~170 px tall) and its feel-mode button. */
+#review-notes { position: absolute; top: 222px; right: 12px; width: min(255px, 34vw);
+  max-height: calc(100% - 340px); overflow: auto; }
+.feel #review-notes { top: 56px; max-height: calc(100% - 174px); }
+#review-notes summary { font-weight: 700; cursor: pointer; }
+#moments { list-style: none; padding: 0; margin: 6px 0 0; }
+#review #moments button { width: 100%; text-align: left; margin-top: 4px; line-height: 1.3; }
+#moments span { display: block; font-size: 13px; margin-top: 2px; }
+#moments [aria-current=true] { border-color: var(--accent); background: white; }
+@media (max-width: 640px) {
+  #review-notes { top: auto; bottom: 128px; width: 185px; max-height: 24vh; }
+  .review-row { gap: 5px; }
+  .reviewing #bearing { display: none; }
+}
