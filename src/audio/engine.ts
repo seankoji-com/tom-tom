@@ -123,9 +123,10 @@ export class AudioEngine {
     this.target(v.luff.hz, mix.clothHz, now, 2);
     this.target(v.luff.rate!, mix.flutterHz, now, 0.04);
     this.target(v.creak.hz, mix.creakHz, now, 1);
-    const nearest = this.rivals.length === 1 ? mix.rivals.reduce((a, b) => a.distance < b.distance ? a : b) : null;
+    // A few rival voices go to the nearest boats; the fleet can be larger than the voice count.
+    const nearest = [...mix.rivals].sort((a, b) => a.distance - b.distance);
     this.rivals.forEach((voice, i) => {
-      const r = nearest ?? mix.rivals[i];
+      const r = nearest[i] ?? { pan: 0, wash: 0, luff: 0 };
       this.target(voice.pan, r.pan, now, 0.01);
       this.target(voice.wash.level, r.wash, now);
       this.target(voice.luff.level, r.luff, now);

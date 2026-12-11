@@ -1,7 +1,7 @@
 import { coursePoint, markAcross, markAlong, windwardSide } from "../sim/boat";
 import type { GybeSignal } from "../sim/gybe";
 import { difference, distance } from "../sim/math";
-import { TICK_RATE, type RaceState } from "../sim/race";
+import { boatName, TICK_RATE, type RaceState } from "../sim/race";
 
 const mark = coursePoint(markAlong, markAcross);
 const offWind = ({ boat }: RaceState) => Math.abs(difference(boat.heading, boat.from));
@@ -28,7 +28,8 @@ type CoachCall = Omit<CoachRule, "say"> & { say: string };
 
 export function dirtyAirLine({ startMode, boat, rivals }: RaceState) {
   if (startMode !== "club" || boat.recover > 0 || boat.windShadow < 0.25) return "";
-  const source = boat.shadowedBy === null ? undefined : rivals[boat.shadowedBy - 1]?.entry?.number;
+  const rival = boat.shadowedBy === null ? undefined : rivals[boat.shadowedBy - 1];
+  const source = rival ? boatName(rival) : undefined;
   return source ? `You're in ${source}'s dirty air. Sail out of it to find more wind.` : "";
 }
 

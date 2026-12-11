@@ -3,8 +3,9 @@
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
   checkRaceProgress, coursePosition, makeBoat, raceProgress, rivalEntries, steadyWind,
-  updateBoat, type Boat, type BoatInput, type Wind,
+  updateBoat, type Boat, type BoatInput, type RivalEntry, type Wind,
 } from "./boat";
+import { pickRivals, type FleetBoat } from "./fleet";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
 import { difference } from "./math";
 import { fleetInput } from "./pilot";
@@ -12,7 +13,7 @@ import {
   advancePenalty, between, capsuleContact, dot, giveWay, inMarkZone, isTacking, lineSides,
   markRoom, PENALTY_CLEARANCE, ruleWords, separate, velocity, type Penalty, type Rule,
 } from "./rules";
-import { createSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
+import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { windShadowAt } from "./wind-shadow";
 
 export const TICK_RATE = 60;
@@ -82,12 +83,43 @@ export interface RaceState {
   log: RaceEvent[];
 }
 
+/** Rivals in a club race. Six Sabots fit the 15 m start line. */
+export const CLUB_RIVALS = 5;
+/** Start lanes for club rivals: the prototype's three, then two more clear of Tom Tom's lane (−1.7). */
+const CLUB_LANES = [-5.8, 2.7, 4.8, -3.9, 0.6];
+/** Seeds for choosing which club boats race; fixed so recorded races replay against the same boats. */
+const LEARN_SEED = 1;
+const CLUB_SEED = 100;
+
+function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
+  return { number: fleet.sail, colour: fleet.livery.sail, lane, pace, name: fleet.name, fleet };
+}
+
+/**
+ * The rivals for a race, drawn from the real club fleet. Learn races keep the prototype's three
+ * lanes and paces (so they match the 2D prototype), just with real boats in them. Club races
+ * draw five boats at their own pace; the same five sail every race of a series, because series
+ * results are indexed by fleet position, and the next series brings a new line-up.
+ */
+export function raceEntries(startMode: StartMode, seriesSeed = 1): RivalEntry[] {
+  if (startMode === "learn") {
+    return pickRivals(LEARN_SEED, rivalEntries.length).map((fleet, i) =>
+      asEntry(fleet, rivalEntries[i].lane, rivalEntries[i].pace));
+  }
+  return pickRivals(CLUB_SEED + seriesSeed, CLUB_RIVALS).map((fleet, i) => asEntry(fleet, CLUB_LANES[i], fleet.pace));
+}
+
+/** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
+export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? "Tom Tom";
+
 export function createRace({ startMode = "learn", series: saved }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
-  const activeSeries = saved && saved.results.length < SERIES_WINDS.length ? saved : createSeries();
+  const activeSeries = !saved ? createSeries()
+    : saved.results.length < SERIES_WINDS.length ? saved : nextSeries(saved);
   const series = club ? activeSeries : null;
   const wind = series ? seriesWind(series) : steadyWind;
-  const boats: RaceBoat[] = [makeBoat(), ...rivalEntries.map(makeBoat)].map(boat => ({
+  const raceNumber = series ? series.results.length + 1 : 1;
+  const boats: RaceBoat[] = [makeBoat(), ...raceEntries(startMode, series?.seed).map(makeBoat)].map(boat => ({
     ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
   }));
@@ -101,7 +133,7 @@ export function createRace({ startMode = "learn", series: saved }: RaceOptions =
     flags: { class: club, preparatory: false, recall: false },
     wind,
     series,
-    raceNumber: series ? series.results.length + 1 : 1,
+    raceNumber,
     tick: 0,
     countdown: club ? CLUB_COUNTDOWN_SECONDS : COUNTDOWN_SECONDS,
     boat: boats[0],
@@ -324,7 +356,7 @@ function foul(state: RaceState, pair: Encounter, before: readonly BoatFrame[], b
   if (alreadyTurning) return;
   const club = state.startMode === "club";
   if (club) sailor.penalty = { direction: 0, degrees: 0, cleared: false };
-  const name = boats[index].entry?.number ?? "Tom Tom";
+  const name = boatName(boats[index]);
   const text = "Protest! " + ruleWords[ruling.rule] + " " + name + (club ? " owes a full turn." : " gets a warning.");
   announce(state, text, 4, { protest: { boat: index, rule: ruling.rule } }, pair.a === 0);
 }

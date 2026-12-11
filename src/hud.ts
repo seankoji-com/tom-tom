@@ -3,7 +3,7 @@ import { dirtyAirLine } from "./coach/rules";
 import { coursePosition, raceTarget, startLine } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
 import { clubTarget } from "./sim/pilot";
-import { racePlace, type RaceState } from "./sim/race";
+import { boatName, racePlace, type RaceState } from "./sim/race";
 import { lineSides } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import { createWindClock } from "./windclock";
@@ -184,7 +184,7 @@ function renderSeries(state: RaceState) {
     row.insertCell().textContent = String(place);
     const name = document.createElement("th");
     name.scope = "row";
-    name.textContent = fleet[boat].entry?.number ?? "Tom Tom";
+    name.textContent = boatName(fleet[boat]);
     row.append(name);
     SERIES_WINDS.forEach((_, i) => {
       const score = points[i];

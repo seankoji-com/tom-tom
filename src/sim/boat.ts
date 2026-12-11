@@ -1,6 +1,7 @@
 // Sailing model ported from the 2D prototype (Tom-Tom-Harbour.html lines 256-483).
 // Coefficients are deliberately unchanged; tests/parity.test.ts compares against
 // the verbatim prototype copy. Change numbers here only with a matching parity update.
+import type { FleetBoat } from "./fleet";
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
 export interface Wind { speed: number; from: number }
@@ -13,12 +14,22 @@ export const markAlong = 36;
 export const markAcross = 6.5;
 
 export interface RivalEntry {
+  /** Sail number, as painted on the sail. */
   number: string;
+  /** Main colour for the boat model (until per-boat liveries land, the sail colour). */
   colour: string;
   lane: number;
   pace: number;
+  /** Boat name from the club fleet list, when the entry is a real club boat. */
+  name?: string;
+  /** Full club roster entry, including livery art direction. */
+  fleet?: FleetBoat;
 }
 
+/**
+ * The prototype's three rival slots (start lane, pace). The parity tests compare these against
+ * the 2D prototype, so they stay as they are; races put real club boats into them (src/sim/race.ts).
+ */
 export const rivalEntries: readonly RivalEntry[] = [
   { number: "7102", colour: "#246986", lane: -5.8, pace: 0.87 },
   { number: "7128", colour: "#ba5742", lane: 2.7, pace: 0.95 },

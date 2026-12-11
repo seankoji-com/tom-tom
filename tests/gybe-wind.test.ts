@@ -5,7 +5,7 @@ import { coursePoint, makeBoat } from "../src/sim/boat";
 import { classifyGybe, crashGybe } from "../src/sim/gybe";
 import { unit } from "../src/sim/math";
 import { fleetInput } from "../src/sim/pilot";
-import { createRace, stepRace, TICK, type StartMode } from "../src/sim/race";
+import { boatName, createRace, stepRace, TICK, type StartMode } from "../src/sim/race";
 import { windShadowAt } from "../src/sim/wind-shadow";
 
 function soloGybe(startMode: StartMode, side: -1 | 1, sheet = 1, weight = -side) {
@@ -108,7 +108,8 @@ describe("dirty air", () => {
     Object.assign(race.boat, origin);
     const windward = unit(race.wind.from + (inShadow ? 0 : 90));
     Object.assign(race.rivals[1], { x: windward.x * 4, z: windward.z * 4 });
-    race.rivals[0].finished = race.rivals[2].finished = true;
+    // Only rival 1 takes part; the rest of the fleet is out of the way.
+    race.rivals.forEach((rival, i) => { if (i !== 1) rival.finished = true; });
     return race;
   }
 
@@ -124,11 +125,14 @@ describe("dirty air", () => {
     expect(shadowed.boat.shadowedBy).toBe(2);
     expect(shadowed.boat.wind).toBeLessThan(clear.boat.wind);
     expect(shadowed.boat.speed).toBeLessThan(clear.boat.speed);
-    expect(coachingTip(shadowed)).toContain("7128's dirty air");
+    // The coach names the club boat casting the shadow.
+    const source = boatName(shadowed.rivals[1]);
+    expect(source).toBe(shadowed.rivals[1].entry?.name);
+    expect(coachingTip(shadowed)).toContain(`${source}'s dirty air`);
     const memory = new CoachMemory();
     expect(updateCoach(shadowed, memory)).toBeNull();
     shadowed.tick += 37;
-    expect(updateCoach(shadowed, memory)?.say).toContain("7128's dirty air");
+    expect(updateCoach(shadowed, memory)?.say).toContain(`${source}'s dirty air`);
     shadowed.rivals[1].recover = 1;
     stepRace(shadowed);
     expect(shadowed.boat.windShadow).toBe(0);
@@ -138,7 +142,7 @@ describe("dirty air", () => {
   it("makes a Club rival steer out of a shadow and sometimes cover a boat behind", () => {
     const race = createRace({ startMode: "club" });
     race.countdown = 0;
-    race.rivals[1].finished = race.rivals[2].finished = true;
+    race.rivals.forEach((other, i) => { if (i !== 0) other.finished = true; });
     const rival = race.rivals[0];
     const all = [race.boat, ...race.rivals];
     Object.assign(rival, coursePoint(22, 2.32), { phase: 1 });

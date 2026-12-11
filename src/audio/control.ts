@@ -25,7 +25,8 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   const cues: { tick: number; name: string }[] = [];
   const point = new Vector3();
   const right = new Vector3();
-  const positions = race().rivals.map(() => ({ distance: 0, pan: 0 }));
+  // One slot per rival; the fleet size changes between learn and club races.
+  const positions: { distance: number; pan: number }[] = [];
   let cpuMs = 0, frames = 0;
 
   function syncVolume() {
@@ -98,7 +99,9 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       const heading = radians(state.boat.heading);
       toWorld(state.boat.x - 1.2 * Math.sin(heading), state.boat.z - 1.2 * Math.cos(heading), 0, point);
       const sternPan = point.sub(camera.position).normalize().dot(right);
+      positions.length = state.rivals.length;
       for (const [i, boat] of state.rivals.entries()) {
+        positions[i] ??= { distance: 0, pan: 0 };
         toWorld(boat.x, boat.z, 0, point).sub(camera.position);
         positions[i].distance = point.length();
         positions[i].pan = positions[i].distance ? point.dot(right) / positions[i].distance : 0;

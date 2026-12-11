@@ -14,8 +14,9 @@ import type { Quality } from "./render/frame";
 import { createSpray } from "./render/spray";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
-import { rivalEntries } from "./sim/boat";
-import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState } from "./sim/race";
+import {
+  applyEvent, CLUB_RIVALS, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
+} from "./sim/race";
 import { createSeries, restoreSeries } from "./sim/series";
 
 const params = new URLSearchParams(location.search);
@@ -45,11 +46,28 @@ const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
 let coach = new CoachMemory();
 let moments = new MomentLog(race);
-const views: BoatView[] = [
-  createBoatModel({ kind: "tomtom" }, quality),
-  ...rivalEntries.map((entry) => createBoatModel({ kind: "rival", number: entry.number, colour: entry.colour }, quality)),
-];
-for (const view of views) world.scene.add(view.group);
+const views: BoatView[] = [createBoatModel({ kind: "tomtom" }, quality)];
+world.scene.add(views[0].group);
+/** Sail numbers/names of the rival models currently in the scene. */
+let rivalKey = "";
+
+/** Rivals come from the club fleet and can change between races; rebuild their models when they do. */
+function syncRivalViews(state: RaceState) {
+  const key = state.rivals.map((rival) => `${rival.entry?.number}:${rival.entry?.name}`).join("|");
+  if (key === rivalKey) return;
+  rivalKey = key;
+  for (const view of views.splice(1)) {
+    world.scene.remove(view.group);
+    view.dispose();
+  }
+  for (const rival of state.rivals) {
+    const entry = rival.entry!;
+    const view = createBoatModel({ kind: "rival", number: entry.number, colour: entry.colour }, quality);
+    views.push(view);
+    world.scene.add(view.group);
+  }
+}
+syncRivalViews(race);
 
 // Pending events are applied when the sim reaches their tick (input for a tick applies before its step).
 let pending: InputEvent[] = [];
@@ -62,7 +80,7 @@ let clubSeries = createSeries();
 try {
   const saved = Number(localStorage.getItem(bestKey));
   if (Number.isFinite(saved) && saved > 0) best = saved;
-  clubSeries = restoreSeries(JSON.parse(localStorage.getItem(seriesKey) ?? "null"), rivalEntries.length + 1);
+  clubSeries = restoreSeries(JSON.parse(localStorage.getItem(seriesKey) ?? "null"), CLUB_RIVALS + 1);
 } catch {
   /* storage unavailable */
 }
@@ -77,6 +95,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
   raceOptions = { startMode, series: options?.series ?? series };
   race = createRace(raceOptions);
+  syncRivalViews(race);
   coach = new CoachMemory();
   moments = new MomentLog(race);
   ghost.reset();
