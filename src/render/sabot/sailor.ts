@@ -10,7 +10,7 @@ import {
 } from "three";
 import type { Boat } from "../../sim/boat";
 import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
-import { beam, Bucket, floorAt, sheer, stationAt } from "./hull";
+import { beam, Bucket, floorAt, sheer, stationAt, THWART_AFT_Z, THWART_TOP } from "./hull";
 import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
 import { HELM_CROSSING, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
@@ -39,15 +39,29 @@ export function cockpitAt(fore: number): Cockpit {
 }
 
 /**
- * Where a sailor sits. `helm` sails alone. In a two-up boat the `crew` sits forward of the thwart and the
- * helm (`helm-two-up`) keeps to the after end of the cockpit, so the two have room to cross the boat.
+ * Where a sailor sits. `helm` sails alone. In a two-up boat the `crew` sits at the forward end of the
+ * cockpit, close behind the thwart, and the helm (`helm-two-up`) at its after end.
  */
 export type Seat = "helm" | "helm-two-up" | "crew";
 
-/** The crew's seat: between the thwart and the foredeck bulkhead. */
-const CREW_Z = -0.37;
-/** Share of the sim's fore-and-aft weight movement each sailor in a two-up boat makes. */
+/**
+ * The crew's seat: on the side just aft of the thwart, feet on the cockpit floor behind it.
+ *
+ * There is no room for a second child forward of the thwart. The centreboard case fills the middle of the
+ * boat from under the thwart to within 12 cm of the foredeck's bulkhead, so nobody crosses there except over
+ * the case, and from on top of the case or the thwart a back folded flat enough to pass under the boom ends
+ * in the bulkhead or the mast. Aft of the thwart the floor is clear, and the crew crosses it as a helm does.
+ */
+const CREW_Z = THWART_AFT_Z + 0.215;
+/** The helm of a two-up boat sits this far aft of a single-hander, behind the crew. */
+const TWO_UP_HELM_AFT = 0.18;
+/** Share of the sim's fore-and-aft weight movement the helm and the crew of a two-up boat make. */
 const TWO_UP_TRAVEL = 0.3;
+const CREW_TRAVEL = 0.1;
+/** Height of the crew's hip joint, crossing, above the top of the thwart its chest lies over. */
+const CREW_HIP_ABOVE_THWART = 0.015;
+/** Seconds the helm of a two-up boat waits for the crew to cross ahead of it. */
+const TWO_UP_HELM_FOLLOWS = 0.45;
 
 /**
  * Cockpit measures for a seat. seatPose puts the hips at `seatZ − fore × 0.24`; a seat that moves less than
@@ -56,17 +70,35 @@ const TWO_UP_TRAVEL = 0.3;
 export function cockpitFor(seat: Seat): (fore: number) => Cockpit {
   if (seat === "helm") return cockpitAt;
   const crew = seat === "crew";
-  const home = crew ? CREW_Z : SEAT_Z + 0.1;
-  // Crossing, neither comes forward: the helm stays clear of the crew, and the crew of the mast. The crew
-  // sits low in the bottom of the boat and folds less far, with the foredeck just ahead.
-  const crossing = crew ? { ahead: 0, hip: 0.1, pitch: 0.8 } : { ...HELM_CROSSING, ahead: 0 };
+  const home = crew ? CREW_Z : SEAT_Z + TWO_UP_HELM_AFT;
+  const travel = crew ? CREW_TRAVEL : TWO_UP_TRAVEL;
   return (fore) => {
-    const z = home - fore * 0.24 * TWO_UP_TRAVEL;
+    const z = home - fore * 0.24 * travel;
     const station = stationAt(z);
-    return {
+    const cockpit: Cockpit = {
       floorY: floorAt(z), sheerY: sheer(station), halfBeam: beam(station), seatZ: z + fore * 0.24,
-      boomUnderY: BOOM_Y - 0.085, mastZ: MAST_Z, boomLen: BOOM_LEN, crossing,
+      boomUnderY: BOOM_Y - 0.085, mastZ: MAST_Z, boomLen: BOOM_LEN,
     };
+    if (!crew) {
+      // The helm crosses behind the crew and after it, drawing back as it ducks and folding a little less
+      // far than a single-hander, so that its head stops short of the crew's back.
+      cockpit.crossing = { ...HELM_CROSSING, ahead: -0.08, duckAhead: -0.1, pitch: 1.15 };
+      cockpit.holdZ = THWART_AFT_Z - 0.02;
+      cockpit.swimZ = z + 0.06;
+      cockpit.follows = TWO_UP_HELM_FOLLOWS;
+      return cockpit;
+    }
+    // The crew crosses crouched behind the thwart with its back folded forward over it, so its hips are
+    // higher than a helm's and its back less steeply folded: its chest has to clear the thwart, and its head
+    // the centreboard case beyond. Where its head passes, the boom carries no blocks: the bare spar is the
+    // lowest thing there.
+    cockpit.crossing = { ahead: 0, hip: THWART_TOP + CREW_HIP_ABOVE_THWART - cockpit.floorY, pitch: 1.15, duckAhead: 0, sink: 0, tuck: 0.9 };
+    cockpit.boomUnderY = BOOM_Y - 0.021;
+    cockpit.footForward = THWART_AFT_Z + 0.1;
+    cockpit.holdZ = THWART_AFT_Z - 0.03;
+    cockpit.swimZ = z + 0.12;
+    cockpit.holdSide = -1;
+    return cockpit;
   };
 }
 
@@ -101,7 +133,7 @@ export class Sailor {
   constructor(kit: SailorKit, options: SailorOptions = {}) {
     const seat = options.seat ?? "helm";
     const seatAt = cockpitFor(seat);
-    this.standIn = new ProceduralSailor(kit, seatAt(0).seatZ - SEAT_Z);
+    this.standIn = new ProceduralSailor(kit, seat);
     this.group.add(this.standIn.group);
     if (!sailorModel.url) return;
     loadSailorAsset(sailorModel.url).then((asset) => {
@@ -265,18 +297,28 @@ export class ProceduralSailor {
   /** Where the hands ended up this frame, in the boat's frame. */
   readonly sheetHand = new Vector3();
   readonly tillerHand = new Vector3();
+  /** Where the hips and the feet are this frame, in the boat's frame, for checks. */
+  readonly hips = new Vector3();
+  readonly feet = [new Vector3(), new Vector3()];
   private readonly parts: Parts;
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
   private readonly torso: Mesh;
   private readonly head: Mesh;
   private readonly arms: { upper: Mesh; fore: Mesh }[];
   private readonly legs: { thigh: Mesh; shin: Mesh }[];
+  private readonly seatAt: (fore: number) => Cockpit;
+  private readonly crew: boolean;
   private lastSheet = 0;
   private hauling = 0;
   private started = false;
 
-  /** @param seatShift how far aft of the single-hander's seat this sailor sits, metres (negative: forward) */
-  constructor(kit: SailorKit, private readonly seatShift = 0) {
+  /**
+   * @param seat where this sailor sits. The `crew` of a two-up boat sits close behind the thwart and, like the
+   *   rigged crew, holds neither the tiller extension nor the mainsheet: its hands rest on its knees.
+   */
+  constructor(kit: SailorKit, seat: Seat = "helm") {
+    this.seatAt = cockpitFor(seat);
+    this.crew = seat === "crew";
     this.parts = buildParts(kit);
     const mesh = (geometry: BufferGeometry) => {
       const m = new Mesh(geometry, this.material);
@@ -301,10 +343,12 @@ export class ProceduralSailor {
     const out = Math.abs(weight);
     const sideSign = weight < 0 ? -1 : 1;
     const hike = smoothstep(0.48, 0.9, out);
-    const z = SEAT_Z + this.seatShift - boat.fore * 0.24 * (this.seatShift ? TWO_UP_TRAVEL : 1);
+    const cockpit = this.seatAt(boat.fore);
+    const z = cockpit.seatZ - boat.fore * 0.24;
     const floor = floorAt(z);
     const x = sideSign * (out < 0.5 ? 0.68 * out : 0.34 + 0.44 * (out - 0.5));
     pelvis.set(x, lerp(floor + 0.1, sheer(stationAt(z)) + 0.05, hike), z);
+    this.hips.copy(pelvis);
 
     // Faces across the boat toward the sail, turning to face the bow while crossing the middle.
     const yaw = Math.min(1, Math.max(-1, x / 0.22)) * 0.85 * (Math.PI / 2);
@@ -373,11 +417,17 @@ export class ProceduralSailor {
         lerp(holdZ, grip.z, steers),
       );
       pole.set(0, -1, 0).addScaledVector(right, sign * 0.5).addScaledVector(facing, -0.4);
+      if (this.crew) {
+        // The crew steers and trims nothing: a hand on each knee, elbows out, whatever the helm is doing.
+        target.copy(pelvis).addScaledVector(facing, 0.24).addScaledVector(right, sign * 0.115).addScaledVector(UP, 0.14);
+        if (cockpit.footForward !== undefined) target.z = Math.max(target.z, cockpit.footForward + 0.02);
+        pole.set(0, 0.15, 0).addScaledVector(right, sign).addScaledVector(facing, -0.5);
+      }
       reach(UPPER_ARM, FOREARM + 0.02);
       lay(this.arms[i].upper, root, joint);
       lay(this.arms[i].fore, joint, end);
       // The palm sits just beyond the wrist the reach solved for.
-      const hand = steers > 0.5 ? this.tillerHand : this.sheetHand;
+      const hand = this.crew ? (i === 0 ? this.tillerHand : this.sheetHand) : steers > 0.5 ? this.tillerHand : this.sheetHand;
       hand.copy(end);
     }
 
@@ -387,11 +437,17 @@ export class ProceduralSailor {
       const sign = i === 0 ? 1 : -1;
       root.copy(pelvis).addScaledVector(right, sign * 0.085);
       target.copy(pelvis).addScaledVector(facing, stride).addScaledVector(right, sign * 0.12);
-      target.y = floorAt(target.z) + 0.07;
       pole.set(0, 1, 0).addScaledVector(facing, 0.35);
+      if (cockpit.footForward !== undefined) {
+        // Close behind the thwart the feet stay aft of it, and the knees go up and apart, not forward under it.
+        target.z = Math.max(target.z, cockpit.footForward);
+        pole.set(0, 1, 0.3).addScaledVector(right, sign * 0.6);
+      }
+      target.y = floorAt(target.z) + 0.07;
       reach(THIGH, SHIN);
       lay(this.legs[i].thigh, root, joint);
       lay(this.legs[i].shin, joint, end);
+      this.feet[i].copy(end);
     }
   }
 

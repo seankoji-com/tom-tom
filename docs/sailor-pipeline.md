@@ -99,13 +99,47 @@ head do they go all the way in one frame.
 
 The boat model gained a hiking strap (`hull.ts`) for the feet to hook under.
 
+### Pace
+
+The sim moves the weight across the boat in a quarter of a second, centres the helm in one tick and resets
+the whole boat when it rights her. The sailor follows at a body's pace, in two stages.
+
+The solver paces what it asks for. The sailor's place in the boat follows the sim's weight at up to 1.9 m/s
+for the hips and 5.5 rad/s for the trunk, along the same path, so crossing takes about 0.6 s. The elbow's
+swing, the wrist's turn and the head's turn to look each have a top speed. A hold is kept a forearm's
+length off the shoulder by a push that is continuous in the hold's position; the earlier one jumped the
+hold from one side of the shoulder to the other. The chest's facing comes from the fold of the back, so
+folding past the horizontal no longer rolls the trunk over. A look further round than the neck turns stops
+at the edge of its reach. The boom is not looked for beyond the angle the sheet stops it at.
+
+The drawn pose then follows the solved one (`follow` in `sailor-rig.ts`). In one 60 Hz frame no joint turns
+more than 23° in the boat's frame, the hips travel at most 5.5 cm and each elbow at most 7.5 cm. A pose
+solved within those limits is drawn exactly as solved, which is the case all through an ordinary tack.
+When the sim jumps, the drawn pose takes a few frames to catch up: the hands leave the extension and the
+sheet and come back to them. The lines are drawn to where the hands are. `state.behind` is above zero on
+those frames.
+
 ### Seats and kit
 
 A sailor has a seat (`cockpitFor` in `sailor.ts`). `helm` sails alone. The two-up boat (Just Cruisin) has a
-`crew` forward of the thwart and a `helm-two-up` at the after end of the cockpit; each makes 30% of the
-sim's fore-and-aft movement, and neither comes forward to cross the boat, so they keep clear of each other
-and of the mast. The crew is the same rig with `crew` set: it sits, hikes, ducks and swims from the same
+`crew` at the forward end of the cockpit, close behind the thwart, and a `helm-two-up` 18 cm aft of where a
+single-hander sits. The crew is the same rig with `crew` set: it sits, hikes, ducks and swims from the same
 sim state, holds neither the extension nor the sheet, and rests its hands on its knees.
+
+Nobody sits forward of the thwart. The centreboard case fills the middle of the boat from under the thwart
+to within 12 cm of the foredeck's bulkhead, so the only way across there is over the case, and from on top
+of the case or the thwart a back folded flat enough to pass under the boom ends in the bulkhead or the
+mast. Behind the thwart the floor is clear. The crew crosses it crouched, hips level with the thwart's top,
+back folded forward over the thwart and head over the case, with its knees out to the sides and its elbows
+level or above. Its feet stay aft of the thwart. Where its head passes, the boom carries no blocks, so its
+ceiling is the bare spar.
+
+The helm and the crew cross the same floor, so the helm follows the sim's weight 0.45 s late and draws
+back 10 cm as it ducks. The crew is across before the helm reaches the middle. The crew makes 10% of the
+sim's fore-and-aft movement and the helm 30%.
+
+`hull.ts` exports the thwart, the centreboard case, its capping and the lowered board's head as the boxes
+they are built from (`COCKPIT_SOLIDS`), with the bulkhead and the mast, for the seats and for the checks.
 
 A roster boat's sailors wear its life jacket colour (`kitFor` in `livery.ts`), with a cap and sleeves that
 are the same for that boat every time. Their repainted textures are cached by boat and seat
@@ -115,7 +149,9 @@ are the same for that boat every time. Their repainted textures are cached by bo
 
 `Sailor` (`sailor.ts`) keeps the interface the boat model already used: `group`, `update`, `tillerHand`,
 `sheetHand`, `dispose`. It shows the capsule-built `ProceduralSailor` until `sailor.glb` has loaded, and
-keeps it if loading fails. `?sailor=standin` forces the stand-in.
+keeps it if loading fails. `?sailor=standin` forces the stand-in. The stand-in takes its seat from the same
+`cockpitFor`. As the crew it sits close behind the thwart with a hand on each knee and its feet aft of the
+thwart, and reaches for neither the extension nor the sheet.
 
 ## Checks
 
@@ -133,6 +169,20 @@ keeps it if loading fails. `?sailor=standin` forces the stand-in.
   the cap to be below the boom whenever the boom is over it or crosses it between two frames, with at
   least one such sample in each. It checks the drawn skeleton's grip against the drawn extension, that the
   ghost's sailor is see-through with an opaque-alpha texture, and the cost of four boats.
+- `tests/sailor-motion.test.ts`: every joint and both elbows from tick to tick on the shipped skeleton,
+  through a capsize with its righting and a second capsize, a capsize let go of, a tack with the hiking
+  held, the weight thrown from side to side every 0.1, 0.2 and 0.5 s, and the same with the helm thrown over
+  and centred. No joint may turn more than 25° nor an elbow travel more than 8 cm in a tick, and the hands
+  must be back on the extension and the sheet at the end.
+- `tests/crew-clearance.test.ts`: the crew's skin, worked out on the CPU from the model's own weights, on
+  every tick of five club races with the two-up boat (series 4, 15, 27, 30 and 35), across a sweep of every
+  seat, and through a capsize. No vertex may be inside the thwart, the centreboard case, the foredeck or
+  the mast. In the water the hands may be on the thwart. The cap stays under the spar, and the helm's head
+  stays more than 22 cm from the crew's hips and chest.
+- `tests/sailor-standin.test.ts`: the stand-in helm reaches for the extension and the sheet; the stand-in
+  crew has a hand on each knee and sits where the rigged crew does.
+- `tests/helpers/sailor-harness.ts` holds what those share: the skeleton, the skin, a race sailed tick by
+  tick, and the solids a vertex can be inside.
 - `art/sailor/test_mh_source.py`: a download reaches the input cache only after its pinned hash is verified.
 - `window.__tomtom.sailor(i)` reports a boat's sailor as last drawn, including `boomClear` and
   `extensionOff`; `window.__tomtom.ghostSailor()` reports how the ghost's sailor is drawn.
@@ -156,9 +206,19 @@ through a tack and 8 cm through a gybe; and the held tiller extension and sheet 
 - There are no normal or roughness maps, no eyelashes and no facial animation. The mouth does not open.
 - One joint curls the four fingers at the knuckles and one at the middle joints; the hands stay closed.
 - The forearm has no twist joint, so a sharply turned wrist shows as a twist at the wrist.
-- The body moves as fast as the sim moves the weight. Hiking held through a tack, the first frames of a
-  capsize and a quick shift across the boat still turn the steering forearm sharply in single frames:
-  33° to 81° in traces of those three cases on 12 December 2026 AEDT. An ordinary tack and gybe stay under 20°.
+- The sailor is behind the sim when the sim moves faster than a body. With the weight thrown from side to
+  side every 0.2 s for 6 s the sailor never reaches either side, and on 12 of those 360 ticks the drawn pose
+  was behind the solved one, so a hand was off what it holds. Through a capsize, the righting and a second
+  capsize it was behind on 30 ticks. Measured on 12 December 2026 AEDT.
+- The solver alone still asks for up to 51° of a joint in one tick going into a capsize and up to 33° in a
+  fast change of side. The drawn pose caps both at 23°. An ordinary tack is drawn as solved, and a gybe is
+  behind on one tick.
+- The two-up helm moves 0.45 s after the sim's weight at all times, so it also hikes that much late.
+- The stand-in helm and crew cross together and overlap in the middle of the boat. Only the rigged pair
+  take turns.
+- The crew's cap passes 3.5 cm under the spar in the five club races checked. The clearance check is on
+  vertices against boxes, so it does not see the helm and crew touching each other except by the one joint
+  distance above, and it does not check the hull's own shell, the boom or the sail.
 - Climbing back in after a capsize, the sailor's back briefly overlaps the foot of the sail while the boat
   is still well over.
 - In a capsize the sailor does not go round to the centreboard. The sim rights the boat in 1.85 s, which

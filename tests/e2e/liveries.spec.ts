@@ -129,8 +129,8 @@ test.describe("club liveries", () => {
     await page.screenshot({ path: shots + "just-cruisin-two-up.png" });
     expect(Math.sign(rival.crew.x)).toBe(Math.sign(rival.helm.x));
     expect(Math.abs(rival.crew.hike - rival.helm.hike)).toBeLessThan(0.05);
-    // The bow is −Z: the crew's head is well forward of the helm's.
-    expect(rival.crew.headTop[2]).toBeLessThan(rival.helm.headTop[2] - 0.45);
+    // The bow is −Z: the crew, close behind the thwart, is well forward of the helm.
+    expect(rival.crew.headTop[2]).toBeLessThan(rival.helm.headTop[2] - 0.35);
 
     // Rival helms sit out but never hike right out. To see the pair hiked out, the player's own model is
     // painted as Just Cruisin and the A key held, as in the single-hander's hiking check.
@@ -164,8 +164,59 @@ test.describe("club liveries", () => {
       expect(sailor.x).toBeLessThan(-0.5);
       expect(sailor.headTop[0]).toBeLessThan(-0.8);
     }
-    expect(own.crew.headTop[2]).toBeLessThan(own.helm.headTop[2] - 0.45);
+    expect(own.crew.headTop[2]).toBeLessThan(own.helm.headTop[2] - 0.35);
     console.log(`Just Cruisin: as a rival, helm and crew seated out at z ${rival.helm.headTop[2].toFixed(2)} and ${rival.crew.headTop[2].toFixed(2)}; hiked out, heads at x ${own.helm.headTop[0].toFixed(2)} and ${own.crew.headTop[0].toFixed(2)}`);
+    expect(errors).toEqual([]);
+  });
+
+  // Review finding: the crew sat forward of the thwart and crossed the boat through the centreboard case. It
+  // now sits close behind the thwart and crosses the cockpit floor ahead of the helm, who follows.
+  test("the two-up boat tacks: the crew crosses first, the helm after, both under the boom", async ({ page }, info) => {
+    test.skip(info.project.name !== "high", "art check on the high-quality project");
+    const errors = watchErrors(page);
+    const T0 = GO + 470;
+    await page.goto("/?debugCam=cockpit");
+    await page.waitForFunction(() => window.__tomtom?.frames() > 10);
+    await page.addStyleTag({ content: ".hud { visibility: hidden !important }" });
+    // The player's own model painted as Just Cruisin, so the pair can be tacked from the keys.
+    await page.evaluate(() => window.__tomtom.dress(undefined, "Just Cruisin"));
+    await page.waitForFunction(() => window.__tomtom.sailor(0)?.rigged === true && window.__tomtom.crew(0)?.rigged === true);
+    await page.evaluate((script) => window.__tomtom.replay(script as never), [
+      ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
+      ...hold("ArrowRight", GO + 330, GO + 342), ...hold("c", GO + 342, GO + 344),
+      ...hold("ArrowLeft", T0, T0 + 200),
+    ]);
+    type Both = { helm: Pair["helm"]; crew: Pair["crew"]; tack: string; tick: number };
+    const when = async (moment: "crew" | "helm" | "settled") => {
+      const handle = await page.waitForFunction(([want, from]) => {
+        const helm = window.__tomtom.sailor(0);
+        const crew = window.__tomtom.crew(0);
+        const { boat, tick } = window.__tomtom.state();
+        if (tick < (from as number) || !helm || !crew) return false;
+        const holds = (want === "crew" && Math.abs(crew.x) < 0.12)
+          || (want === "helm" && crew.x > 0.2 && Math.abs(helm.x) < 0.12)
+          || (want === "settled" && boat.tack === "starboard" && helm.seat > 0.95 && crew.seat > 0.95 && helm.duck < 0.05 && crew.duck < 0.05 && helm.x > 0.35);
+        return holds ? { helm, crew, tack: boat.tack, tick } : false;
+      }, [moment, T0] as const, { timeout: 60_000, polling: "raf" });
+      await page.screenshot({ path: `${shots}two-up-tack-${moment === "settled" ? "3-settled" : moment === "crew" ? "1-crew-crossing" : "2-helm-crossing"}.png` });
+      return (await handle.jsonValue()) as Both;
+    };
+    const crewCrossing = await when("crew");
+    const helmCrossing = await when("helm");
+    const settled = await when("settled");
+    // The crew is in the middle of the boat while the helm is still on the old side, and on the new side by
+    // the time the helm is in the middle: they are never crossing the same floor together.
+    expect(crewCrossing.helm.x).toBeLessThan(-0.2);
+    expect(helmCrossing.crew.x).toBeGreaterThan(0.2);
+    expect(helmCrossing.tick).toBeGreaterThan(crewCrossing.tick + 10);
+    // Low under the boom as each crosses.
+    expect(crewCrossing.crew.headTop[1]).toBeLessThan(0.62);
+    expect(helmCrossing.helm.headTop[1]).toBeLessThan(0.58);
+    // Both sitting out on the new windward side, the crew ahead of the helm.
+    expect(settled.tack).toBe("starboard");
+    expect(settled.crew.x).toBeGreaterThan(0.35);
+    expect(settled.crew.headTop[2]).toBeLessThan(settled.helm.headTop[2] - 0.2);
+    console.log(`two-up tack: crew amidships at tick ${crewCrossing.tick} with the helm at x ${crewCrossing.helm.x.toFixed(2)}; helm amidships at tick ${helmCrossing.tick} with the crew at x ${helmCrossing.crew.x.toFixed(2)}; cap tops ${crewCrossing.crew.headTop[1].toFixed(2)} m and ${helmCrossing.helm.headTop[1].toFixed(2)} m`);
     expect(errors).toEqual([]);
   });
 
@@ -182,31 +233,52 @@ test.describe("club liveries", () => {
     expect(errors).toEqual([]);
   });
 
-  test("the liveries cost no more than 0.3 ms of CPU per frame", async ({ page }, info) => {
+  // Review finding: this took the faster of two painted runs against one plain run, and timed only the boats'
+  // update, not what they cost the renderer to submit. Painted and plain runs now alternate, each side is
+  // judged on the median of its runs, and the renderer's submission is timed and budgeted on its own.
+  test("the liveries cost no more than 0.3 ms of CPU per frame to update, and 0.5 ms to submit", async ({ page }, info) => {
+    test.setTimeout(420_000);
     const errors = watchErrors(page);
-    // The same six-boat club fleet, the two-up boat among it, drawn painted and then plain.
+    const median = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2;
+    };
+    // The same six-boat club fleet, the two-up boat among it, at the same point of the start sequence.
     const cost = async (url: string) => {
       await page.goto(url);
       await page.waitForFunction(() => window.__tomtom?.frames() > 10);
       await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
       await page.waitForFunction(() => [0, 1, 2, 3, 4, 5].every((boat) => window.__tomtom.sailor(boat)?.rigged) && window.__tomtom.state().tick >= 200, undefined, { timeout: 60_000 });
-      // boatMs is a rolling average; take its median over three seconds.
-      const samples: number[] = [];
+      // Both timers are rolling averages; take each one's median over three seconds.
+      const update: number[] = [];
+      const submit: number[] = [];
       for (let i = 0; i < 30; i++) {
         await page.waitForTimeout(100);
-        samples.push(await page.evaluate(() => window.__tomtom.boatMs()));
+        const seen = await page.evaluate(() => ({ update: window.__tomtom.boatMs(), submit: window.__tomtom.renderMs() }));
+        update.push(seen.update);
+        submit.push(seen.submit);
       }
-      return samples.sort((a, b) => a - b)[15];
+      const crews = (await page.evaluate(() => window.__tomtom.liveries())).rivals.filter((rival) => rival.crew).length;
+      return { update: median(update), submit: median(submit), crews };
     };
     const base = "/?quality=" + info.project.name;
-    const painted = await cost(base);
-    const crews = (await page.evaluate(() => window.__tomtom.liveries())).rivals.filter((rival) => rival.crew).length;
-    const plain = await cost(base + "&liveries=off");
-    const again = await cost(base);
-    const extra = Math.min(painted, again) - plain;
-    console.log(`${info.project.name}: six boats painted ${painted.toFixed(3)} ms and ${again.toFixed(3)} ms, plain ${plain.toFixed(3)} ms per frame: liveries add ${extra.toFixed(3)} ms (${crews} crew aboard)`);
-    expect(crews).toBe(1);
-    expect(extra).toBeLessThanOrEqual(0.3);
+    // Painted, plain, painted, plain …: whatever drifts over the minute (thermal state, another test's load)
+    // falls on both sides alike.
+    const painted: Awaited<ReturnType<typeof cost>>[] = [];
+    const plain: Awaited<ReturnType<typeof cost>>[] = [];
+    for (let round = 0; round < 4; round++) {
+      painted.push(await cost(base));
+      plain.push(await cost(base + "&liveries=off"));
+    }
+    const list = (runs: typeof painted, key: "update" | "submit") => runs.map((run) => run[key].toFixed(3)).join(", ");
+    const update = median(painted.map((run) => run.update)) - median(plain.map((run) => run.update));
+    const submit = median(painted.map((run) => run.submit)) - median(plain.map((run) => run.submit));
+    console.log(`${info.project.name}: six boats, four runs each way, alternating. Update: painted ${list(painted, "update")} ms, plain ${list(plain, "update")} ms per frame; medians differ by ${update.toFixed(3)} ms. Renderer submission: painted ${list(painted, "submit")} ms, plain ${list(plain, "submit")} ms; medians differ by ${submit.toFixed(3)} ms`);
+    // Painted, the two-up boat carries its crew; plain, every boat has one sailor.
+    expect(painted.map((run) => run.crews)).toEqual([1, 1, 1, 1]);
+    expect(plain.map((run) => run.crews)).toEqual([0, 0, 0, 0]);
+    expect(update).toBeLessThanOrEqual(0.3);
+    expect(submit).toBeLessThanOrEqual(0.5);
     expect(errors).toEqual([]);
   });
 

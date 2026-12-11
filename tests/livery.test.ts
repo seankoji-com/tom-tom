@@ -5,6 +5,7 @@ import { Bone, Object3D, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { contrast, hexNumber, INK_DARK, INK_LIGHT, inkFor, luminance, mixHex, parseHex, shadeHex } from "../src/render/sabot/colour";
 import { BOOM_Y, MAST_Z, RUDDER_Z, SEAT_Z, SHEET_MID, TILLER_LEN, TILLER_Y } from "../src/render/sabot/dims";
+import { THWART_AFT_Z } from "../src/render/sabot/hull";
 import { kitFor, LIVERY_H, LIVERY_W, liveryKey, NAME_ART, paintHullLivery } from "../src/render/sabot/livery";
 import { cockpitFor } from "../src/render/sabot/sailor";
 import { SailorRig, type RigMeasures } from "../src/render/sabot/sailor-rig";
@@ -276,17 +277,21 @@ describe("the two-up boat's crew", () => {
     return { rig, at };
   }
 
-  it("sits forward of the thwart, the helm aft, with room between them wherever the weight is", () => {
+  it("sits close behind the thwart, the helm aft of it, with room between them wherever the weight is", () => {
     for (const fore of [-1, 0, 1]) {
       const crewZ = cockpitFor("crew")(fore).seatZ - fore * 0.24;
       const helmZ = cockpitFor("helm-two-up")(fore).seatZ - fore * 0.24;
-      // Between the foredeck bulkhead (−0.68) and the thwart's forward edge (−0.225).
-      expect(crewZ).toBeGreaterThan(-0.55);
-      expect(crewZ).toBeLessThan(-0.26);
-      expect(helmZ - crewZ).toBeGreaterThan(0.8);
+      // Aft of the thwart's after edge by more than the depth of the hips, at the forward end of the cockpit.
+      // (Forward of the thwart the centreboard case leaves nowhere to cross the boat: tests/crew-clearance.test.ts.)
+      expect(crewZ).toBeGreaterThan(THWART_AFT_Z + 0.12);
+      expect(crewZ).toBeLessThan(0.25);
+      expect(helmZ - crewZ).toBeGreaterThan(0.38);
       // The helm no further forward than a single-hander's seat.
       expect(helmZ).toBeGreaterThanOrEqual(SEAT_Z);
     }
+    // They cross the same floor, so the helm waits for the crew to cross first.
+    expect(cockpitFor("helm-two-up")(0).follows).toBeGreaterThan(0.3);
+    expect(cockpitFor("crew")(0).follows).toBeUndefined();
   });
 
   it("hikes out with the helm, on the same side, with hands on the knees", () => {
@@ -295,11 +300,11 @@ describe("the two-up boat's crew", () => {
     expect(crew.rig.state.hike).toBeGreaterThan(0.95);
     expect(helm.rig.state.hike).toBeGreaterThan(0.95);
     expect(crew.rig.headTop.x).toBeLessThan(-0.8);
-    expect(crew.at("pelvis").z).toBeLessThan(helm.at("pelvis").z - 0.8);
+    expect(crew.at("pelvis").z).toBeLessThan(helm.at("pelvis").z - 0.38);
     // Hands in front of the hips, inboard of the gunwale: not reaching aft for a tiller or a sheet.
     for (const hand of ["hand_l", "hand_r"]) {
       expect(crew.at(hand).distanceTo(crew.at("pelvis"))).toBeLessThan(0.45);
-      expect(crew.at(hand).z).toBeLessThan(0.05);
+      expect(crew.at(hand).z).toBeLessThan(helm.at("pelvis").z - 0.25);
     }
   });
 

@@ -29,12 +29,29 @@ export interface Cockpit {
    * How this seat gets across the boat, where it differs from a helm sailing alone (the defaults).
    * `ahead`: how far forward of the seat the sailor crosses, metres (0.2: clear of the tiller's swing).
    * `hip`: height of the hips above the floor while crossing. `pitch`: how far the back folds forward, radians.
+   * `duckAhead`: how far forward the hips come when ducking where they sit. `sink`: how far the hips can drop
+   * below that height when the boom needs the head lower still, and `tuck` how much further the back can fold, radians.
    */
-  crossing?: { ahead: number; hip: number; pitch: number };
+  crossing?: { ahead: number; hip: number; pitch: number; duckAhead: number; sink: number; tuck: number };
+  /**
+   * Furthest forward the ankles go, for a sailor who sits close behind the thwart (the crew of a two-up boat):
+   * the feet stay on the cockpit floor aft of it. Absent for a helm, whose feet have the open floor ahead.
+   */
+  footForward?: number;
+  /** Fore-and-aft place of the hips in the water after a capsize, and of the hands holding on to the thwart. */
+  swimZ?: number;
+  holdZ?: number;
+  /** Which half of the thwart the hands hold in the water: 1 the higher (as a helm), −1 the lower. */
+  holdSide?: number;
+  /**
+   * Seconds this sailor is behind the sim's weight in moving about the boat. The helm of a two-up boat lets
+   * the crew cross first: the two cross the same cockpit floor, and would be in each other's place together.
+   */
+  follows?: number;
 }
 
 /** How a helm sailing alone crosses the boat. */
-export const HELM_CROSSING = { ahead: 0.2, hip: 0.19, pitch: DUCK_PITCH } as const;
+export const HELM_CROSSING = { ahead: 0.2, hip: 0.19, pitch: DUCK_PITCH, duckAhead: 0.08, sink: 0.04, tuck: 2 } as const;
 
 export interface SeatInput {
   /** Athwartships weight, −1 port … 1 starboard. */
@@ -124,10 +141,18 @@ export function headCeiling(distance: number, cockpit: Cockpit) {
   return cockpit.boomUnderY - 0.035 + 0.6 * smoothstep(0.3, 0.7, distance);
 }
 
-/** The boom's threat now and a moment ahead at its current rate of swing, so the duck starts early. */
-export function boomThreatAhead(x: number, z: number, top: number, boom: number, boomRate: number, cockpit: Cockpit) {
+/**
+ * The boom's threat now and a moment ahead at its current rate of swing, so the duck starts early.
+ * @param toward the angle the boom is swinging to and stops at, when known: it is not looked for beyond it,
+ *   where a sailor sitting outboard of the boom's new place would duck for a boom that never arrives
+ */
+export function boomThreatAhead(x: number, z: number, top: number, boom: number, boomRate: number, cockpit: Cockpit, toward?: number) {
   let threat = boomThreat(x, z, top, boom, cockpit);
-  for (const ahead of [0.15, 0.3, 0.45]) threat = Math.max(threat, boomThreat(x, z, top, boom + boomRate * ahead, cockpit));
+  const low = toward === undefined ? -Infinity : Math.min(boom, toward);
+  const high = toward === undefined ? Infinity : Math.max(boom, toward);
+  for (const ahead of [0.15, 0.3, 0.45]) {
+    threat = Math.max(threat, boomThreat(x, z, top, Math.min(high, Math.max(low, boom + boomRate * ahead)), cockpit));
+  }
   return threat;
 }
 

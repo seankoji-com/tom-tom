@@ -46,6 +46,12 @@ export interface SailorState {
   rightSteers: number;
   /** Athwartships position of the hips. */
   x: number;
+  /**
+   * 0 when the pose drawn is the pose solved. Above zero the solved pose asked for more movement in the frame
+   * than a body makes and the drawn one is following it: the largest turn still owed by a joint, radians, or
+   * the part of the frame's movement held back.
+   */
+  behind: number;
 }
 
 const SIDES = ["_l", "_r"] as const;
@@ -57,6 +63,16 @@ const HOLD_NEAR = 0.22;
 /** How quickly the elbow swings round the arm, and the hand turns on the wrist, toward where they want to be, per second. */
 const ELBOW_RATE = 12;
 const WRIST_RATE = 16;
+/** And the most either does, radians per second, however far it has to go; likewise the head turning to look. */
+const ELBOW_SWING = 8;
+const WRIST_SWING = 10;
+const LOOK_RATE = 5;
+/** Least upward part of the direction the crew's elbows point, of 1: level or above. */
+const ELBOW_UP = 0.1;
+/** Frames of the sim's weight remembered for a sailor who moves after another (see Cockpit.follows). */
+const PAST = 256;
+/** Cosine of the most the neck turns the head from where the chest faces (about 72°). */
+const NECK_TURN = 0.3;
 /** Shoulder travel per radian the back leans, metres: how far a lean toward the tiller moves the steering arm. */
 const LEAN_ARM = 0.33;
 /** The boom counts as over the head, seen from above, within this distance of it. */
@@ -65,6 +81,22 @@ const BOOM_OVERHEAD = 0.2;
 const SHOULDER_CLEAR = 0.17;
 /** Height of the hiking strap above the cockpit floor at the sailor's feet. */
 export const STRAP_ABOVE_FLOOR = 0.085;
+/**
+ * How fast the sailor moves about the boat, however fast the sim's weight moves: the hips' speed, metres per
+ * second, and how fast the trunk turns and leans, radians per second. Crossing the boat takes about 0.6 s.
+ */
+const HIP_PACE = 1.9;
+const LEAN_PACE = 5.5;
+/**
+ * The most the pose as drawn changes, whatever the solver asks for: any joint's turn in the boat's frame,
+ * radians per second (23° in a 60 Hz frame); the hips' travel and either elbow's, metres per second (5.5 cm and
+ * 7.5 cm in a 60 Hz frame). Sailing along the solved pose is inside these and is drawn as solved. A jump in what
+ * the sailor is asked to do (the helm centred in one tick, the boat righted and reset) is followed at this pace,
+ * the hands leaving what they hold and coming back to it.
+ */
+const TURN_LIMIT = ((23 * Math.PI) / 180) * 60;
+const HIP_LIMIT = 0.055 * 60;
+const ELBOW_LIMIT = 0.075 * 60;
 
 // Scratch values: one pose is solved at a time, so these are shared by every sailor.
 const v1 = new Vector3();
@@ -98,6 +130,8 @@ const pelvisLeft = new Vector3();
 const headAt = new Vector3();
 const holdAt = new Vector3();
 const tillerHold = new Vector3();
+const tillerTipNow = new Vector3();
+const chestAhead = new Vector3();
 const nearest = new Vector3();
 const alongArm = new Vector3();
 const elbowWanted = new Vector3();
@@ -133,7 +167,9 @@ export class SailorRig {
   readonly sheetHand = new Vector3();
   /** Top of the cap, in the boat's frame. */
   readonly headTop = new Vector3();
-  readonly state: SailorState = { seat: 1, hike: 0, duck: 0, swim: 0, rightSteers: 1, x: 0 };
+  readonly state: SailorState = { seat: 1, hike: 0, duck: 0, swim: 0, rightSteers: 1, x: 0, behind: 0 };
+  /** False draws each frame's solved pose as it is, however far it is from the last: for checks of the solver alone. */
+  follows = true;
 
   private readonly bones: Object3D[] = [];
   private readonly index = new Map<string, number>();
@@ -157,6 +193,14 @@ export class SailorRig {
   private readonly wrap = [1, 1];
   private readonly capTop = new Vector3();
   private readonly look = new Vector3(0, 0, -1);
+  // The pose as drawn last frame, which this frame's solved pose is followed from (see follow): each joint's
+  // rotation and place in the boat's frame. `aim` is scratch for the pose being tried.
+  private readonly shownQ: Quaternion[] = [];
+  private readonly shownP: Vector3[] = [];
+  private readonly aimQ: Quaternion[] = [];
+  private readonly aimHips = new Vector3();
+  /** How far the change of hands has gone for the lines: 0 the left hand has the extension, 1 the right. */
+  private handsMix = 1;
   private weight = 0;
   private duck = 0;
   private duckWanted = 0;
@@ -170,6 +214,10 @@ export class SailorRig {
   private sink = 0;
   private tuck = 0;
   private started = false;
+  // Where the sim's weight was over the last moments, oldest first, for a sailor who moves after another.
+  private readonly pastWeight = new Float32Array(PAST);
+  private readonly pastStep = new Float32Array(PAST);
+  private pastCount = 0;
 
   /**
    * @param root an object whose descendants are the rig's joints, found by name
@@ -192,6 +240,9 @@ export class SailorRig {
         this.offset.push(object.position.clone());
         this.q.push(new Quaternion());
         this.p.push(new Vector3());
+        this.shownQ.push(new Quaternion());
+        this.shownP.push(new Vector3());
+        this.aimQ.push(new Quaternion());
       }
       for (const child of object.children) visit(child, me);
     };
@@ -253,6 +304,16 @@ export class SailorRig {
     return reached;
   }
 
+  /** Brings a direction of looking to within the neck's turn of the chest: `cos` is the cosine of the most it turns. */
+  private withinNeck(direction: Vector3, cos: number) {
+    const ahead = direction.dot(chestForward);
+    if (ahead >= cos) return;
+    v1.copy(direction).addScaledVector(chestForward, -ahead);
+    if (v1.lengthSq() < 1e-4) v1.copy(this.look).addScaledVector(chestForward, -this.look.dot(chestForward));
+    if (v1.lengthSq() < 1e-4) v1.copy(left);
+    direction.copy(chestForward).multiplyScalar(cos).addScaledVector(v1.normalize(), Math.sqrt(1 - cos * cos));
+  }
+
   /**
    * Places the hips, spine and head. Kept apart from the limbs so it can be run again, lower, when the boom
    * is found to be over the head.
@@ -280,19 +341,25 @@ export class SailorRig {
       .normalize();
     // Leaning toward the tiller, when the steering arm cannot otherwise reach its extension (see update).
     up.add(reachLean).normalize();
+    // Which way the chest faces with the back folded that far: toward `facing`, tipped down with the fold. The
+    // spine alone does not say: folded to the horizontal and past it, "as near `facing` as the spine allows"
+    // has no answer and then the opposite one, and the trunk rolls over on its back.
+    chestAhead.copy(facing).multiplyScalar(Math.cos(leanForward)).addScaledVector(Y, -Math.sin(leanForward));
     const hips = this.p[this.joint("pelvis")];
     hips.set(
       seat.x * (1 - 0.42 * duck * seat.seat),
-      lerp(seat.y, cockpit.floorY + crossing.hip, duck) - sink,
-      seat.z - 0.08 * duck * seat.seat,
+      // Never lower than the crossing crouch can go, whatever sink is left over from ducking up on the side.
+      Math.max(lerp(seat.y, cockpit.floorY + crossing.hip, duck) - sink, cockpit.floorY + crossing.hip - crossing.sink),
+      seat.z - crossing.duckAhead * duck * seat.seat,
     );
 
     // In the water after a capsize: upright in the world beside the cockpit, facing the boat.
     if (swim > 0.001) {
-      v1.set(lee * 0.3, 0.47, cockpit.seatZ - 0.2);
+      v1.set(lee * 0.3, 0.47, cockpit.swimZ ?? cockpit.seatZ - 0.2);
       hips.lerp(v1, swim);
       facing.lerp(v1.set(0, -1, 0), swim).normalize();
       up.lerp(v1.copy(worldUp).addScaledVector(facing, 0.22), swim).normalize();
+      chestAhead.lerp(facing, swim).normalize();
     }
     pelvisUp.copy(Y).lerp(up, 0.45).lerp(up, swim).normalize();
 
@@ -300,8 +367,8 @@ export class SailorRig {
     this.q[root].identity();
     this.p[root].set(0, 0, 0);
     const pelvis = this.joint("pelvis");
-    uprightRotation(pelvisUp, facing, this.q[pelvis]);
-    uprightRotation(up, facing, qIdeal);
+    uprightRotation(pelvisUp, v1.copy(facing).lerp(chestAhead, 0.45).lerp(chestAhead, swim), this.q[pelvis]);
+    uprightRotation(up, chestAhead, qIdeal);
     this.place("spine_01", q1.copy(this.q[pelvis]).slerp(qIdeal, 0.35));
     this.place("spine_02", q1.copy(this.q[pelvis]).slerp(qIdeal, 0.7));
     const chest = this.place("chest", qIdeal);
@@ -324,11 +391,24 @@ export class SailorRig {
     lookWanted.y = Math.min(lookWanted.y, 0.2);
     lookWanted.normalize();
     lookWanted.lerp(v1.copy(facing).multiplyScalar(0.9).addScaledVector(Y, -0.42 - tuck), duck).normalize();
-    if (!glancing) this.look.lerp(lookWanted, 0.6).normalize();
     lookWanted.lerp(v1.set(0, -0.8, -0.3 * lee), swim).normalize();
-    // The neck turns only so far from the chest.
-    for (let i = 0; i < 4 && lookWanted.dot(chestForward) < 0.3; i++) lookWanted.addScaledVector(chestForward, 0.4).normalize();
-    if (glancing) this.look.lerp(lookWanted, this.started ? 1 - Math.exp(-4.5 * step) : 1).normalize();
+    // The neck turns only so far from the chest: a look further round than that stops at the edge of what it
+    // can reach, on the side it is already looking when the thing looked at is dead astern.
+    this.withinNeck(lookWanted, NECK_TURN);
+    if (glancing) {
+      if (!this.started) this.look.copy(lookWanted);
+      else {
+        // Turned toward where it wants to look at a limited pace, about the axis between the two, so the head
+        // comes round the same way whether the glance moves a little or right across.
+        const angle = this.look.angleTo(lookWanted);
+        const turn = Math.min(angle * (1 - Math.exp(-4.5 * step)), LOOK_RATE * step);
+        if (angle > 1e-4 && angle < Math.PI - 0.05) this.look.applyAxisAngle(v1.crossVectors(this.look, lookWanted).normalize(), turn);
+        else if (angle >= Math.PI - 0.05) this.look.lerp(chestForward, 0.2);
+        this.look.normalize();
+        // The chest may have turned away under a look that has not caught up.
+        this.withinNeck(this.look, NECK_TURN - 0.1);
+      }
+    }
     // The head stays nearer level than the back, as the eyes want the horizon.
     lookRotation(this.look, v1.copy(Y).lerp(up, 0.35 + 0.65 * swim), qIdeal);
     this.place("neck", q1.copy(this.q[chest]).slerp(qIdeal, 0.45));
@@ -384,35 +464,50 @@ export class SailorRig {
         elbowWanted.normalize();
         const angle = Math.atan2(v1.crossVectors(elbowNow, elbowWanted).dot(alongArm), elbowNow.dot(elbowWanted));
         // The nearer the wanted direction is to the arm's line, the less it says about where the elbow belongs.
-        elbowNow.applyAxisAngle(alongArm, angle * (1 - Math.exp(-ELBOW_RATE * step)) * smoothstep(0.02, 0.35, sure));
+        const swing = angle * (1 - Math.exp(-ELBOW_RATE * step)) * smoothstep(0.02, 0.35, sure);
+        elbowNow.applyAxisAngle(alongArm, Math.sign(swing) * Math.min(Math.abs(swing), ELBOW_SWING * step));
       }
+    }
+    // The crew's elbows never point down: folded forward, the thwart is under its arms.
+    if (this.crew && elbowNow.y < ELBOW_UP) {
+      elbowNow.y = ELBOW_UP;
+      elbowNow.addScaledVector(alongArm, -elbowNow.dot(alongArm));
+      if (elbowNow.lengthSq() > 1e-6) elbowNow.normalize();
+      else elbowNow.copy(elbowWanted);
     }
     pole.copy(elbowNow);
     this.elbow[i].copy(elbowNow).applyQuaternion(q1.copy(chest).invert());
   }
 
   /**
+   * Keeps a hold `clear` off a shoulder. A hold passing through the shoulder (as between the thwart and the
+   * tiller, climbing back aboard) leaves a folded arm no direction to lie in. It is pushed straight out from
+   * the shoulder, and the deeper inside it would be, the more toward in front and below: a hold that comes
+   * through the shoulder is taken round it on that side, and nowhere jumps from one side to the other.
+   */
+  private clearOfShoulder(hold: Vector3, shoulder: Vector3, clear: number) {
+    v1.copy(hold).sub(shoulder);
+    const off = v1.length();
+    if (off >= clear) return;
+    v2.copy(chestForward).addScaledVector(up, -0.7).normalize();
+    v1.addScaledVector(v2, clear - off);
+    if (v1.lengthSq() < 1e-8) v1.copy(v2);
+    hold.copy(shoulder).addScaledVector(v1.normalize(), clear);
+  }
+
+  /**
    * Solves one arm so that its hand's grip is on `handTarget`, wrapped round `barAxis`, and leaves the grip's
    * place in `palms`.
-   * @param held 0 … 1: how much of the hold is the tiller extension, which is not to be moved off its place
    */
-  private solveArm(i: number, held: number, step: number) {
+  private solveArm(i: number, step: number) {
     const sign = i === 0 ? 1 : -1; // 0 = left arm (the rig's +X), 1 = right
     const arm = this.arms[i];
     const shoulder = this.p[arm.root];
-    // A hold passing through the shoulder (as between the thwart and the tiller, climbing back aboard)
-    // leaves a folded arm no direction to lie in. Keep it a forearm's length off, in front and below.
-    // The hold on the extension is left where it is: the rod is drawn to it.
-    const clear = SHOULDER_CLEAR * (1 - held);
-    v1.copy(handTarget).sub(shoulder);
-    const tight = clear * clear - v1.lengthSq();
-    if (tight > 0) {
-      v2.copy(chestForward).addScaledVector(up, -0.7).normalize();
-      const b = v1.dot(v2);
-      handTarget.addScaledVector(v2, -b + Math.sqrt(b * b + tight));
-    }
+    this.clearOfShoulder(handTarget, shoulder, SHOULDER_CLEAR);
     // Elbow down, out and a little back.
     pole.copy(up).multiplyScalar(-0.7).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45);
+    // The crew folds forward over the thwart with its hands on its knees: its elbows go out, not down onto it.
+    if (this.crew) pole.copy(left).multiplyScalar(sign).addScaledVector(chestForward, -0.5).addScaledVector(Y, 0.15);
     this.swingElbow(i, shoulder, handTarget, step);
 
     // The wrist goes where it puts the grip on the hold, which depends on how the hand is turned, and the
@@ -439,8 +534,10 @@ export class SailorRig {
     q1.copy(forearm).slerp(qIdeal, bend > WRIST_LIMIT ? WRIST_LIMIT / bend : 1);
     q1.premultiply(q2.copy(forearm).invert());
     const turn = this.wristTurn[i].copy(this.wristWas[i]);
-    if (this.started) turn.slerp(q1, 1 - Math.exp(-WRIST_RATE * step));
-    else turn.copy(q1);
+    if (this.started) {
+      const owed = turn.angleTo(q1);
+      turn.slerp(q1, Math.min(1 - Math.exp(-WRIST_RATE * step), owed > 1e-6 ? (WRIST_SWING * step) / owed : 1));
+    } else turn.copy(q1);
     // Last pass: the wrist goes exactly where this hand puts its grip on the hold.
     handRotation.copy(forearm).multiply(turn);
     gripOffset.copy(this.grip[i]).applyQuaternion(handRotation);
@@ -463,16 +560,17 @@ export class SailorRig {
       const arm = this.arms[i];
       const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
       this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
-      handTarget.copy(hips).addScaledVector(facing, 0.27).addScaledVector(left, sign * 0.115).addScaledVector(Y, 0.11);
+      handTarget.copy(hips).addScaledVector(facing, 0.27).addScaledVector(left, sign * 0.115).addScaledVector(Y, 0.15);
+      // On the knees, which stay behind the thwart with the feet.
+      if (cockpit.footForward !== undefined) handTarget.z = Math.max(handTarget.z, cockpit.footForward + 0.02);
       barAxis.copy(left);
       if (swim > 0.001) {
-        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.seatZ - 0.42), swim);
+        // Holding on to the thwart from forward of it, on the half the helm's hands are not on.
+        handTarget.lerp(v1.set(-lee * (cockpit.holdSide ?? 1) * (0.12 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.holdZ ?? cockpit.seatZ - 0.42), swim);
         barAxis.lerp(v1.set(1, 0, 0), swim).normalize();
       }
-      this.solveArm(i, 0, step);
+      this.solveArm(i, step);
     }
-    this.tillerHand.copy(palms[1]);
-    this.sheetHand.copy(palms[0]);
     return 0;
   }
 
@@ -488,6 +586,7 @@ export class SailorRig {
     stroke: number,
   ) {
     if (this.crew) return this.poseCrewArms(step, cockpit, lee);
+    tillerTipNow.copy(tillerTip);
     const hips = this.p[this.joint("pelvis")];
     const chest = this.joint("chest");
     const duck = this.duck;
@@ -536,6 +635,15 @@ export class SailorRig {
       }
       tillerHold.lerp(holdAt, 4 * toRight * (1 - toRight));
     }
+    // The extension pivots on the tiller, so its hold can be anywhere within the rod's length of the tiller's
+    // end: it is kept off the shoulder of each arm that is on it, and stays one hold for both hands.
+    for (let i = 0; i < 2; i++) {
+      const onIt = smoothstep(0, 0.4, i === 1 ? this.swap : 1 - this.swap);
+      this.clearOfShoulder(tillerHold, this.p[this.arms[i].root], SHOULDER_CLEAR * onIt);
+    }
+    v1.copy(tillerHold).sub(tillerTip);
+    const held = v1.length();
+    if (held > HOLD_FAR) tillerHold.copy(tillerTip).addScaledVector(v1, HOLD_FAR / held);
     tillerAxis.copy(tillerHold).sub(tillerTip).normalize();
 
     let short = 0;
@@ -549,11 +657,11 @@ export class SailorRig {
       barAxis.copy(sheetAxis).lerp(tillerAxis, onTiller).normalize();
       if (swim > 0.001) {
         // Holding on to the thwart while in the water.
-        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.seatZ - 0.5), swim);
+        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.holdZ ?? cockpit.seatZ - 0.5), swim);
         barAxis.lerp(v1.set(1, 0, 0), swim).normalize();
       }
       const held = onTiller * (1 - swim);
-      this.solveArm(i, held, step);
+      this.solveArm(i, step);
 
       v1.copy(handTarget).sub(palms[i]);
       const miss = v1.length() * held;
@@ -562,11 +670,126 @@ export class SailorRig {
         missBy.copy(v1).multiplyScalar(held);
       }
     }
-    // Both hands are on the extension halfway through the change, so each line passes between them there.
-    // Let go of both in the water: the extension drops along the tiller and the sheet hangs from the boom.
-    this.tillerHand.copy(palms[0]).lerp(palms[1], toRight).lerp(v1.copy(tillerTip).add(v2.set(0, -0.12, -0.5)), swim);
-    this.sheetHand.copy(palms[1]).lerp(palms[0], toRight).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.45, 0.1)), swim);
+    this.handsMix = toRight;
     return short;
+  }
+
+  /**
+   * Places every joint from the hips and the joints' rotations for a pose part of the way (`part`, 0 … 1) from
+   * the one drawn last frame to the one aimed for, leaving it in `q` and `p`.
+   */
+  private blend(part: number) {
+    const pelvis = this.joint("pelvis");
+    for (let i = 0; i < this.bones.length; i++) {
+      this.q[i].copy(this.shownQ[i]).slerp(this.aimQ[i], part);
+      const parent = this.parent[i];
+      if (i === pelvis) this.p[i].copy(this.shownP[i]).lerp(this.aimHips, part);
+      else if (parent < 0) this.p[i].set(0, 0, 0);
+      else this.p[i].copy(this.offset[i]).applyQuaternion(this.q[parent]).add(this.p[parent]);
+    }
+  }
+
+  /**
+   * Draws the solved pose (in `q` and `p`) no faster than a body moves. Each joint turns toward its solved
+   * rotation by at most TURN_LIMIT and the hips travel by at most HIP_LIMIT; if an elbow would still travel
+   * further than ELBOW_LIMIT, the whole pose goes only as far toward the solved one as keeps it within that.
+   * A pose solved within the limits is drawn exactly as solved. The joints are then placed from the hips out,
+   * so the skeleton stays whole; hands that could not keep up are, for those frames, off what they hold.
+   */
+  private follow(step: number) {
+    const pelvis = this.joint("pelvis");
+    const count = this.bones.length;
+    this.state.behind = 0;
+    if (this.started && this.follows) {
+      const turn = TURN_LIMIT * step;
+      for (let i = 0; i < count; i++) {
+        const angle = this.shownQ[i].angleTo(this.q[i]);
+        this.aimQ[i].copy(this.q[i]);
+        if (angle > turn) {
+          this.aimQ[i].copy(this.shownQ[i]).slerp(this.q[i], turn / angle);
+          this.state.behind = Math.max(this.state.behind, angle - turn);
+        }
+      }
+      const travel = this.aimHips.copy(this.p[pelvis]).sub(this.shownP[pelvis]).length();
+      this.aimHips.copy(this.p[pelvis]);
+      const most = HIP_LIMIT * step;
+      if (travel > most) this.aimHips.copy(this.shownP[pelvis]).lerp(this.p[pelvis], most / travel);
+      const reach = ELBOW_LIMIT * step;
+      const elbows = (part: number) => {
+        this.blend(part);
+        return Math.max(
+          this.p[this.arms[0].middle].distanceTo(this.shownP[this.arms[0].middle]),
+          this.p[this.arms[1].middle].distanceTo(this.shownP[this.arms[1].middle]),
+        );
+      };
+      if (elbows(1) > reach) {
+        let low = 0;
+        let high = 1;
+        for (let i = 0; i < 7; i++) {
+          const part = (low + high) / 2;
+          if (elbows(part) > reach) high = part;
+          else low = part;
+        }
+        this.blend(low);
+        // Held back as a whole: behind by at least the part of the hips' and elbows' travel not made.
+        this.state.behind = Math.max(this.state.behind, 1 - low);
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      this.shownQ[i].copy(this.q[i]);
+      this.shownP[i].copy(this.p[i]);
+    }
+  }
+
+  /** The weight as it was `ago` seconds earlier: this frame's is remembered and the oldest still needed returned. */
+  private earlier(weight: number, ago: number, step: number) {
+    if (this.pastCount === PAST) {
+      this.pastWeight.copyWithin(0, 1);
+      this.pastStep.copyWithin(0, 1);
+      this.pastCount--;
+    }
+    this.pastWeight[this.pastCount] = weight;
+    this.pastStep[this.pastCount++] = step;
+    // Drop what is older than needed: everything before the last entry that is at least `ago` old.
+    let age = 0;
+    let keep = this.pastCount - 1;
+    while (keep > 0 && age + this.pastStep[keep] <= ago) age += this.pastStep[keep--];
+    if (keep > 0) {
+      this.pastWeight.copyWithin(0, keep, this.pastCount);
+      this.pastStep.copyWithin(0, keep, this.pastCount);
+      this.pastCount -= keep;
+    }
+    return this.pastWeight[0];
+  }
+
+  /**
+   * How far the sailor's place in the boat may go this frame toward where the sim's weight is: all the way,
+   * unless that moves the hips or turns the trunk faster than a body crosses a boat. Then only as far as that
+   * pace allows, so a weight thrown across in a quarter of a second is followed by a sailor who takes half a
+   * second and more, along the same path.
+   */
+  private pacedWeight(wanted: number, fore: number, windward: number, step: number) {
+    if (!this.started || step <= 0) return wanted;
+    const cockpit = this.cockpitAt(fore);
+    const from = seatPose({ weight: this.weight, fore, windward }, cockpit);
+    const hips = HIP_PACE * step;
+    const lean = LEAN_PACE * step;
+    const within = (weight: number) => {
+      const to = seatPose({ weight, fore, windward }, cockpit);
+      // The chest's direction over the water is what turns: facing is measured from the bow on either side.
+      const turned = Math.abs(to.side * to.facing - from.side * from.facing);
+      return Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) <= hips && turned <= lean
+        && Math.abs(to.side * to.leanOut - from.side * from.leanOut) <= lean && Math.abs(to.leanForward - from.leanForward) <= lean;
+    };
+    if (within(wanted)) return wanted;
+    let low = this.weight;
+    let high = wanted;
+    for (let i = 0; i < 8; i++) {
+      const middle = (low + high) / 2;
+      if (within(middle)) low = middle;
+      else high = middle;
+    }
+    return low;
   }
 
   /**
@@ -586,6 +809,9 @@ export class SailorRig {
       const resetTack = tackForWind(boat.from, wrap(courseHeading + (boat.phase === 2 ? 180 : 0)), boat.tack);
       weightWanted = (resetTack === "port" ? -1 : 1) * SEATED_WEIGHT;
     }
+    const cockpit = this.cockpitAt(boat.fore);
+    if (!this.started) this.pastCount = 0;
+    if (cockpit.follows) weightWanted = this.earlier(weightWanted, cockpit.follows, step);
     if (!this.started) {
       this.weight = weightWanted;
       this.lastBoom = boat.boom;
@@ -593,13 +819,12 @@ export class SailorRig {
       this.rightSteers = weightWanted < 0;
       this.swap = this.rightSteers ? 1 : 0;
     }
-    this.weight = ease(this.weight, weightWanted, recovering ? 5 : 14, step);
+    this.weight = this.pacedWeight(ease(this.weight, weightWanted, recovering ? 5 : 14, step), boat.fore, windward, step);
     if (step > 0) this.boomRate = ease(this.boomRate, (boat.boom - this.lastBoom) / step, 18, step);
     this.lastBoom = boat.boom;
     this.swim = ease(this.swim, inWater(boat.recover), 12, step);
     const swim = this.swim;
 
-    const cockpit = this.cockpitAt(boat.fore);
     const seat = seatPose({ weight: this.weight, fore: boat.fore, windward }, cockpit);
     const side = seat.side;
 
@@ -608,9 +833,12 @@ export class SailorRig {
     const headX = seat.x + side * 0.55 * Math.sin(seat.leanOut);
     const headTop = seat.y + 0.1 + 0.66 * tall;
     // The boom is on its way to the side it will lie on; anything in its path ducks now, before it arrives.
-    const boomGoal = boomSideSoon(difference(boat.from, boat.heading), boat.steer) * boomAngle(boat.sheet);
+    const apparent = difference(boat.from, boat.heading);
+    const boomGoal = boomSideSoon(apparent, boat.steer) * boomAngle(boat.sheet);
+    // The sim swings the boom to leeward at the angle the sheet allows, and no further.
+    const boomStops = (apparent < 0 ? 1 : -1) * boomAngle(boat.sheet);
     const threat = recovering ? 0 : Math.max(
-      boomThreatAhead(headX, seat.z - 0.05, headTop, boat.boom, this.boomRate, cockpit),
+      boomThreatAhead(headX, seat.z - 0.05, headTop, boat.boom, this.boomRate, cockpit, boomStops),
       boomSweepThreat(headX, seat.z - 0.05, headTop, boat.boom, boomGoal, cockpit),
     );
     // Coming back aboard after a capsize is done low too, under the boom, before sitting up.
@@ -656,14 +884,16 @@ export class SailorRig {
       const away = boomDistance(this.headTop.x, this.headTop.z, boat.boom, cockpit);
       const overhead = away < BOOM_OVERHEAD;
       const over = this.headTop.y - (overhead ? cockpit.boomUnderY - 0.035 : headCeiling(away, cockpit));
-      const room = Math.max(0, hips.y - (cockpit.floorY + (cockpit.crossing ?? HELM_CROSSING).hip - 0.04));
-      let down = Math.min(over, room) + 0.002;
-      let fold = Math.max(0, over - room) * 2.6;
+      const crossing = cockpit.crossing ?? HELM_CROSSING;
+      const room = Math.max(0, hips.y - (cockpit.floorY + crossing.hip - crossing.sink));
+      let down = room > 0 ? Math.min(over, room) + 0.002 : 0;
+      let fold = Math.min(Math.max(0, over - room) * 2.6, Math.max(0, crossing.tuck - this.tuck));
       if (!overhead) {
         down = Math.min(down, sinkLeft);
         fold = Math.min(fold, tuckLeft);
       }
-      if (ducks < 3 && swim < 0.5 && over > 0.001 && down + fold > 1e-4) {
+      // Not while in the water or half out of it: that pose is not one the boom is ducked under.
+      if (ducks < 3 && swim < 0.15 && over > 0.001 && down + fold > 1e-4) {
         ducks++;
         sinkLeft -= down;
         tuckLeft -= fold;
@@ -692,6 +922,10 @@ export class SailorRig {
     const floor = cockpit.floorY + 0.075;
     const settled = seat.seat * (1 - duck);
     const hike = seat.hike * (1 - duck);
+    // A sailor close behind the thwart keeps legs and feet aft of it: seated, the feet are straight inboard
+    // of the hips with the knees up between; crouched, the knees are up and apart, not forward under the thwart.
+    const behindThwart = cockpit.footForward !== undefined;
+    const footForward = cockpit.footForward ?? -Infinity;
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? 1 : -1;
       const leg = this.legs[i];
@@ -699,16 +933,27 @@ export class SailorRig {
       // Crouched in the middle: feet under the body, knees forward and apart.
       footTarget.copy(hips).addScaledVector(facing, 0.13).addScaledVector(pelvisLeft, sign * 0.14);
       footTarget.y = floor;
-      // Seated on the side: feet on the floor in front, toward the middle of the boat.
-      v1.copy(hips).addScaledVector(facing, 0.4).addScaledVector(pelvisLeft, sign * 0.1);
-      v1.x = Math.sign(v1.x) * Math.min(Math.abs(v1.x), cockpit.halfBeam - 0.2);
-      v1.y = floor;
-      footTarget.lerp(v1, settled);
+      if (behindThwart) {
+        // The thwart is where the knees would go. In the middle they go out to either side instead; on the
+        // side, sitting up or ducked, the feet are inboard of the hips with the knees up between.
+        footTarget.set(hips.x + sign * pelvisLeft.x * 0.17, floor, hips.z + 0.02);
+        v1.set(hips.x - side * 0.34, floor, hips.z + sign * pelvisLeft.z * 0.09);
+        footTarget.lerp(v1, seat.seat);
+        pole.set(sign * pelvisLeft.x, 0.2, 0.25).lerp(v1.set(-side * 0.5, 1, 0.1), seat.seat);
+      } else {
+        // Seated on the side: feet on the floor in front, toward the middle of the boat.
+        v1.copy(hips).addScaledVector(facing, 0.4).addScaledVector(pelvisLeft, sign * 0.1);
+        v1.x = Math.sign(v1.x) * Math.min(Math.abs(v1.x), cockpit.halfBeam - 0.2);
+        v1.y = floor;
+        footTarget.lerp(v1, settled);
+        pole.copy(Y).addScaledVector(facing, lerp(1.4, 0.35, settled)).addScaledVector(pelvisLeft, sign * 0.5 * (1 - settled));
+      }
+      footTarget.z = Math.max(footTarget.z, footForward);
       // Hiking: insteps hooked under the strap on the centreline.
-      v1.set(side * 0.055, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.035, hips.z + sign * pelvisLeft.z * 0.09);
+      v1.set(side * 0.055, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.035, Math.max(hips.z + sign * pelvisLeft.z * 0.09, footForward));
       footTarget.lerp(v1, hike);
-      pole.copy(Y).addScaledVector(facing, lerp(1.4, 0.35, settled)).addScaledVector(pelvisLeft, sign * 0.5 * (1 - settled));
       toe.copy(facing).addScaledVector(pelvisLeft, sign * 0.35 * (1 - settled));
+      if (behindThwart) toe.lerp(v1.set(-side, 0, -0.25), settled);
       footUp.copy(Y);
       toe.lerp(v1.copy(outboard).multiplyScalar(-0.45).addScaledVector(Y, 0.9), hike);
       footUp.lerp(v1.copy(outboard).multiplyScalar(0.9).addScaledVector(Y, 0.45), hike);
@@ -720,9 +965,30 @@ export class SailorRig {
         pole.lerp(facing, swim);
         toe.lerp(v1.copy(worldUp).negate().addScaledVector(facing, 0.3), swim);
         footUp.lerp(facing, swim);
+        // Coming back aboard close behind the thwart, the knees stay on this side of it.
+        if (behindThwart) pole.z = Math.max(pole.z, 0.25);
       }
       this.reach(leg, footTarget);
       lookRotation(toe, footUp, this.q[leg.tip]);
+    }
+
+    // ── The pose as drawn: the solved one, followed no faster than a body moves ──
+    this.follow(step);
+    const head = this.joint("head");
+    this.headTop.copy(this.capTop).applyQuaternion(this.q[head]).add(this.p[head]);
+    for (let i = 0; i < 2; i++) {
+      const hand = this.arms[i].tip;
+      palms[i].copy(this.grip[i]).applyQuaternion(this.q[hand]).add(this.p[hand]);
+    }
+    if (this.crew) {
+      this.tillerHand.copy(palms[1]);
+      this.sheetHand.copy(palms[0]);
+    } else {
+      // Both hands are on the extension halfway through the change, so each line passes between them there.
+      // Let go of both in the water: the extension drops along the tiller and the sheet hangs from the boom.
+      const mix = this.handsMix;
+      this.tillerHand.copy(palms[0]).lerp(palms[1], mix).lerp(v1.copy(tillerTip).add(v2.set(0, -0.12, -0.5)), swim);
+      this.sheetHand.copy(palms[1]).lerp(palms[0], mix).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.45, 0.1)), swim);
     }
 
     // ── Write the pose to the joints ──

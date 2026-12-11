@@ -238,6 +238,8 @@ let hudClock = 0;
 let frames = 0;
 /** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
 let boatMs = 0;
+/** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
+let renderMs = 0;
 let lastShownTick = 0;
 function frame(now: number) {
   const dt = Math.min((now - previous) / 1000, 0.25);
@@ -292,8 +294,10 @@ function frame(now: number) {
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
   }
   world.environment.update(elapsed, race.boat.from);
+  const renderFrom = performance.now();
   if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
   else renderer.render(world.scene, chase.camera);
+  renderMs += (performance.now() - renderFrom - renderMs) * 0.05;
   frames++;
 
   hudClock += dt;
@@ -351,6 +355,11 @@ declare global {
       captureAudio: typeof sound.capture;
       /** Rolling average CPU milliseconds per frame spent in BoatView.update for all boats. */
       boatMs: () => number;
+      /**
+       * Rolling average CPU milliseconds per frame spent in renderer.render (scene traversal, uniform and
+       * texture uploads, draw calls): what the boats cost to submit, which boatMs leaves out.
+       */
+      renderMs: () => number;
       /** Rendered tilt of Tom Tom's mast from vertical, in degrees, as last drawn. */
       playerTiltDeg: () => number;
       /**
@@ -430,6 +439,7 @@ window.__tomtom = {
   audioMs: sound.cpuMs,
   captureAudio: sound.capture,
   boatMs: () => boatMs,
+  renderMs: () => renderMs,
   environment: () => ({
     ready: environmentReady, time: world.lighting.time, sunAzimuth: world.lighting.azimuth, sunElevation: world.lighting.elevation,
     ...world.environment.stats,

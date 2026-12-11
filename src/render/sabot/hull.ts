@@ -167,9 +167,50 @@ export interface HullParts {
   metal: BufferGeometry;
 }
 
-const DECK_T = stationAt(-0.68);
+/** Where the foredeck ends at its bulkhead: forward of this the boat is decked over. */
+export const BULKHEAD_Z = -0.68;
+const DECK_T = stationAt(BULKHEAD_Z);
 const TANK_T = stationAt(0.84);
-const THWART_Z = -0.14;
+export const THWART_Z = -0.14;
+
+// ── Solid parts in the cockpit ───────────────────────────────────────────────
+// The thwart, the centreboard case and the head of the centreboard, as the boxes they are built from.
+// A sailor forward of the thwart (the crew of a two-up boat) is posed clear of them (./sailor.ts), and a
+// test checks the skinned model against them.
+
+/** An axis-aligned box in the boat's frame: centre and full size. */
+export interface Solid {
+  name: string;
+  centre: [number, number, number];
+  size: [number, number, number];
+}
+/** Height of the middle of the thwart's plank. */
+const THWART_Y = sheer(stationAt(THWART_Z)) - 0.1;
+const CASE_FLOOR = floorAt(BOARD_Z);
+/** Top of the lowered centreboard: its timber head stands this far above the waterline. */
+const BOARD_TOP = sheer(stationAt(BOARD_Z)) - 0.085;
+const THWART: Solid = { name: "thwart", centre: [0, THWART_Y, THWART_Z], size: [0, 0.024, 0.17] };
+const CASE: Solid = { name: "centreboard case", centre: [0, (THWART_Y + CASE_FLOOR) / 2, BOARD_Z], size: [0.058, THWART_Y - CASE_FLOOR, 0.36] };
+const CASE_CAP: Solid = { name: "centreboard case capping", centre: [0, THWART_Y + 0.004, BOARD_Z], size: [0.075, 0.018, 0.38] };
+const CASE_SLOT: Solid = { name: "centreboard slot", centre: [0, THWART_Y + 0.014, BOARD_Z], size: [0.024, 0.004, 0.29] };
+const BOARD_HEAD: Solid = { name: "centreboard head", centre: [0, BOARD_TOP + 0.012, BOARD_Z], size: [0.05, 0.03, 0.3] };
+THWART.size[0] = 2 * halfWidthAt(section(stationAt(THWART_Z), SHELL), THWART_Y);
+/** The solid parts standing in the cockpit, with the centreboard down. */
+export const COCKPIT_SOLIDS: readonly Solid[] = [THWART, CASE, CASE_CAP, CASE_SLOT, BOARD_HEAD];
+/** Top of the thwart, and of the centreboard case with the lowered board's head standing out of it. */
+export const THWART_TOP = THWART_Y + THWART.size[1] / 2;
+export const CASE_TOP = BOARD_HEAD.centre[1] + BOARD_HEAD.size[1] / 2;
+/** Half the width of the case at its capping, and the fore-and-aft span of case and thwart together. */
+export const CASE_HALF_WIDTH = CASE_CAP.size[0] / 2;
+export const CASE_FRONT_Z = CASE_CAP.centre[2] - CASE_CAP.size[2] / 2;
+export const THWART_AFT_Z = THWART_Z + THWART.size[2] / 2;
+/** Top of the foredeck on the centreline, where it is highest. */
+export const foredeckTop = (z: number) => sheer(stationAt(z)) + 0.008;
+/** Radius of the mast where it stands on the foredeck, its collar included. */
+export const MAST_RADIUS = 0.046;
+
+const solidBox = (solid: Solid) => new BoxGeometry(...solid.size);
+const solidAt = (solid: Solid) => at(...solid.centre);
 
 export function buildHull(hullColour: Color, stations: number): HullParts {
   const painted = new Bucket();
@@ -272,16 +313,10 @@ export function buildHull(hullColour: Color, stations: number): HullParts {
   painted.add(new BoxGeometry(beam(1) * 2 + 0.03, 0.038, 0.034), TIMBER, at(0, sheer(1) - 0.009, zAt(1, sheer(1)) + 0.004), ATLAS.timber);
 
   // Timber thwart and the centreboard case in front of it.
-  const thwartY = sheer(stationAt(THWART_Z)) - 0.1;
-  const thwartHalf = halfWidthAt(section(stationAt(THWART_Z), SHELL), thwartY);
-  painted.add(new BoxGeometry(thwartHalf * 2, 0.024, 0.17), TIMBER, at(0, thwartY, THWART_Z), ATLAS.timber);
-  const caseFloor = floorAt(BOARD_Z);
-  painted.add(
-    new BoxGeometry(0.058, thwartY - caseFloor, 0.36), GRP,
-    at(0, (thwartY + caseFloor) / 2, BOARD_Z),
-  );
-  painted.add(new BoxGeometry(0.075, 0.018, 0.38), TIMBER, at(0, thwartY + 0.004, BOARD_Z), ATLAS.timber);
-  painted.add(new BoxGeometry(0.024, 0.004, 0.29), 0x1c1c1c, at(0, thwartY + 0.014, BOARD_Z));
+  painted.add(solidBox(THWART), TIMBER, solidAt(THWART), ATLAS.timber);
+  painted.add(solidBox(CASE), GRP, solidAt(CASE));
+  painted.add(solidBox(CASE_CAP), TIMBER, solidAt(CASE_CAP), ATLAS.timber);
+  painted.add(solidBox(CASE_SLOT), 0x1c1c1c, solidAt(CASE_SLOT));
 
   // Mast, its deck collar and the gooseneck.
   metal.add(new CylinderGeometry(0.022, 0.026, MAST_TOP - MAST_FOOT, 12), ALLOY, at(0, (MAST_TOP + MAST_FOOT) / 2, MAST_Z));
@@ -385,7 +420,7 @@ export function buildRudder() {
 /** Centreboard, with its top at the lowered position; lifted by moving the mesh up. */
 export function buildCentreboard() {
   const painted = new Bucket();
-  const top = sheer(stationAt(BOARD_Z)) - 0.085;
+  const top = BOARD_TOP;
   const bottom = -0.68;
   const blade = grid(7, 5, (r, c) => {
     const down = r / 6;
@@ -397,7 +432,7 @@ export function buildCentreboard() {
   });
   painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), TIMBER, undefined, ATLAS.timber);
   painted.add(blade, TIMBER, undefined, ATLAS.timber);
-  painted.add(new BoxGeometry(0.05, 0.03, 0.3), TIMBER, at(0, top + 0.012, BOARD_Z), ATLAS.timber);
+  painted.add(solidBox(BOARD_HEAD), TIMBER, solidAt(BOARD_HEAD), ATLAS.timber);
   return painted.build();
 }
 
