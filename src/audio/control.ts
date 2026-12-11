@@ -1,0 +1,122 @@
+import { Vector3, type Camera } from "three";
+import { toWorld, type Quality } from "../render/frame";
+import { radians } from "../sim/math";
+import type { RaceState } from "../sim/race";
+import { AudioEngine } from "./engine";
+import { mixRace, snapshot, type Mix } from "./mix";
+
+const volumeKey = "tom-tom-audio-volume";
+const muteKey = "tom-tom-audio-muted";
+
+export function bindAudio(quality: Quality, race: () => RaceState) {
+  const button = document.querySelector<HTMLButtonElement>("#speaker")!;
+  const slider = document.querySelector<HTMLInputElement>("#volume")!;
+  let volume = 0.75, muted = false;
+  try {
+    const saved = localStorage.getItem(volumeKey);
+    if (saved?.trim() && Number.isFinite(Number(saved))) {
+      volume = Math.max(0, Math.min(1, Number(saved)));
+    }
+    muted = localStorage.getItem(muteKey) === "true";
+  } catch { /* Private browsing can disable storage. */ }
+  let engine: AudioEngine | undefined;
+  let prev = snapshot(race());
+  let levels: Partial<Mix["levels"]> = {};
+  const cues: { tick: number; name: string }[] = [];
+  const point = new Vector3();
+  const right = new Vector3();
+  const positions = race().rivals.map(() => ({ distance: 0, pan: 0 }));
+  let cpuMs = 0, frames = 0;
+
+  function syncVolume() {
+    button.textContent = muted || volume === 0 ? "🔇" : "🔊";
+    button.setAttribute("aria-pressed", String(muted));
+    slider.value = String(volume);
+    engine?.setVolume(muted ? 0 : volume);
+  }
+  syncVolume();
+  function persist() {
+    syncVolume();
+    try {
+      localStorage.setItem(volumeKey, String(volume));
+      localStorage.setItem(muteKey, String(muted));
+    } catch { /* Session controls still work. */ }
+  }
+  function toggle() {
+    muted = !muted;
+    persist();
+  }
+  button.addEventListener("click", toggle);
+  button.addEventListener("keydown", e => { if (e.key === " ") e.stopPropagation(); });
+  slider.addEventListener("keydown", e => {
+    if (e.key.startsWith("Arrow")) e.stopPropagation(); // native volume keys while the slider has focus
+  });
+  slider.addEventListener("pointerup", () => slider.blur());
+  slider.addEventListener("input", () => {
+    volume = slider.valueAsNumber;
+    muted = false;
+    persist();
+  });
+
+  function activate() {
+    if (document.hidden) return;
+    if (!engine) {
+      engine = new AudioEngine(quality === "low");
+      prev = snapshot(race()); // joining mid-race must not play earlier announcements
+      syncVolume();
+    }
+    if (engine.context.state !== "running") void engine.context.resume().catch(() => {});
+  }
+  window.addEventListener("pointerdown", activate, { passive: true });
+  window.addEventListener("keydown", e => {
+    if (e.metaKey || e.altKey || e.ctrlKey) return;
+    activate();
+    if (e.key.toLowerCase() === "m" && !e.repeat) toggle();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!engine) return;
+    prev = snapshot(race());
+    const change = document.hidden ? engine.context.suspend() : engine.context.resume();
+    void change.catch(() => {});
+  });
+  return {
+    reset() {
+      prev = snapshot(race());
+      levels = {};
+      cues.length = 0;
+      frames = cpuMs = 0;
+      engine?.stopShots();
+    },
+    update(camera: Camera) {
+      if (!engine || document.hidden || engine.context.state !== "running") return;
+      const start = performance.now();
+      const state = race();
+      right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      const heading = radians(state.boat.heading);
+      toWorld(state.boat.x - 1.2 * Math.sin(heading), state.boat.z - 1.2 * Math.cos(heading), 0, point);
+      const sternPan = point.sub(camera.position).normalize().dot(right);
+      for (const [i, boat] of state.rivals.entries()) {
+        toWorld(boat.x, boat.z, 0, point).sub(camera.position);
+        positions[i].distance = point.length();
+        positions[i].pan = positions[i].distance ? point.dot(right) / positions[i].distance : 0;
+      }
+      const mix = mixRace(state, prev, positions, sternPan);
+      prev = mix.next;
+      levels = mix.levels;
+      engine.update(mix);
+      for (const { tick, name } of mix.cues) cues.push({ tick, name });
+      if (cues.length > 512) cues.splice(0, cues.length - 512);
+      cpuMs += performance.now() - start;
+      frames++;
+    },
+    status: () => ({
+      state: engine?.context.state ?? ("suspended" as const),
+      levels: { ...levels }, cues: [...cues],
+    }),
+    cpuMs: () => frames ? cpuMs / frames : 0,
+    capture: () => {
+      if (!engine) throw new Error("Interact with the race before recording.");
+      return engine.capture();
+    },
+  };
+}
