@@ -56,7 +56,7 @@ test("replays the reference race end to end", async ({ page }, testInfo) => {
     "Finished!",
   ]);
   // Same script, same fixed-step sim: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(39.462902, 5);
+  expect(result.finishTime).toBeCloseTo(39.496660, 5);
   await expect(page.locator("#result")).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -90,9 +90,37 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   expect(result.order.map((text) => text.split(/[!.]/)[0])).toEqual([
     "Go", "Over early", "You're back behind the line", "Started", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(58.988219, 5);
+  expect(result.finishTime).toBeCloseTo(61.012886, 5);
   expect(result.results?.[0].every((time) => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Next club race (R)" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a fully eased Club gybe cracks the boom and can capsize Tom Tom", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?quality=" + testInfo.project.name);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 2);
+  await page.keyboard.press("Shift");
+  await page.waitForFunction(() => window.__tomtom.audio().state === "running");
+
+  const events: InputEvent[] = [
+    { tick: 0, type: "down", key: "ArrowDown" },
+    { tick: 0, type: "down", key: "ArrowRight" },
+    { tick: 330, type: "up", key: "ArrowRight" },
+    { tick: 330, type: "down", key: "c" },
+  ];
+  await page.evaluate(script => window.__tomtom.replay(script, { startMode: "club" }), events);
+  await expect(page.locator("#message")).toHaveText("Crash gybe! Duck and get your weight across.", { timeout: 20_000 });
+  await waitForLog(page, "^Tom Tom capsized");
+  const result = await page.evaluate(() => {
+    const game = window.__tomtom;
+    const gybe = game.state().log.find(event => event.gybeBoat === 0);
+    return { gybe, cues: game.audio().cues };
+  });
+  expect(result.gybe?.signal).toBe("crash-gybe");
+  expect(result.cues.filter(cue => cue.tick === result.gybe?.tick && cue.name === "boom-crack")).toHaveLength(1);
   expect(errors).toEqual([]);
 });

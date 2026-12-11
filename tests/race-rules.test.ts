@@ -156,7 +156,8 @@ describe("club starts and series", () => {
     expect(race.countdown).toBe(0);
     expect(race.boat.time).toBe(0);
     expect(race.flags.class).toBe(false);
-    expect(race.log.filter(({ signal }) => signal).map(({ signal, tick }) => [signal, tick])).toEqual([
+    expect(race.log.filter(({ signal, gybeBoat }) => signal && gybeBoat === undefined)
+      .map(({ signal, tick }) => [signal, tick])).toEqual([
       ["warning", 0], ["preparatory", 900], ["one-minute", 2700], ["start", 3600], ["recall", 3600],
     ]);
     const mix = mixRace(race, mixBefore, positions);
@@ -242,8 +243,8 @@ describe("club starts and series", () => {
     expect(race.log.some(({ signal }) => signal === "recall")).toBe(true);
     expect(race.log.some(({ protest }) => protest && protest.boat > 0)).toBe(true);
     expect(race.sailors.every(({ penalty }) => penalty === null)).toBe(true);
-    expect(race.boat.finishTime).toBeCloseTo(58.988219, 5);
+    expect(race.boat.finishTime).toBeCloseTo(61.012886, 5);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
-    expect(runScript(clubScript as InputEvent[], 60 * 240, options).series?.results).toEqual(race.series?.results);
+    expect(runScript(clubScript as InputEvent[], 60 * 240, options)).toEqual(race);
   });
 });

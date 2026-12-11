@@ -82,7 +82,7 @@ describe("sim parity with the 2D prototype", () => {
     }
   });
 
-  it("replays the reference race to the same finish, in order", () => {
+  it("replays the reference race in order with a small time cost for the Learn crash gybe", () => {
     const expected = runReference(referenceScript);
     const actual = runScript(referenceScript);
     const order = (log: { text: string }[]) =>
@@ -99,8 +99,10 @@ describe("sim parity with the 2D prototype", () => {
     const finish = actual.boat.finishTime ?? 0;
     const reference = expected.boat.finishTime ?? 0;
     expect(Math.abs(finish - reference) / reference).toBeLessThanOrEqual(0.1);
-    // The port is exact today; keep this tight so accidental drift is caught.
-    expect(finish).toBeCloseTo(reference, 6);
+    expect(actual.log.filter(({ gybeBoat, signal }) => gybeBoat === 0 && signal === "crash-gybe"))
+      .toEqual([{ tick: 1759, text: "Crash gybe! Duck and get your weight across.", signal: "crash-gybe", gybeBoat: 0 }]);
+    expect(finish).toBeGreaterThan(reference);
+    expect(finish).toBeCloseTo(39.496660, 6);
   });
 
   it("holds the countdown for 2.7 s before the boat moves", () => {

@@ -1,10 +1,10 @@
 import {
-  coursePoint, coursePosition, raceTarget, startLine, steerToHeading,
+  coursePoint, coursePosition, raceProgress, raceTarget, startLine, steerToHeading,
   type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
 import type { RaceState } from "./race";
-import { between, closestApproach, dot, giveWay, PENALTY_CLEARANCE } from "./rules";
+import { between, closestApproach, dot, giveWay, HULL_LENGTH, inMarkZone, PENALTY_CLEARANCE } from "./rules";
 
 const closeHauled = 54;
 
@@ -25,6 +25,34 @@ export function clubTarget(boat: Boat, recalled: boolean, countdown: number) {
   if (boat.phase === 2 && along <= startLine.along)
     return coursePoint(startLine.along + 5, clamp(boat.lane + 3, -5.5, 5.5));
   return raceTarget(boat);
+}
+
+function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"], target: Point, heading: number) {
+  const boat = fleet[index];
+  if (boat.phase === 0 || inMarkZone(boat) || Math.hypot(target.x - boat.x, target.z - boat.z) < 8) return heading;
+  const crosswind = unit(boat.from + 90);
+  const forward = unit(heading);
+  if (boat.windShadow >= 0.2 && boat.shadowedBy !== null) {
+    const side = Math.sign(dot(between(fleet[boat.shadowedBy], boat), crosswind)) ||
+      Math.sign(dot(forward, crosswind)) || 1;
+    return sailingHeading(boat, {
+      x: boat.x + 4 * forward.x + side * 4 * crosswind.x,
+      z: boat.z + 4 * forward.z + side * 4 * crosswind.z,
+    });
+  }
+  // Stagger short covering attempts between rivals, and keep moving down the course.
+  if ((state.tick + index * 137) % 600 >= 120) return heading;
+  const upwind = unit(boat.from);
+  const progress = raceProgress(boat);
+  for (const other of fleet) {
+    if (other === boat || other.finished || other.recover > 0 || other.phase !== boat.phase ||
+        progress <= raceProgress(other) || Math.hypot(other.x - boat.x, other.z - boat.z) > 3 * HULL_LENGTH) continue;
+    const cover = { x: other.x + 1.7 * HULL_LENGTH * upwind.x, z: other.z + 1.7 * HULL_LENGTH * upwind.z };
+    const offset = between(boat, cover);
+    if (dot(offset, forward) >= 1.5)
+      return heading + clamp(difference(sailingHeading(boat, cover), heading), -20, 20);
+  }
+  return heading;
 }
 
 export function fleetInput(state: RaceState, index: number, fleet = [state.boat, ...state.rivals]): BoatInput {
@@ -86,6 +114,8 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
       heading = boat.heading + side * (danger.rule === 12 ? 32 : 46);
     }
   } else if (hold) heading = boat.heading;
+  else if (state.startMode === "club" && launching && !sailor.recalled && !inside && !outside)
+    heading = windTactics(state, index, fleet, target, heading);
 
   const input = steerToHeading(boat, heading);
   if (!launching && !danger) return { ...input, sheet: boat.sheet < 0.85 ? 1 : 0 };

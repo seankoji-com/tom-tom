@@ -59,11 +59,18 @@ export function mixRace(
     }
   }
   // Announcements retain the exact tick even when a frame spans several steps.
+  let heardGybe = false;
   for (let i = prev.log; i < race.log.length; i++) {
     const entry = race.log[i];
-    if (entry.signal && entry.signal !== "start") cue(`${entry.signal}-horn`, 1, entry.tick);
-    if (entry.signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, entry.tick);
-    if (entry.text === "Finished!") cue("finish-horn", 1, entry.tick);
+    const { signal, tick } = entry;
+    if (signal === "gybe" || signal === "crash-gybe") {
+      if (entry.gybeBoat === 0) {
+        cue("boom-crack", signal === "crash-gybe" ? 1.45 : 0.6 + 0.4 * b.sheetLoad, tick);
+        heardGybe = true;
+      }
+    } else if (signal && signal !== "start") cue(`${signal}-horn`, 1, tick);
+    else if (signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, tick);
+    else if (entry.text === "Finished!") cue("finish-horn", 1, tick);
   }
   race.rivals.forEach((rival, i) => {
     if (rival.finished && !prev.rivalFinishes[i]) cue("rival-pip");
@@ -73,7 +80,7 @@ export function mixRace(
   next.boomSide ||= prev.boomSide;
   if (sailing && !prev.recovering) {
     if (b.trimState !== prev.trim) cue("cloth-rustle");
-    if (prev.boomSide && prev.boomSide !== next.boomSide) cue("boom-crack", 0.6 + 0.4 * b.sheetLoad);
+    if (!heardGybe && prev.boomSide && prev.boomSide !== next.boomSide) cue("boom-crack", 0.6 + 0.4 * b.sheetLoad);
     // Accumulate actual sheet travel. Holding the key against the stop is silent.
     next.sheetTravel = sheetDelta > 0 ? 0 : prev.sheetTravel - sheetDelta;
     if (next.sheetTravel >= 0.032) {
