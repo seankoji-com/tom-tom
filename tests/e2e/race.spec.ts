@@ -30,13 +30,13 @@ test("replays the reference race end to end", async ({ page }, testInfo) => {
 
   await waitForLog(page, "^Go!");
   await page.waitForTimeout(1200);
-  await page.screenshot({ path: shots + "1-start.png" });
+  await page.screenshot({ path: shots + quality + "-1-start.png" });
   await waitForLog(page, "^Started!");
   await waitForLog(page, "^Mark rounded");
-  await page.screenshot({ path: shots + "2-rounded.png" });
+  await page.screenshot({ path: shots + quality + "-2-rounded.png" });
   await waitForLog(page, "^Finished!");
   await page.waitForTimeout(400);
-  await page.screenshot({ path: shots + "3-finish.png" });
+  await page.screenshot({ path: shots + quality + "-3-finish.png" });
 
   const result = await page.evaluate(() => {
     const state = window.__tomtom.state();

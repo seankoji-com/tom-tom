@@ -22,8 +22,12 @@ export const RIVER_HORIZON = 0x8ca6ad;
 
 // A single mesh with closely spaced quads under the chase camera. The quads
 // widen continuously out to the photographic bank, with no joins between LODs.
+const gridHalf = (quality: Quality) => (quality === "high" ? 116 : 72);
+/** Vertex spacing at the grid centre. The grid follows the camera in steps of this size so waves don't swim. */
+export const gridStep = (quality: Quality) => NEAR_SPAN / gridHalf(quality);
+
 export function createWaterGrid(quality: Quality) {
-  const half = quality === "high" ? 116 : 72;
+  const half = gridHalf(quality);
   const width = 2 * half + 1;
   const positions = new Float32Array(width * width * 3);
   const indices = new Uint16Array((width - 1) ** 2 * 6);
@@ -115,7 +119,7 @@ export const waveVertex = /* glsl */ `
   varying vec3 vWaterNormal;
 
   void main() {
-    vec2 point = position.xz + cameraPosition.xz;
+    vec2 point = position.xz + floor(cameraPosition.xz / GRID_STEP + 0.5) * GRID_STEP;
     vec2 displacement = vec2(0.0);
     vec2 slope = vec2(0.0);
     mat2 tangent = mat2(1.0);

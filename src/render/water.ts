@@ -3,7 +3,7 @@ import type { Boat } from "../sim/boat";
 import type { Quality } from "./frame";
 import { createRippleTexture } from "./water/detail";
 import { waterFragment } from "./water/fragment";
-import { createChop, createWaterGrid, RIVER_HORIZON, waveVertex } from "./water/surface";
+import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createWakeMask } from "./water/wake";
 
 export interface WaterFrame {
@@ -33,7 +33,10 @@ export function createWater(scene: Scene, quality: Quality): WaterView {
   const hasCubemap = sky instanceof CubeTexture;
   const sun = scene.children.find((object) => object instanceof DirectionalLight);
   const sunDirection = new Vector3(-0.68, 0.62, -0.39).normalize();
-  const defines: Record<string, number> = { WAVE_COUNT: chop.vectors.length };
+  const defines: Record<string, number | string> = {
+    WAVE_COUNT: chop.vectors.length,
+    GRID_STEP: gridStep(quality).toFixed(6),
+  };
   if (hasCubemap) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
   const uniforms = {

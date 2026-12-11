@@ -11,6 +11,11 @@ export default defineConfig({
     channel: "chrome",
     launchOptions: { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] },
   },
+  // The spec reads the project name to pick ?quality=.
+  projects: [
+    { name: "high", use: { viewport: { width: 1280, height: 720 } } },
+    { name: "low", use: { viewport: { width: 1024, height: 768 } } },
+  ],
   webServer: {
     command: "npx vite preview --host 127.0.0.1 --port 4317 --strictPort",
     url: "http://127.0.0.1:4317",

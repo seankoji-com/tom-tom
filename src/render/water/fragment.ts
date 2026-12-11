@@ -33,7 +33,8 @@ export const waterFragment = /* glsl */ `
     float aa = min(0.12, fwidth(uv.y) * 0.7);
     float ribbon = (1.0 - smoothstep(width * 0.28, width + aa, abs(p.y))) * tail;
     float crest = smoothstep(0.005, 0.070, vWaterPosition.y + (grain - 0.5) * 0.020);
-    return ribbon * smoothstep(0.63, 0.81, seed) * crest * smoothstep(0.15, 0.69, grain)
+    // Beaufort 3 on a sheltered river: only the occasional crest breaks.
+    return ribbon * smoothstep(0.74, 0.90, seed) * crest * smoothstep(0.15, 0.69, grain)
       * (1.0 - smoothstep(23.0, 74.0, distanceToEye)) * min(windStrength, 1.0);
   }
 
@@ -87,7 +88,7 @@ export const waterFragment = /* glsl */ `
     vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
     float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
     float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.34, 1.0, detail.b);
-    colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.98 + wake, 0.0, 0.93));
+    colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
     colour = mix(colour, horizon, smoothstep(62.0, 370.0, distanceToEye));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
