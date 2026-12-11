@@ -3,12 +3,13 @@
 // wrapped on a cylinder as an M1 placeholder until M4 models the river in 3D.
 import {
   ACESFilmicToneMapping, BackSide, Color, CylinderGeometry, DirectionalLight, Fog, Group, HemisphereLight, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, MirroredRepeatWrapping, PMREMGenerator, Scene, SphereGeometry,
+  MeshBasicMaterial, MirroredRepeatWrapping, PMREMGenerator, Scene,
   SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markAcross, markAlong, startLine } from "../sim/boat";
 import { toWorld, type Quality } from "./frame";
+import { startBuoy, turningMark } from "./marks";
 import { RIVER_HORIZON } from "./water/surface";
 
 export interface World {
@@ -67,7 +68,7 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality): World {
   scene.add(sun, sun.target);
 
   addBackdrop(scene);
-  const markBobs = addMarks(scene);
+  const markBobs = addMarks(scene, quality);
 
   return {
     scene,
@@ -106,18 +107,7 @@ function addBackdrop(scene: Scene) {
   scene.add(band);
 }
 
-function buoy(colour: number, radius: number) {
-  const group = new Group();
-  const body = new Mesh(new SphereGeometry(radius, 24, 16), new MeshStandardMaterial({ color: colour, roughness: 0.45 }));
-  body.castShadow = true;
-  group.add(body);
-  const flagPole = new Mesh(new CylinderGeometry(0.02, 0.02, 1.4, 6), new MeshStandardMaterial({ color: 0x333333 }));
-  flagPole.position.y = radius + 0.6;
-  group.add(flagPole);
-  return group;
-}
-
-function addMarks(scene: Scene) {
+function addMarks(scene: Scene, quality: Quality) {
   const bobs: { mesh: Group; phase: number }[] = [];
   const place = (mesh: Group, x: number, z: number, phase: number) => {
     toWorld(x, z, 0, mesh.position);
@@ -126,9 +116,10 @@ function addMarks(scene: Scene) {
   };
   const pin = coursePoint(startLine.along, -startLine.halfWidth);
   const boat = coursePoint(startLine.along, startLine.halfWidth);
-  place(buoy(0xf2c230, 0.42), pin.x, pin.z, 0);
-  place(buoy(0xf2c230, 0.42), boat.x, boat.z, 1.7);
+  const segments = quality === "high" ? 32 : 16;
+  place(startBuoy(segments), pin.x, pin.z, 0);
+  place(startBuoy(segments), boat.x, boat.z, 1.7);
   const mark = coursePoint(markAlong, markAcross);
-  place(buoy(0xff6a1a, 0.6), mark.x, mark.z, 3.1);
+  place(turningMark(segments), mark.x, mark.z, 3.1);
   return bobs;
 }

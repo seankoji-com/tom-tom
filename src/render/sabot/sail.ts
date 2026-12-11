@@ -1,0 +1,305 @@
+// Sail cloth: a deforming grid that fills to leeward, twists, luffs and flogs,
+// plus the red and green telltales. All positions are in the boom pivot's frame
+// (+Z along the boom from the mast, +Y up), so the sail swings with the boom.
+import {
+  BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  Sphere, Vector3, type Texture,
+} from "three";
+import type { Boat } from "../../sim/boat";
+import { ease, SAIL, sailChord } from "./dims";
+
+export type TelltaleMode = "sim" | "rigid" | "none";
+
+export interface SailOptions {
+  texture: Texture;
+  /** Columns along the chord and rows up the luff. */
+  columns: number;
+  rows: number;
+  telltales: TelltaleMode;
+}
+
+/** Laminate sail material: shiny film, see-through cloth and light glowing through from the sunny side. */
+export function sailMaterial(texture: Texture) {
+  const material = new MeshStandardMaterial({
+    map: texture,
+    side: DoubleSide,
+    transparent: true,
+    color: 0xe6e6e6,
+    roughness: 0.62,
+    metalness: 0,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <lights_fragment_end>",
+      `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
+          float through = saturate( dot( - normal, directionalLights[ i ].direction ) );
+          reflectedLight.directDiffuse += 0.58 * through * directionalLights[ i ].color * BRDF_Lambert( material.diffuseColor );
+        }
+      #endif`,
+    );
+  };
+  material.customProgramCacheKey = () => "sabot-sail";
+  return material;
+}
+
+const TELL_NODES = 6;
+const TELL_SEGMENT = 0.05;
+const TELL_HALF_WIDTH = 0.011;
+/** Telltale positions as (chord fraction, height fraction). */
+const TELL_SPOTS: [number, number][] = [[0.3, 0.3], [0.34, 0.63]];
+
+interface Telltale {
+  column: number;
+  row: number;
+  /** −1 = port face (red), 1 = starboard face (green). */
+  face: number;
+  droop: number;
+  flutter: number;
+  phase: number;
+}
+
+export class Sail {
+  readonly mesh: Mesh;
+  readonly telltaleMesh: Mesh | null = null;
+  private readonly geometry = new BufferGeometry();
+  private readonly position: Float32Array;
+  private readonly columns: number;
+  private readonly rows: number;
+  // Per-column and per-row shape tables.
+  private readonly us: Float32Array;
+  private readonly camber: Float32Array;
+  private readonly luffEnvelope: Float32Array;
+  private readonly flogEnvelope: Float32Array;
+  private readonly chords: Float32Array;
+  private readonly depth: Float32Array;
+  // Smoothed state.
+  private side = 0;
+  private fill = 0.5;
+  private flat = 0;
+  private luffing = 0;
+  private flogging = 0;
+  private readonly telltales: Telltale[] = [];
+  private readonly mode: TelltaleMode;
+  private tellPosition: Float32Array | null = null;
+
+  constructor(options: SailOptions) {
+    const { columns, rows } = options;
+    this.columns = columns;
+    this.rows = rows;
+    this.mode = options.telltales;
+    const count = (columns + 1) * (rows + 1);
+    this.position = new Float32Array(count * 3);
+    const uv = new Float32Array(count * 2);
+    this.us = new Float32Array(columns + 1);
+    this.camber = new Float32Array(columns + 1);
+    this.luffEnvelope = new Float32Array(columns + 1);
+    this.flogEnvelope = new Float32Array(columns + 1);
+    this.chords = new Float32Array(rows + 1);
+    this.depth = new Float32Array(rows + 1);
+    for (let i = 0; i <= columns; i++) {
+      // Slightly closer spacing near the luff, where the cloth curves and luffs most.
+      const u = (i / columns) ** 1.15;
+      this.us[i] = u;
+      this.camber[i] = Math.sin(Math.PI * u ** 0.72); // deepest about 40% back from the luff
+      this.luffEnvelope[i] = Math.sin(Math.PI * Math.min(1, u / 0.6)) * (1 - 0.5 * u);
+      this.flogEnvelope[i] = u ** 1.2;
+    }
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows;
+      this.chords[j] = sailChord(v);
+      this.depth[j] = Math.sin(Math.PI * Math.min(1, 0.06 + 0.9 * v)) ** 0.6;
+      for (let i = 0; i <= columns; i++) {
+        const k = (j * (columns + 1) + i) * 2;
+        uv[k] = 1 - (this.us[i] * this.chords[j]) / SAIL.texW;
+        uv[k + 1] = (v * SAIL.luff) / SAIL.texH;
+      }
+    }
+    const index: number[] = [];
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < columns; i++) {
+        const a = j * (columns + 1) + i;
+        const b = a + columns + 1;
+        index.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+    const position = new BufferAttribute(this.position, 3);
+    position.setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute("position", position);
+    this.geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+    const normal = new BufferAttribute(new Float32Array(count * 3), 3);
+    normal.setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute("normal", normal);
+    this.geometry.setIndex(index);
+    // Fixed, generous bounds: cheaper than recomputing them every frame.
+    this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
+    this.mesh = new Mesh(this.geometry, sailMaterial(options.texture));
+    this.mesh.castShadow = true;
+    this.mesh.renderOrder = 5;
+
+    if (this.mode !== "none") {
+      for (const [u, v] of TELL_SPOTS) {
+        const column = Math.min(columns - 1, Math.round(u ** (1 / 1.15) * columns));
+        const row = Math.round(v * rows);
+        for (const face of [-1, 1]) {
+          this.telltales.push({ column, row, face, droop: 0.06, flutter: 0.1, phase: this.telltales.length * 1.7 });
+        }
+      }
+      const verts = this.telltales.length * TELL_NODES * 2;
+      this.tellPosition = new Float32Array(verts * 3);
+      const colour = new Float32Array(verts * 3);
+      const tellIndex: number[] = [];
+      this.telltales.forEach((tell, t) => {
+        const rgb = tell.face < 0 ? [0.86, 0.06, 0.07] : [0.05, 0.62, 0.2];
+        for (let n = 0; n < TELL_NODES * 2; n++) colour.set(rgb, (t * TELL_NODES * 2 + n) * 3);
+        for (let n = 0; n < TELL_NODES - 1; n++) {
+          const a = t * TELL_NODES * 2 + n * 2;
+          tellIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+      });
+      const tellGeometry = new BufferGeometry();
+      const tellAttribute = new BufferAttribute(this.tellPosition, 3);
+      tellAttribute.setUsage(DynamicDrawUsage);
+      tellGeometry.setAttribute("position", tellAttribute);
+      tellGeometry.setAttribute("color", new BufferAttribute(colour, 3));
+      tellGeometry.setIndex(tellIndex);
+      tellGeometry.boundingSphere = this.geometry.boundingSphere;
+      this.telltaleMesh = new Mesh(tellGeometry, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+    }
+  }
+
+  update(boat: Boat, time: number, dt: number) {
+    const state = boat.trimState;
+    const drawing = state === "drawing" || state === "tight";
+    // Leeward is the side the boom is on; the cloth passes through flat as the boom crosses.
+    const leeward = Math.min(1, Math.max(-1, boat.boom / 0.12));
+    this.side = ease(this.side, leeward * (state === "into wind" ? 0.3 : 1), 7, dt);
+    const fillTarget = drawing
+      ? Math.min(1, 0.25 + 0.6 * boat.drive + 0.5 * boat.sheetLoad)
+      : state === "flapping" ? 0.16 : 0.06;
+    this.fill = ease(this.fill, fillTarget, 4.5, dt);
+    this.flat = ease(this.flat, state === "tight" ? 1 : 0, 4, dt);
+    this.luffing = ease(this.luffing, state === "into wind" ? 1 : 0, 5, dt);
+    this.flogging = ease(this.flogging, state === "flapping" ? 1 : 0, 5, dt);
+
+    const breeze = boat.wind / 9;
+    const depthScale = (0.035 + 0.095 * this.fill) * (1 - 0.5 * this.flat);
+    // The leech opens (twists off) as the sheet is eased, and stands up straight when overtrimmed.
+    const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat));
+    const luffAmp = this.luffing * 0.055 * breeze;
+    const flogAmp = this.flogging * 0.1 * breeze;
+    const breathe = 1 + 0.03 * Math.sin(time * 1.7);
+    const t1 = time * 15;
+    const t2 = time * 4.3;
+    const t3 = time * 11.5;
+    const t4 = time * 19;
+    const { position, columns, rows, us, camber, luffEnvelope, flogEnvelope, chords, depth } = this;
+    let k = 0;
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows;
+      const chord = chords[j];
+      const belly = this.side * chord * depthScale * depth[j] * breathe;
+      const angle = twist * v ** 1.3;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      // The foot is held by the boom, so the flutter builds with height.
+      const free = 0.2 + 0.8 * Math.min(1, v / 0.15);
+      const luffRow = luffAmp * free * (0.7 + 0.3 * Math.sin(t2 + 11 * v));
+      const flogRow = flogAmp * free;
+      const y = SAIL.tackY + v * SAIL.luff;
+      for (let i = 0; i <= columns; i++) {
+        const along = us[i] * chord;
+        let x = belly * camber[i];
+        if (luffRow > 1e-4) x += luffRow * luffEnvelope[i] * Math.sin(t1 - 9 * along + 5.3 * v);
+        if (flogRow > 1e-4) {
+          x += flogRow * flogEnvelope[i] * (Math.sin(t3 - 6.5 * along + 3.1 * v) + 0.45 * Math.sin(t4 - 13 * along - 4 * v));
+        }
+        position[k] = x * cos + along * sin;
+        position[k + 1] = y;
+        position[k + 2] = SAIL.z0 - x * sin + along * cos;
+        k += 3;
+      }
+    }
+    this.geometry.attributes.position.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    if (this.tellPosition) this.updateTelltales(state, time, dt);
+  }
+
+  private updateTelltales(state: Boat["trimState"], time: number, dt: number) {
+    const out = this.tellPosition!;
+    const position = this.position;
+    const normal = this.geometry.attributes.normal.array as Float32Array;
+    const stride = this.columns + 1;
+    const lee = this.side >= 0 ? 1 : -1;
+    this.telltales.forEach((tell, t) => {
+      // Windward telltale lifts when the sail is eased too far or pinched; leeward one stalls when overtrimmed.
+      let droop = 0.06;
+      let flutter = 0.1;
+      if (this.mode === "sim") {
+        const leeward = tell.face === lee;
+        if (state === "tight") [droop, flutter] = leeward ? [1.15, 0.5] : [0.06, 0.12];
+        else if (state === "flapping") [droop, flutter] = leeward ? [0.3, 0.3] : [-0.8, 0.65];
+        else if (state === "into wind") [droop, flutter] = [0.95, 0.7];
+        tell.droop = ease(tell.droop, droop, 5, dt);
+        tell.flutter = ease(tell.flutter, flutter, 5, dt);
+      } else {
+        tell.droop = droop;
+        tell.flutter = 0;
+      }
+      const a = (tell.row * stride + tell.column) * 3;
+      const b = a + 3;
+      // Chord direction and surface normal where the telltale is stuck on.
+      let tx = position[b] - position[a];
+      let ty = position[b + 1] - position[a + 1];
+      let tz = position[b + 2] - position[a + 2];
+      const length = Math.hypot(tx, ty, tz) || 1;
+      tx /= length;
+      ty /= length;
+      tz /= length;
+      // The sail normal's sign depends on winding; force it out through this telltale's face.
+      const outward = tell.face * Math.sign(normal[a] || 1);
+      const nx = normal[a] * outward;
+      const nz = normal[a + 2] * outward;
+      let px = position[a] + nx * 0.012;
+      let py = position[a + 1];
+      let pz = position[a + 2] + nz * 0.012;
+      let o = t * TELL_NODES * 6;
+      for (let n = 0; n < TELL_NODES; n++) {
+        const wave = tell.flutter * Math.sin(time * 17 + tell.phase - n * 1.15) * (n / (TELL_NODES - 1));
+        const angle = tell.droop + wave;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        // Direction of this segment: streaming aft along the chord, tipped down by the droop angle.
+        const dx = tx * cos;
+        const dy = ty * cos - sin;
+        const dz = tz * cos;
+        // Ribbon width lies in the sail's surface, square to the yarn.
+        const wx = -sin * tx * TELL_HALF_WIDTH;
+        const wy = cos * TELL_HALF_WIDTH;
+        const wz = -sin * tz * TELL_HALF_WIDTH;
+        const sway = wave * 0.012 * n;
+        out[o] = px + wx + nx * sway;
+        out[o + 1] = py + wy;
+        out[o + 2] = pz + wz + nz * sway;
+        out[o + 3] = px - wx + nx * sway;
+        out[o + 4] = py - wy;
+        out[o + 5] = pz - wz + nz * sway;
+        o += 6;
+        px += dx * TELL_SEGMENT;
+        py += dy * TELL_SEGMENT;
+        pz += dz * TELL_SEGMENT;
+      }
+    });
+    this.telltaleMesh!.geometry.attributes.position.needsUpdate = true;
+  }
+
+  dispose() {
+    this.geometry.dispose();
+    (this.mesh.material as MeshStandardMaterial).dispose();
+    if (this.telltaleMesh) {
+      this.telltaleMesh.geometry.dispose();
+      (this.telltaleMesh.material as MeshBasicMaterial).dispose();
+    }
+  }
+}

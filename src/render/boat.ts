@@ -1,11 +1,26 @@
-// Dinghy model. PLACEHOLDER — replaced by the Sabot model module (Fable, M1).
+// Australian Sabot model: Tom Tom in full livery, and plain-sailed rivals.
 // Contract (keep stable for main.ts):
 //   createBoatModel(livery, quality) → BoatView, whose group is added to the scene by main.ts.
 //   BoatView.update(boat, frame): called once per rendered frame with the latest sim state.
-// Orientation rules are in ./frame.ts.
-import { BoxGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, Shape, ShapeGeometry } from "three";
+// Orientation rules are in ./frame.ts. The parts live in ./sabot/.
+import {
+  Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3,
+  type BufferGeometry, type Texture,
+} from "three";
 import type { Boat } from "../sim/boat";
 import { heelFor, toWorld, yawFor, type Quality } from "./frame";
+import {
+  BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
+  TILLER_LEN, TILLER_Y,
+} from "./sabot/dims";
+import {
+  bridleCorner, buildBoom, buildCentreboard, buildHull, buildRudder, buildWaterMask, GRP, SHEET_TAIL,
+} from "./sabot/hull";
+import { Ropes } from "./sabot/rope";
+import { Sail } from "./sabot/sail";
+import { Sailor, TOBY_KIT, type SailorKit } from "./sabot/sailor";
+import { dimSkyLight } from "./sabot/skylight";
+import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
 export type Livery =
   | { kind: "tomtom" }
@@ -24,50 +39,210 @@ export interface BoatView {
   dispose(): void;
 }
 
-export function createBoatModel(livery: Livery, _quality: Quality): BoatView {
+// Textures shared by every boat are made once and kept for the life of the page.
+let plainAtlas: Texture | null = null;
+let sheetRope: Texture | null = null;
+let built = 0;
+
+const RIVAL_KITS: Omit<SailorKit, "straps" | "shorts">[] = [
+  { jacket: 0xc79408, cap: 0x162c52, sleeves: 0x202329, cuffs: 0x202329 },
+  { jacket: 0x12408f, cap: 0xa9a9a3, sleeves: 0x58131c, cuffs: 0x58131c },
+  { jacket: 0xbe4d08, cap: 0x141d1a, sleeves: 0x143735, cuffs: 0x143735 },
+];
+
+const UP = new Vector3(0, 1, 0);
+const tillerTip = new Vector3();
+const boomEnd = new Vector3();
+const boomMid = new Vector3();
+const apex = new Vector3();
+const corner = new Vector3();
+const tail = new Vector3(...SHEET_TAIL);
+const aim = new Vector3();
+
+export function createBoatModel(livery: Livery, quality: Quality): BoatView {
+  const tomtom = livery.kind === "tomtom";
+  const high = quality === "high";
+  const serial = built++;
   const group = new Group();
   group.rotation.order = "YXZ";
-  const hullColour = livery.kind === "tomtom" ? 0xf4f2ec : livery.colour;
-  const hull = new Mesh(new BoxGeometry(1.15, 0.38, 2.4), new MeshStandardMaterial({ color: hullColour }));
-  hull.position.y = 0.1;
-  hull.castShadow = true;
-  group.add(hull);
-  const mast = new Mesh(new CylinderGeometry(0.03, 0.035, 4, 8), new MeshStandardMaterial({ color: 0xb9bcc0 }));
-  mast.position.set(0, 2.2, -0.65);
-  group.add(mast);
+  // Small pitch and roll (wave bob, capsize) go on an inner group so the outer one keeps the frame.ts contract.
+  const rig = new Group();
+  rig.rotation.order = "YXZ";
+  group.add(rig);
+
+  // Materials.
+  const atlas = tomtom ? hullAtlas(true) : (plainAtlas ??= hullAtlas(false));
+  const painted = new MeshStandardMaterial({
+    map: atlas, vertexColors: true, roughness: 0.5, side: DoubleSide,
+  });
+  const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
+  const owned: { dispose(): void }[] = [painted, soft, metal];
+  if (tomtom) owned.push(atlas);
+  const add = (parent: Group, geometry: BufferGeometry, material: MeshStandardMaterial, shadows = true) => {
+    const mesh = new Mesh(geometry, material);
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
+    parent.add(mesh);
+    owned.push(geometry);
+    return mesh;
+  };
+
+  // Hull and fixed fittings.
+  // Rival colours are darkened a little so that, lit by sun and sky, they read as the entry colours.
+  const hullColour = tomtom ? new Color(GRP) : new Color(livery.colour).multiplyScalar(0.7);
+  const hull = buildHull(hullColour, high ? 22 : 10);
+  add(rig, hull.painted, painted);
+  add(rig, hull.soft, soft);
+  add(rig, hull.metal, metal);
+
+  // Rudder and tiller turn about the pintles on the transom.
+  const rudder = new Group();
+  rudder.position.set(0, 0, RUDDER_Z);
+  rig.add(rudder);
+  add(rudder, buildRudder(), painted);
+  const extension = add(rig, new CylinderGeometry(0.009, 0.011, EXTENSION_LEN, 6).translate(0, EXTENSION_LEN / 2, 0), metal);
+  const centreboard = add(rig, buildCentreboard(), painted);
+
+  // Boom, sail and telltales swing together about the mast.
   const boomPivot = new Group();
-  boomPivot.position.set(0, 0.85, -0.65);
-  group.add(boomPivot);
-  const boom = new Mesh(new BoxGeometry(0.05, 0.05, 2.0), new MeshStandardMaterial({ color: 0x2a2a2a }));
-  boom.position.z = 1.0;
-  boomPivot.add(boom);
-  const sailShape = new Shape();
-  sailShape.moveTo(0, 0);
-  sailShape.lineTo(0, 3.3);
-  sailShape.lineTo(1.95, 0);
-  sailShape.closePath();
-  const sail = new Mesh(
-    new ShapeGeometry(sailShape),
-    new MeshStandardMaterial({ color: 0xeef1f4, side: DoubleSide, transparent: true, opacity: 0.9 }),
+  boomPivot.position.set(0, BOOM_Y, MAST_Z);
+  rig.add(boomPivot);
+  const boom = buildBoom();
+  add(boomPivot, boom.metal, metal);
+  add(boomPivot, boom.soft, soft, false);
+  const sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom });
+  owned.push(sailArt);
+  const sail = new Sail({
+    texture: sailArt,
+    columns: high ? (tomtom ? 14 : 10) : 6,
+    rows: high ? (tomtom ? 26 : 18) : 10,
+    telltales: tomtom ? (high ? "sim" : "rigid") : "none",
+  });
+  boomPivot.add(sail.mesh);
+  if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
+
+  // Mainsheet: bridle on the transom → boom-end block → along the boom → down to the hand → tail on the floor.
+  sheetRope ??= ropeTexture("#eceef0", "#3566c8");
+  const cut = high ? 1 : 0.5;
+  const ropes = new Ropes(
+    [
+      { segments: 1, radius: 0.007 },
+      { segments: 1, radius: 0.007 },
+      { segments: Math.round(6 * cut), radius: 0.01 },
+      { segments: Math.round(12 * cut), radius: 0.01 },
+      { segments: Math.round(10 * cut), radius: 0.01 },
+    ],
+    high ? 6 : 3,
+    sheetRope,
   );
-  sail.rotation.y = -Math.PI / 2;
-  sail.position.y = 0.05;
-  boomPivot.add(sail);
+  rig.add(ropes.mesh);
+
+  const kit: SailorKit = tomtom ? TOBY_KIT : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
+  const sailor = new Sailor(kit);
+  rig.add(sailor.group);
+
+  // Draw order: boat first, then a depth-only lid over the cockpit, then everything else.
+  // Whatever water module is in use, the sea then cannot appear inside the hull.
+  group.traverse((child) => {
+    if (!(child instanceof Mesh)) return;
+    if (child !== sail.mesh) child.renderOrder = -2;
+    if (child.material instanceof MeshStandardMaterial) dimSkyLight(child);
+  });
+  const lidMaterial = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
+  const lid = new Mesh(buildWaterMask(high ? 22 : 10), lidMaterial);
+  lid.renderOrder = -1;
+  rig.add(lid);
+  owned.push(lid.geometry, lidMaterial);
+
+  // Smoothed motion that is purely visual.
+  let pitch = 0;
+  let roll = 0;
+  let lastWater: number | null = null;
+  let heave = 0;
+  const phase = serial * 1.9;
+
   return {
     group,
     update(boat, frame) {
+      const { time, dt } = frame;
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
       group.rotation.y = yawFor(boat.heading);
       group.rotation.z = heelFor(boat.heel);
+
+      // Trim: bow down with the weight forward, bow lifting as she gets going, plus a bob on the waves.
+      const going = Math.min(1, boat.speed / 2.6);
+      let pitchTarget = -0.045 * boat.fore + 0.025 * going;
+      let rollTarget = 0;
+      if (frame.waterHeight === undefined) {
+        pitchTarget += 0.007 * (0.4 + going) * Math.sin(time * 2.3 + phase);
+        rollTarget += 0.008 * Math.sin(time * 1.4 + phase * 1.7);
+      } else {
+        // Rising water lifts the bow first; the rate of change stands in for the wave slope.
+        if (lastWater !== null && dt > 0) heave = ease(heave, (frame.waterHeight - lastWater) / dt, 6, dt);
+        lastWater = frame.waterHeight;
+        pitchTarget += Math.max(-0.07, Math.min(0.07, heave * 0.12));
+        rollTarget += Math.max(-0.05, Math.min(0.05, heave * 0.05 * Math.sin(time * 0.9 + phase)));
+      }
+      // Capsize: the sim holds the heel just past the spill angle; lay her right over, then bring her back up.
+      if (boat.recover > 0) {
+        const progress = 1 - boat.recover / 1.85;
+        const heel = Math.abs(boat.heel);
+        const total = progress < 0.3
+          ? lerp(heel, 86, smoothstep(0, 0.3, progress))
+          : lerp(86, 0, smoothstep(0.45, 1, progress));
+        rollTarget += heelFor(Math.sign(boat.heel || 1) * (total - heel));
+        roll = ease(roll, rollTarget, 14, dt);
+      } else {
+        roll = ease(roll, rollTarget, 5, dt);
+      }
+      pitch = ease(pitch, pitchTarget, 4, dt);
+      rig.rotation.x = pitch;
+      rig.rotation.z = roll;
+
       boomPivot.rotation.y = boat.boom;
+      const helm = boat.steer * RUDDER_MAX;
+      rudder.rotation.y = helm;
+      centreboard.position.y = boat.board * BOARD_TRAVEL;
+
+      // Key points in the hull frame.
+      const sin = Math.sin(boat.boom);
+      const cos = Math.cos(boat.boom);
+      boomEnd.set(sin * SHEET_END, BOOM_Y - 0.075, MAST_Z + cos * SHEET_END);
+      boomMid.set(sin * SHEET_MID, BOOM_Y - 0.075, MAST_Z + cos * SHEET_MID);
+      tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
+
+      sailor.update(boat, time, dt, tillerTip, boomMid);
+
+      // Tiller extension from the tiller to the steering hand.
+      aim.copy(sailor.tillerHand).sub(tillerTip).normalize();
+      extension.position.copy(tillerTip);
+      extension.quaternion.setFromUnitVectors(UP, aim);
+
+      // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
+      const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
+      const slack = 1 - taut;
+      const swing = slack * 0.02 * Math.sin(time * 2.6 + phase);
+      // The bridle's apex is hauled up toward the boom end under load and flops down when slack.
+      aim.copy(boomEnd).sub(apex.set(0, bridleCorner(1)[1], bridleCorner(1)[2])).normalize();
+      apex.addScaledVector(aim, lerp(0.07, 0.2, taut));
+      apex.y = Math.max(apex.y, bridleCorner(1)[1] + 0.03);
+      for (const side of [1, -1]) {
+        const [bx, by, bz] = bridleCorner(side);
+        ropes.hang(side > 0 ? 0 : 1, corner.set(bx, by, bz), apex, slack * 0.015);
+      }
+      ropes.hang(2, apex, boomEnd, slack * 0.13 * apex.distanceTo(boomEnd), swing);
+      ropes.hang(3, boomMid, sailor.sheetHand, slack * 0.2 * boomMid.distanceTo(sailor.sheetHand), swing, swing * 0.6);
+      ropes.hang(4, sailor.sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
+      ropes.commit();
+
+      sail.update(boat, time, dt);
     },
     dispose() {
-      group.traverse((child) => {
-        if (child instanceof Mesh) {
-          child.geometry.dispose();
-          (child.material as MeshStandardMaterial).dispose();
-        }
-      });
+      for (const item of owned) item.dispose();
+      sail.dispose();
+      ropes.dispose();
+      sailor.dispose();
     },
   };
 }
