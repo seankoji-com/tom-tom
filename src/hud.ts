@@ -14,22 +14,14 @@ export function fmtTime(time: number) {
   return Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0");
 }
 
-export function coachingTip(state: RaceState) {
-  const { boat } = state;
+export function coachingTip(state: RaceState, coachLine = "") {
   if (state.mode !== "sailing") return "";
   if (state.countdown > 0) return "Start in " + Math.ceil(state.countdown);
   if (state.announcementTime > 0) return state.announcement;
-  if (boat.trimState === "into wind") return "Too close to the wind. Bear away until the mainsail fills.";
-  if (boat.trimState === "flapping") return "The mainsail is luffing. Sheet in a little.";
-  if (boat.trimState === "tight") return "The mainsail is overtrimmed. Ease the sheet.";
-  if (Math.abs(boat.heel) > 23)
-    return boat.heel > 0
-      ? "Heeling to starboard. Shift your weight to port."
-      : "Heeling to port. Shift your weight to starboard.";
-  return "";
+  return coachLine;
 }
 
-export function syncHud(state: RaceState, cameraHeading: number, best: number | null) {
+export function syncHud(state: RaceState, cameraHeading: number, best: number | null, coachLine = "") {
   const { boat } = state;
   setText(byId("race-stage"), boat.finished ? "Finished" : ["Start line", "Round mark", "Finish line"][boat.phase]);
   setText(byId("race-place"), state.countdown > 0 ? "4 boats" : racePlace(state) + "/4");
@@ -51,7 +43,7 @@ export function syncHud(state: RaceState, cameraHeading: number, best: number | 
     const turn = Math.abs(delta) <= 5 ? "Steer" : delta < 0 ? "← Port to" : "Starboard to →";
     setText(bearing, turn + " " + bearingText(target) + " · Bow " + bearingText(boat.heading));
   }
-  const tip = coachingTip(state);
+  const tip = coachingTip(state, coachLine);
   const message = byId("message");
   message.hidden = !tip;
   setText(message, tip);

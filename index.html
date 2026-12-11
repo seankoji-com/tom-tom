@@ -66,6 +66,8 @@
     <div class="card" id="sound-card">
       <button id="speaker" type="button" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M" title="Mute sound (M)">🔊</button>
       <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Master volume" title="Master volume">
+      <button id="voice" type="button" aria-label="Spoken coach" aria-keyshortcuts="V">Voice off</button>
+      <button id="ghost" type="button" aria-label="Personal best ghost" aria-keyshortcuts="G">Ghost</button>
     </div>
   </div>
 
@@ -83,8 +85,21 @@
 
   <div id="result" class="hud" hidden>
     <div class="card"><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
-      <button id="again" type="button">Race again (R)</button></div>
+      <button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button></div>
   </div>
+
+  <section id="review" aria-label="Race replay" hidden>
+    <details open id="review-notes" class="card"><summary>Key moments</summary><ol id="moments"></ol></details>
+    <div id="review-playback" class="card">
+      <div class="review-row"><strong>Race replay</strong><output id="review-time"></output></div>
+      <div class="review-track"><input id="scrub" aria-label="Replay position" type="range" min="0" step="1"><div id="markers" aria-hidden="true"></div></div>
+      <div class="review-row"><button id="play" type="button">Pause</button>
+        <label>Speed <select id="review-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+        <label>Camera <select id="review-camera"><option value="chase">Chase</option><option value="orbit">Free orbit</option></select></label>
+        <button id="review-again" type="button">Race again</button>
+      </div>
+    </div>
+  </section>
 
   <script type="module" src="/src/main.ts"></script>
 </body>
