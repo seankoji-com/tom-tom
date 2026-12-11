@@ -26,7 +26,9 @@ Rejected: keeping 2D canvas (can't meet the water/rope/lighting goals); photorea
 
 Each milestone is playable before the next starts.
 
-### M1 — 3D water and boat, same handling (next)
+### M1 — 3D water and boat, same handling (built 2026-12-11; awaiting owner play check)
+
+Status: water (Sol 6.2, reviewed by Opus 5.5) and Sabot model (Fable 5.2, reviewed by Sol 6.2) merged with review fixes at `4143500`. Criteria 1–4 and 6 verified by automated checks; criterion 5 measured at 60 fps (high and low, DPR 1 and 2) in headless Chrome on the owner's M3 Pro with Metal, so a 30 s look in a normal Chrome window is the remaining acceptance step. Carried to later milestones: chase camera can let a rival's sail hide Tom Tom (with M2), sky band edge visible at low camera angles (M4), placeholder sailor gaps (M3).
 
 - Three.js scene: animated Gerstner-style waves, wind-driven ripples and whitecap streaks aligned with the wind, bow spray particles scaled with speed, sky/HDRI lighting.
 - Sabot hull, mast, boom, sail (deformable mesh that fills and luffs), centreboard, rudder and tiller, using the Tom Tom livery.
