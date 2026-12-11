@@ -9,3 +9,5 @@ test-results
 playwright-report
 art/sailor/inputs
 __pycache__
+.vercel
+.env*

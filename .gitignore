@@ -6,3 +6,5 @@ playwright-report/
 # CC0 MakeHuman inputs: fetched from the pinned commit by art/sailor/mh_source.py
 art/sailor/inputs/
 __pycache__/
+.vercel
+.env*
