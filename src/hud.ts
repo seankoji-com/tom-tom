@@ -42,6 +42,11 @@ export function syncHud(state: RaceState, cameraHeading: number, best: number | 
   const feel = boat.sheetLoad < 0.14 ? "Slack" : boat.sheetLoad < 0.55 ? "Drawing" : boat.sheetLoad < 0.8 ? "Loaded" : "Heavy";
   setText(byId("sheet-feel"), feel);
   setText(byId("board"), boat.boardRaised ? "Board up" : "Board down");
+  const boardPad = document.querySelector<HTMLElement>('[data-action="board"]');
+  if (boardPad && boardPad.getAttribute("aria-pressed") !== String(boat.boardRaised)) {
+    boardPad.setAttribute("aria-pressed", String(boat.boardRaised));
+    boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
+  }
   byId("wind-arrow").style.transform = "rotate(" + wrap(boat.from + 180 - cameraHeading) + "deg)";
   const bearing = byId("bearing");
   if (boat.finished) setText(bearing, "Race complete");

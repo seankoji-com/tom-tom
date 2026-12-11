@@ -54,3 +54,53 @@ export function bindKeyboard(sink: InputSink) {
     if (document.hidden) release();
   });
 }
+
+/**
+ * Touch pads (elements with data-key or data-action="board") → the same sim events as the keyboard.
+ * Several fingers can hold different pads at once; a key is released when its last finger lifts.
+ * Returns whether touch controls are active.
+ */
+export function bindTouch(sink: InputSink, force = false) {
+  const active = force || matchMedia("(pointer: coarse)").matches;
+  if (!active) return false;
+  document.body.classList.add("touch");
+  const fingers = new Map<number, { key: Key; pad: HTMLElement }>();
+  const holding = (key: Key) => [...fingers.values()].some((finger) => finger.key === key);
+  const lift = (pointerId: number) => {
+    const finger = fingers.get(pointerId);
+    if (!finger) return;
+    fingers.delete(pointerId);
+    if (!holding(finger.key)) {
+      finger.pad.classList.remove("active");
+      sink.push({ tick: sink.tick(), type: "up", key: finger.key });
+    }
+  };
+  for (const pad of document.querySelectorAll<HTMLElement>(".pad")) {
+    pad.addEventListener("contextmenu", (event) => event.preventDefault());
+    pad.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      if (pad.dataset.action === "board") {
+        sink.push({ tick: sink.tick(), type: "board" });
+        return;
+      }
+      const key = pad.dataset.key;
+      if (!key || !keySet.has(key)) return;
+      pad.setPointerCapture(event.pointerId);
+      const wasHeld = holding(key as Key);
+      fingers.set(event.pointerId, { key: key as Key, pad });
+      pad.classList.add("active");
+      if (!wasHeld) sink.push({ tick: sink.tick(), type: "down", key: key as Key });
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+      pad.addEventListener(type, (event) => lift(event.pointerId));
+    }
+  }
+  const releaseAll = () => {
+    for (const id of [...fingers.keys()]) lift(id);
+  };
+  window.addEventListener("blur", releaseAll);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) releaseAll();
+  });
+  return true;
+}

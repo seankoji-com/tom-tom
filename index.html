@@ -47,6 +47,23 @@
       #bearing { top: auto; bottom: 168px; font-size: 13px; }
       .value { font-size: 15px; }
     }
+    /* Touch pads: shown on touch screens (or ?touch=1). Two thumb diamonds like the keyboard layout. */
+    .pads { display: none; position: fixed; bottom: 14px; z-index: 2; grid-template-columns: repeat(3, 56px);
+      grid-template-rows: repeat(3, 56px); gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+    body.touch .pads { display: grid; }
+    #pads-weight { left: 12px; }
+    #pads-helm { right: 12px; }
+    .pad { border: 0; border-radius: 14px; background: var(--panel); color: var(--ink); font: inherit; font-size: 12px;
+      font-weight: 700; line-height: 1.1; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); touch-action: none; padding: 2px; }
+    .pad[aria-pressed="true"], .pad.active { background: var(--accent); color: white; }
+    .pad .arrow { display: block; font-size: 20px; }
+    .pad.up { grid-area: 1 / 2; } .pad.left { grid-area: 2 / 1; } .pad.mid { grid-area: 2 / 2; }
+    .pad.right { grid-area: 2 / 3; } .pad.down { grid-area: 3 / 2; }
+    body.touch #controls .keys { display: none; }
+    body.touch #controls { bottom: 14px; left: 196px; right: 196px; }
+    body.touch #controls .card { min-width: 0; flex: 1 1 120px; }
+    body.touch #message { bottom: 196px; }
+    @media (max-width: 760px) { body.touch #controls { display: none; } }
   </style>
 </head>
 <body>
@@ -79,6 +96,21 @@
       <span class="keys" id="sheet-feel">Drawing</span></div>
     <div class="card"><span class="label">Weight WASD</span><span class="value" id="tack">Port tack</span>
       <span class="keys"><span id="board">Board down</span> · Space</span></div>
+  </div>
+
+  <div id="pads-weight" class="pads" role="group" aria-label="Body weight">
+    <button class="pad up" type="button" data-key="w" aria-label="Move weight forward"><span class="arrow">▲</span>Fwd</button>
+    <button class="pad left" type="button" data-key="a" aria-label="Move weight to port"><span class="arrow">◀</span>Port</button>
+    <button class="pad mid" type="button" data-action="board" aria-label="Raise or lower the centreboard" aria-pressed="false">Board</button>
+    <button class="pad right" type="button" data-key="d" aria-label="Move weight to starboard"><span class="arrow">▶</span>Stbd</button>
+    <button class="pad down" type="button" data-key="s" aria-label="Move weight aft"><span class="arrow">▼</span>Aft</button>
+  </div>
+  <div id="pads-helm" class="pads" role="group" aria-label="Helm and mainsheet">
+    <button class="pad up" type="button" data-key="ArrowUp" aria-label="Sheet in"><span class="arrow">▲</span>Sheet in</button>
+    <button class="pad left" type="button" data-key="ArrowLeft" aria-label="Steer to port"><span class="arrow">◀</span>Helm</button>
+    <button class="pad mid" type="button" data-key="c" aria-label="Centre the rudder">Centre</button>
+    <button class="pad right" type="button" data-key="ArrowRight" aria-label="Steer to starboard"><span class="arrow">▶</span>Helm</button>
+    <button class="pad down" type="button" data-key="ArrowDown" aria-label="Ease the sheet"><span class="arrow">▼</span>Ease</button>
   </div>
 
   <div id="result" class="hud" hidden>

@@ -1,7 +1,7 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
 import { Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindAudio } from "./audio/control";
-import { bindKeyboard } from "./input";
+import { bindKeyboard, bindTouch, type InputSink } from "./input";
 import { syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView } from "./render/camera";
@@ -59,7 +59,7 @@ function restart(script: InputEvent[] = []) {
 }
 
 let recorded: InputEvent[] = [];
-bindKeyboard({
+const inputSink: InputSink = {
   tick: () => race.tick,
   push(event) {
     if (replaying) return;
@@ -67,7 +67,9 @@ bindKeyboard({
     recorded.push(event);
   },
   restart: () => restart(),
-});
+};
+bindKeyboard(inputSink);
+bindTouch(inputSink, params.get("touch") === "1");
 
 function step() {
   while (pending.length && pending[0].tick <= race.tick) applyEvent(race, pending.shift()!);
