@@ -96,8 +96,8 @@
   <canvas id="scene" aria-label="Tom Tom sailing on the Lane Cove River"></canvas>
 
   <div id="top" class="hud">
-    <div class="card"><span class="label">Leg</span><span class="value" id="race-stage">Start line</span></div>
-    <div class="card"><span class="label">Place</span><span class="value" id="race-place">4 boats</span></div>
+    <div class="card"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></div>
+    <div class="card"><span class="label" id="place-label">Place</span><span class="value" id="race-place">4 boats</span></div>
     <div class="card"><span class="label">Time</span><span class="value" id="clock">0:00</span></div>
     <div class="card"><span class="label">Speed kn</span><span class="value" id="speed">0.0</span></div>
     <div class="card" id="wind-card">
@@ -113,6 +113,7 @@
       <button id="ghost" type="button" aria-label="Personal best ghost" aria-keyshortcuts="G">Ghost</button>
     </div>
     <button id="race-mode" class="card" type="button">Start club series</button>
+    <button id="ladder-open" class="card" type="button">River ladder</button>
     <div class="card" id="start-flags" hidden aria-label="Start flags">
       <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true">9</span>Sabot flag</span>
       <span id="p-flag" hidden><span class="flag flag-p" aria-hidden="true"></span>P flag</span>
@@ -170,6 +171,7 @@
     </div>
   </section>
 
+  <dialog id="river-dialog" aria-label="River skills ladder"></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

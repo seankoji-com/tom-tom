@@ -7,10 +7,13 @@ import { boatName, racePlace, type RaceState } from "./sim/race";
 import { lineSides } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import { createWindClock } from "./windclock";
+import type { ChallengeRun } from "./challenges/runner";
+import { bindWindSector } from "./challenges/wind-sector";
 
 const byId = (id: string) => document.getElementById(id)!;
 
 let windClock: ((boat: RaceState["boat"]) => void) | null = null;
+let windSector: ReturnType<typeof bindWindSector> | undefined;
 const feelKey = "tom-tom-feel-mode";
 
 /**
@@ -25,14 +28,18 @@ export function bindFeelMode() {
     button.textContent = on ? "Instruments (H)" : "Feel mode (H)";
     button.title = on ? "Show the wind instruments again (H)" : "Hide instruments and sail by feel (H)";
   };
-  let on = false;
+  let on = false, chosen = false;
   try {
-    on = localStorage.getItem(feelKey) === "true";
+    const saved = localStorage.getItem(feelKey);
+    chosen = saved === "true" || saved === "false";
+    on = saved === "true";
   } catch {
     /* storage unavailable */
   }
   apply(on);
   const toggle = () => {
+    chosen = true;
+    for (const id of ["windclock", "bearing"]) byId(id).style.opacity = "1";
     on = !on;
     apply(on);
     try {
@@ -49,6 +56,11 @@ export function bindFeelMode() {
     if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
     if (event.key.toLowerCase() === "h") toggle();
   });
+  return (stars: number) => {
+    if (!chosen) { on = stars >= 12; apply(on); }
+    for (const id of ["windclock", "bearing"])
+      byId(id).style.opacity = !chosen && stars >= 6 ? "0.78" : "1";
+  };
 }
 
 function setText(element: HTMLElement, value: string) {
@@ -93,19 +105,24 @@ export interface HudExtras {
   coachLine?: string;
   /** Club-series races already completed, for the Start/Resume button. */
   savedRaces?: number;
+  challenge?: ChallengeRun | null;
+  clubLocked?: boolean;
 }
 
 export function syncHud(
-  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0 }: HudExtras = {},
+  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked }: HudExtras = {},
 ) {
   const { boat } = state;
   const club = state.startMode === "club";
-  setText(byId("race-stage"), boat.finished ? "Finished" : club && state.countdown > 0
+  setText(byId("stage-label"), challenge ? "Skill · R to retry" : "Leg");
+  setText(byId("place-label"), challenge ? "Collected" : "Place");
+  setText(byId("race-stage"), challenge ? challenge.challenge.skill : boat.finished ? "Finished" : club && state.countdown > 0
     ? "Pre-start" : ["Start line", "Round mark", "Finish line"][boat.phase]);
-  setText(byId("race-place"), state.countdown > 0 ? "4 boats" : state.mode === "finished" && !boat.finished
+  setText(byId("race-place"), challenge ? challenge.index + "/" + challenge.course.targets.length : state.countdown > 0 ? "4 boats" : state.mode === "finished" && !boat.finished
     ? "DNF" : racePlace(state) + "/4");
-  setText(byId("clock"), fmtTime(club && state.countdown > 0 ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
-  setText(byId("race-mode"), club ? "Learn start" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
+  setText(byId("clock"), fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
+    club && state.countdown > 0 ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
+  setText(byId("race-mode"), club ? "Learn start" : clubLocked ? "Club series 🔒" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
     ? "Resume club series" : "Start club series");
   byId("start-flags").hidden = !Object.values(state.flags).some(Boolean);
   byId("class-flag").hidden = !state.flags.class;
@@ -127,22 +144,26 @@ export function syncHud(
   byId("wind-arrow").style.transform = "rotate(" + wrap(boat.from + 180 - cameraHeading) + "deg)";
   windClock ??= createWindClock(byId("windclock"));
   windClock(boat);
+  if (challenge?.challenge.id === "points") windSector ??= bindWindSector(byId("windclock"));
+  windSector?.(boat, challenge?.challenge.id === "points");
   const bearing = byId("bearing");
   if (boat.finished) setText(bearing, "Race complete");
+  else if (challenge && !challenge.target) setText(bearing, "Hold your reach");
   else {
-    const point = club ? clubTarget(boat, state.sailors[0].recalled, state.countdown) : raceTarget(boat);
+    const point = challenge?.target ?? (club ? clubTarget(boat, state.sailors[0].recalled, state.countdown) : raceTarget(boat));
     const target = bearingTo(boat.x, boat.z, point);
     const delta = difference(target, boat.heading);
     const turn = Math.abs(delta) <= 5 ? "Steer" : delta < 0 ? "← Port to" : "Starboard to →";
     setText(bearing, turn + " " + bearingText(target) + " · Bow " + bearingText(boat.heading));
   }
-  const tip = coachingTip(state, coachLine);
+  const tip = challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
+    challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine);
   const message = byId("message");
   message.hidden = !tip;
   setText(message, tip);
 
   const result = byId("result");
-  if (state.mode === "finished") {
+  if (state.mode === "finished" && !challenge) {
     const place = racePlace(state);
     setText(byId("result-title"), boat.finished ? ["Race won!", "Second place", "Third place", "Fourth place"][place - 1]
       : "Did not finish");

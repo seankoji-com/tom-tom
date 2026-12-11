@@ -69,7 +69,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
     if (message.type() === "error") errors.push(message.text());
   });
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/?quality=" + testInfo.project.name);
+  await page.goto("/?unlockClub=1&quality=" + testInfo.project.name);
   await expect(page.getByRole("button", { name: "Start club series" })).toBeVisible();
   await page.getByRole("button", { name: "Start club series" }).click();
   await page.evaluate((script) => window.__tomtom.replay(script, { startMode: "club" }), clubScript);

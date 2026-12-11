@@ -1,0 +1,29 @@
+#ladder-open { pointer-events: auto; cursor: pointer; font: inherit; font-weight: 750; border: 0; color: #15565a }
+#river-dialog { --navy:#163b46; color:var(--navy); border:0; border-radius:22px; padding:0; width:min(720px,94vw);
+  max-height:88dvh; overflow:auto; box-shadow:0 18px 80px #052b3e66; background:#fffaf0; }
+#river-dialog::backdrop {background:rgba(5,37,49,.48)}
+.river-panel {padding:clamp(16px,3vw,30px)}
+.river-header {display:flex; justify-content:space-between; align-items:center; gap:12px}
+.river-header h1 {margin:0; font-size:clamp(24px,4vw,38px); letter-spacing:-.045em; line-height:1.15}
+.river-header output {background:#ffdf78; color:#4f3910; border-radius:20px; padding:5px 12px; font-weight:800; white-space:nowrap}
+.river-panel p {margin:7px 0 16px; line-height:1.4}
+#river-cards {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+.river-card {display:grid; grid-template-columns:34px 1fr; gap:1px 10px; text-align:left; border:1px solid #a6c1b7;
+  background:#e3f5d4; color:#183f3f; border-radius:12px; padding:10px; font:inherit; cursor:pointer}
+.river-card:disabled {color:#46595b; background:#f1eee5; border-color:#d8dbd0; cursor:default}
+.river-card strong {font-size:17px; line-height:1.25}
+.river-card small {grid-column:2; font-size:12px}
+.river-icon {grid-row:span 2; align-self:center; font-size:26px}
+.river-bottom {display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:16px}
+.river-button {background:#165d62; border:0; color:white; font:inherit; font-weight:700; border-radius:25px; padding:8px 16px; cursor:pointer}
+.river-button.secondary {color:#234b52; background:#e5e9de}
+#river-dialog[data-result] {width:min(430px,94vw)}
+.river-medals {color:#a96505; font-size:34px; letter-spacing:.12em}
+body.river-run #race-mode,body.river-run #ghost {display:none}
+body.river-run #message {font-size:16px; bottom:112px}
+body.river-run #windclock .windclock-name {border-radius:10px; background:#fbe09b; color:#343823}
+body.river-pop #message {animation:river-pop .48s ease-out}
+@keyframes river-pop {0%{scale:.93} 35%{scale:1.08;background:#fff0a7} 100%{scale:1}}
+@media(prefers-reduced-motion:reduce){body.river-pop #message {animation:none}}
+@media(max-width:640px) {#river-cards {grid-template-columns:1fr} .river-card {padding:6px 10px}
+  .river-header h1{font-size:24px} body.touch.river-run #message {bottom:200px}}
