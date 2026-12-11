@@ -6,6 +6,7 @@ import { syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView } from "./render/camera";
 import type { Quality } from "./render/frame";
+import { cockpitAt, sailorModel } from "./render/sabot/sailor";
 import { createSpray } from "./render/spray";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
@@ -16,6 +17,9 @@ const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
 /** Art-check views such as `?debugCam=abeam`; changes the camera only. */
 const debugCam = params.get("debugCam");
+
+/** `?sailor=standin` keeps the procedural sailor, as when the rigged model fails to load. */
+if (params.get("sailor") === "standin") sailorModel.url = null;
 
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
@@ -164,6 +168,16 @@ declare global {
       boatMs: () => number;
       /** Rendered tilt of Tom Tom's mast from vertical, in degrees, as last drawn. */
       playerTiltDeg: () => number;
+      /**
+       * A boat's sailor as last drawn (0 = Tom Tom): whether the rigged model is shown and, if so, what it is
+       * doing. Positions are in the boat's frame. `boomClear` is how far the top of the cap is below the
+       * underside of the boom where the boom passes over it, or null when the boom is not over the head.
+       */
+      sailor: (boat?: number) => {
+        rigged: boolean; seat: number; hike: number; duck: number; swim: number; rightSteers: number; x: number;
+        headTop: [number, number, number]; tillerHand: [number, number, number]; sheetHand: [number, number, number];
+        boomClear: number | null;
+      } | null;
     };
   }
 }
@@ -183,5 +197,31 @@ window.__tomtom = {
     const rig = views[0].group.children[0] ?? views[0].group;
     mastUp.set(0, 1, 0).applyQuaternion(rig.getWorldQuaternion(new Quaternion()));
     return (Math.acos(Math.min(1, Math.max(-1, mastUp.y))) * 180) / Math.PI;
+  },
+  sailor: (index = 0) => {
+    const sailor = views[index]?.sailor;
+    const state = sailor?.state;
+    const boat = [race.boat, ...race.rivals][index];
+    if (!sailor || !boat) return null;
+    if (!state) {
+      return {
+        rigged: false, seat: 0, hike: 0, duck: 0, swim: 0, rightSteers: 0, x: 0, headTop: [0, 0, 0],
+        tillerHand: sailor.tillerHand.toArray(), sheetHand: sailor.sheetHand.toArray(), boomClear: null,
+      };
+    }
+    // Is the boom over the head, seen from above? Then how far below its underside is the top of the cap?
+    const cockpit = cockpitAt(boat.fore);
+    const [x, y, z] = state.headTop.toArray();
+    const sin = Math.sin(boat.boom);
+    const cos = Math.cos(boat.boom);
+    const along = x * sin + (z - cockpit.mastZ) * cos;
+    const across = Math.abs(x * cos - (z - cockpit.mastZ) * sin);
+    const under = along > 0 && along < cockpit.boomLen && across < 0.1;
+    return {
+      rigged: true, seat: state.seat, hike: state.hike, duck: state.duck, swim: state.swim,
+      rightSteers: state.rightSteers, x: state.x, headTop: [x, y, z],
+      tillerHand: sailor.tillerHand.toArray(), sheetHand: sailor.sheetHand.toArray(),
+      boomClear: under ? cockpit.boomUnderY - y : null,
+    };
   },
 };

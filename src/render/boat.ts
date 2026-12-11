@@ -20,6 +20,7 @@ import {
 import { Ropes } from "./sabot/rope";
 import { Sail } from "./sabot/sail";
 import { Sailor, TOBY_KIT, type SailorKit } from "./sabot/sailor";
+import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
@@ -36,6 +37,8 @@ export interface BoatFrame {
 
 export interface BoatView {
   group: Group;
+  /** The boat's sailor, for checks: whether the rigged model has loaded and what it is doing. */
+  sailor: Sailor;
   update(boat: Boat, frame: BoatFrame): void;
   dispose(): void;
 }
@@ -139,7 +142,14 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   rig.add(ropes.mesh);
 
   const kit: SailorKit = tomtom ? TOBY_KIT : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
-  const sailor = new Sailor(kit);
+  // The rigged sailor loads after the boat is built, so it is given the boat's draw settings when it arrives.
+  const sailor = new Sailor(kit, {
+    phase: serial * 2.3,
+    dress(mesh) {
+      mesh.renderOrder = -2;
+      dimSkyLight(mesh);
+    },
+  });
   rig.add(sailor.group);
 
   // Draw order: boat first, then an invisible lid over the cockpit that marks the stencil
@@ -174,6 +184,7 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
 
   return {
     group,
+    sailor,
     update(boat, frame) {
       const { time, dt } = frame;
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
@@ -203,12 +214,8 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
       wasRecovering = recovering;
       lastHeel = heelFor(boat.heel);
       if (recovering) {
-        const progress = 1 - boat.recover / 1.85;
-        const heel = Math.abs(boat.heel);
-        const total = progress < 0.3
-          ? lerp(heel, 86, smoothstep(0, 0.3, progress))
-          : lerp(86, 0, smoothstep(0.45, 1, progress));
-        rollTarget += heelFor(Math.sign(boat.heel || 1) * (total - heel));
+        // The sailor reads the same roll to stay upright in the water (./sabot/sailor-pose.ts).
+        rollTarget += heelFor(capsizeRoll(boat.heel, boat.recover) - boat.heel);
         roll = ease(roll, rollTarget, 14, dt);
       } else {
         roll = ease(roll, rollTarget, 5, dt);

@@ -1,0 +1,513 @@
+// Poses the rigged sailor from the sailing state, every frame, in the boat's frame
+// (bow −Z, starboard +X, up +Y; see ../frame.ts).
+//
+// The rig (art/sailor, public/sailor.glb) has identity rest rotations, so each joint is given a
+// rotation in the boat's frame and its local rotation is that with the parent's taken off.
+// The trunk is placed from ./sailor-pose.ts; arms and legs are two-bone reaches (./sailor-ik.ts)
+// to the tiller extension, the mainsheet, the cockpit floor and the hiking strap.
+import { Quaternion, Vector3, type Object3D } from "three";
+import { boomAngle, courseHeading, raceTarget, tackForWind, type Boat } from "../../sim/boat";
+import { bearingTo, difference, radians, wrap } from "../../sim/math";
+import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
+import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
+import {
+  boomSideSoon, boomSweepThreat, boomThreat, boomThreatAhead, capsizeProgress, capsizeRoll, DUCK_PITCH, glance, inWater, rightHandSteers, seatPose, SEATED_WEIGHT,
+  type Cockpit, type SeatPose,
+} from "./sailor-pose";
+
+/** Per-hand measures from the asset, in the rig's bind axes. */
+export interface HandMeasure {
+  /** From the wrist joint to where a held rope or tiller extension sits in the palm. */
+  grip: number[];
+  /** Wrist toward the knuckles. */
+  finger: number[];
+  /** Along the knuckles, little finger toward index finger. */
+  across: number[];
+  /** Out of the palm. */
+  palm: number[];
+}
+export interface RigMeasures {
+  hands: { l: HandMeasure; r: HandMeasure };
+  /** Top of the cap in the bind pose. */
+  capTop: number[];
+}
+
+/** What the sailor is doing this frame, for checks and debugging. */
+export interface SailorState {
+  /** 0 crossing the middle … 1 seated on the side. */
+  seat: number;
+  hike: number;
+  /** 0 upright … 1 folded under the boom. */
+  duck: number;
+  /** 0 aboard … 1 in the water after a capsize. */
+  swim: number;
+  /** 1 when the right hand steers, 0 when the left does; in between during the change of hands. */
+  rightSteers: number;
+  /** Athwartships position of the hips. */
+  x: number;
+}
+
+const SIDES = ["_l", "_r"] as const;
+const Y = new Vector3(0, 1, 0);
+const WRIST_LIMIT = 0.95;
+/** Height of the hiking strap above the cockpit floor at the sailor's feet. */
+export const STRAP_ABOVE_FLOOR = 0.085;
+
+// Scratch values: one pose is solved at a time, so these are shared by every sailor.
+const v1 = new Vector3();
+const v2 = new Vector3();
+const v3 = new Vector3();
+const pole = new Vector3();
+const mid = new Vector3();
+const end = new Vector3();
+const normal = new Vector3();
+const facing = new Vector3();
+const outboard = new Vector3();
+const up = new Vector3();
+const pelvisUp = new Vector3();
+const left = new Vector3();
+const chestForward = new Vector3();
+const worldUp = new Vector3();
+const lookWanted = new Vector3();
+const tillerGrip = new Vector3();
+const sheetHold = new Vector3();
+const tillerAxis = new Vector3();
+const sheetAxis = new Vector3();
+const handTarget = new Vector3();
+const barAxis = new Vector3();
+const fingerDir = new Vector3();
+const wrist = new Vector3();
+const footTarget = new Vector3();
+const toe = new Vector3();
+const footUp = new Vector3();
+const gripOffset = new Vector3();
+const pelvisLeft = new Vector3();
+const headAt = new Vector3();
+const q1 = new Quaternion();
+const qIdeal = new Quaternion();
+const palms = [new Vector3(), new Vector3()];
+
+class Limb {
+  readonly upperRest = new Vector3();
+  readonly lowerRest = new Vector3();
+  readonly hinge = new Vector3();
+  readonly upperLen: number;
+  readonly lowerLen: number;
+  constructor(readonly root: number, readonly middle: number, readonly tip: number, offsets: Vector3[]) {
+    this.upperRest.copy(offsets[middle]);
+    this.lowerRest.copy(offsets[tip]);
+    this.upperLen = this.upperRest.length();
+    this.lowerLen = this.lowerRest.length();
+    this.hinge.crossVectors(this.upperRest, this.lowerRest).normalize();
+    this.upperRest.normalize();
+    this.lowerRest.normalize();
+  }
+}
+
+export class SailorRig {
+  /** Where the tiller extension and the mainsheet are held this frame, in the boat's frame. */
+  readonly tillerHand = new Vector3();
+  readonly sheetHand = new Vector3();
+  /** Top of the cap, in the boat's frame. */
+  readonly headTop = new Vector3();
+  readonly state: SailorState = { seat: 1, hike: 0, duck: 0, swim: 0, rightSteers: 1, x: 0 };
+
+  private readonly bones: Object3D[] = [];
+  private readonly index = new Map<string, number>();
+  private readonly parent: number[] = [];
+  private readonly offset: Vector3[] = [];
+  private readonly q: Quaternion[] = [];
+  private readonly p: Vector3[] = [];
+  private readonly arms: Limb[];
+  private readonly legs: Limb[];
+  private readonly grip: Vector3[];
+  private readonly handFinger: Vector3[];
+  private readonly handAcross: Vector3[];
+  private readonly handQ = [new Quaternion(), new Quaternion()];
+  private readonly capTop = new Vector3();
+  private readonly look = new Vector3(0, 0, -1);
+  private weight = 0;
+  private duck = 0;
+  private duckWanted = 0;
+  private swim = 0;
+  private rightSteers = true;
+  private swap = 1;
+  private boomRate = 0;
+  private lastBoom = 0;
+  private lastSheet = 0;
+  private hauling = 0;
+  private sink = 0;
+  private tuck = 0;
+  private started = false;
+
+  /**
+   * @param root an object whose descendants are the rig's joints, found by name
+   * @param cockpitAt cockpit measures where the sailor sits for a fore-and-aft weight (−1 aft … 1 forward)
+   * @param phase offsets this sailor's glances and breathing from the others'
+   */
+  constructor(
+    root: Object3D, measures: RigMeasures, private readonly cockpitAt: (fore: number) => Cockpit, private readonly phase = 0,
+  ) {
+    const visit = (object: Object3D, parent: number) => {
+      let me = parent;
+      if ((object as { isBone?: boolean }).isBone) {
+        me = this.bones.length;
+        this.bones.push(object);
+        this.index.set(object.name, me);
+        this.parent.push(parent);
+        this.offset.push(object.position.clone());
+        this.q.push(new Quaternion());
+        this.p.push(new Vector3());
+      }
+      for (const child of object.children) visit(child, me);
+    };
+    visit(root, -1);
+    const j = (name: string) => {
+      const found = this.index.get(name);
+      if (found === undefined) throw new Error("sailor rig has no joint " + name);
+      return found;
+    };
+    this.arms = SIDES.map((s) => new Limb(j("upper_arm" + s), j("forearm" + s), j("hand" + s), this.offset));
+    this.legs = SIDES.map((s) => new Limb(j("thigh" + s), j("shin" + s), j("foot" + s), this.offset));
+    const hands = [measures.hands.l, measures.hands.r];
+    this.grip = hands.map((h) => new Vector3().fromArray(h.grip));
+    this.handFinger = hands.map((h) => new Vector3().fromArray(h.finger));
+    this.handAcross = hands.map((h) => new Vector3().fromArray(h.across));
+    // Hands closed round what they hold: the fingers curl toward the palm, the thumb closes across it.
+    SIDES.forEach((s, i) => {
+      const finger = this.handFinger[i];
+      const palm = v1.fromArray(hands[i].palm);
+      const curl = v2.crossVectors(finger, palm).normalize();
+      this.bones[j("fingers" + s)].quaternion.setFromAxisAngle(curl, 1.05);
+      this.bones[j("fingers2" + s)].quaternion.setFromAxisAngle(curl, 1.3);
+      const thumb = v3.copy(this.offset[j("thumb" + s)]);
+      const turn = Math.sign(thumb.cross(finger).dot(palm)) || 1;
+      this.bones[j("thumb" + s)].quaternion.setFromAxisAngle(finger, -0.55 * turn);
+    });
+    // Top of the cap, relative to the head joint.
+    let head = j("head");
+    this.capTop.fromArray(measures.capTop);
+    while (head >= 0) {
+      this.capTop.sub(this.offset[head]);
+      head = this.parent[head];
+    }
+  }
+
+  private joint(name: string) {
+    return this.index.get(name)!;
+  }
+
+  /** Gives a joint its rotation in the boat's frame and places it from its parent. */
+  private place(name: string, rotation: Quaternion) {
+    const i = this.joint(name);
+    const parent = this.parent[i];
+    this.q[i].copy(rotation);
+    this.p[i].copy(this.offset[i]).applyQuaternion(this.q[parent]).add(this.p[parent]);
+    return i;
+  }
+
+  /** Solves a limb to `target`, sets its two bones and returns where its end joint landed (in `end`). */
+  private reach(limb: Limb, target: Vector3) {
+    const root = this.p[limb.root];
+    const reached = solveTwoBone(root, target, pole, limb.upperLen, limb.lowerLen, mid, end);
+    v1.copy(mid).sub(root);
+    v2.copy(end).sub(mid);
+    normal.crossVectors(v1, v2);
+    if (normal.lengthSq() < 1e-10) normal.crossVectors(pole, v3.copy(end).sub(root));
+    aimRotation(limb.upperRest, limb.hinge, v1, normal, this.q[limb.root]);
+    aimRotation(limb.lowerRest, limb.hinge, v2, normal, this.q[limb.middle]);
+    this.p[limb.middle].copy(mid);
+    this.p[limb.tip].copy(end);
+    return reached;
+  }
+
+  /**
+   * Places the hips, spine and head. Kept apart from the limbs so it can be run again, lower, when the boom
+   * is found to be over the head.
+   * @param sink extra drop of the hips, metres
+   * @param tuck extra forward fold of the back, radians
+   * @param glancing false on a repeat run, so the eased look direction moves once per frame
+   */
+  private poseTrunk(
+    boat: Boat, time: number, step: number, seat: SeatPose, cockpit: Cockpit, lee: number, sink: number, tuck: number,
+    glancing: boolean,
+  ) {
+    const side = seat.side;
+    const duck = this.duck;
+    const swim = this.swim;
+    const breath = 0.012 * Math.sin(time * 1.75 + this.phase);
+    const turn = seat.facing * (1 - 0.3 * duck);
+    const leanForward = lerp(seat.leanForward, DUCK_PITCH, duck) + breath + tuck;
+    const leanOut = seat.leanOut * (1 - duck);
+    facing.set(-side * Math.sin(turn), 0, -Math.cos(turn));
+    outboard.set(side, 0, 0);
+    up.set(0, Math.cos(leanForward) * Math.cos(leanOut), 0)
+      .addScaledVector(facing, Math.sin(leanForward))
+      .addScaledVector(outboard, Math.sin(leanOut) * Math.cos(leanForward))
+      .normalize();
+    const hips = this.p[this.joint("pelvis")];
+    hips.set(
+      seat.x * (1 - 0.42 * duck * seat.seat),
+      lerp(seat.y, cockpit.floorY + 0.19, duck) - sink,
+      seat.z - 0.08 * duck * seat.seat,
+    );
+
+    // In the water after a capsize: upright in the world beside the cockpit, facing the boat.
+    if (swim > 0.001) {
+      v1.set(lee * 0.3, 0.47, cockpit.seatZ - 0.2);
+      hips.lerp(v1, swim);
+      facing.lerp(v1.set(0, -1, 0), swim).normalize();
+      up.lerp(v1.copy(worldUp).addScaledVector(facing, 0.22), swim).normalize();
+    }
+    pelvisUp.copy(Y).lerp(up, 0.45).lerp(up, swim).normalize();
+
+    const root = this.joint("root");
+    this.q[root].identity();
+    this.p[root].set(0, 0, 0);
+    const pelvis = this.joint("pelvis");
+    uprightRotation(pelvisUp, facing, this.q[pelvis]);
+    uprightRotation(up, facing, qIdeal);
+    this.place("spine_01", q1.copy(this.q[pelvis]).slerp(qIdeal, 0.35));
+    this.place("spine_02", q1.copy(this.q[pelvis]).slerp(qIdeal, 0.7));
+    const chest = this.place("chest", qIdeal);
+    left.set(1, 0, 0).applyQuaternion(this.q[chest]);
+    chestForward.set(0, 0, 1).applyQuaternion(this.q[chest]);
+
+    // ── Head: glance at the telltales, the next mark and ahead; look under the boom when ducking ──
+    const neck = this.place("neck", this.q[chest]);
+    headAt.copy(this.offset[this.joint("head")]).applyQuaternion(this.q[neck]).add(this.p[neck]);
+    const sin = Math.sin(boat.boom);
+    const cos = Math.cos(boat.boom);
+    const what = glance(time + this.phase * 1.7);
+    if (what === "telltales") lookWanted.set(sin * 0.5, 1.85, cockpit.mastZ + cos * 0.5).sub(headAt);
+    else if (what === "mark" && !boat.finished) {
+      const bearing = radians(difference(bearingTo(boat.x, boat.z, raceTarget(boat)), boat.heading));
+      lookWanted.set(Math.sin(bearing), -0.04, -Math.cos(bearing));
+    } else lookWanted.set(sin * 0.25, 0.02, -1);
+    lookWanted.normalize();
+    // The eyes do the rest of the looking up: the head tips back only so far.
+    lookWanted.y = Math.min(lookWanted.y, 0.2);
+    lookWanted.normalize();
+    lookWanted.lerp(v1.copy(facing).multiplyScalar(0.9).addScaledVector(Y, -0.42 - tuck), duck).normalize();
+    if (!glancing) this.look.lerp(lookWanted, 0.6).normalize();
+    lookWanted.lerp(v1.set(0, -0.8, -0.3 * lee), swim).normalize();
+    // The neck turns only so far from the chest.
+    for (let i = 0; i < 4 && lookWanted.dot(chestForward) < 0.3; i++) lookWanted.addScaledVector(chestForward, 0.4).normalize();
+    if (glancing) this.look.lerp(lookWanted, this.started ? 1 - Math.exp(-4.5 * step) : 1).normalize();
+    // The head stays nearer level than the back, as the eyes want the horizon.
+    lookRotation(this.look, v1.copy(Y).lerp(up, 0.35 + 0.65 * swim), qIdeal);
+    this.place("neck", q1.copy(this.q[chest]).slerp(qIdeal, 0.45));
+    const head = this.place("head", qIdeal);
+    this.headTop.copy(this.capTop).applyQuaternion(this.q[head]).add(this.p[head]);
+  }
+
+  /**
+   * Poses the sailor from the sim state.
+   * @param tillerTip end of the tiller, where the extension is hinged
+   * @param sheetBlock the boom block the mainsheet comes down from
+   */
+  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    const step = Math.min(0.1, Math.max(0, dt));
+    const windward = boat.tack === "port" ? -1 : 1;
+    const recovering = boat.recover > 0;
+
+    // ── Inputs smoothed for the eye ──
+    // While she is being righted the sim's weight is frozen; head for where the reset will seat the sailor.
+    let weightWanted = boat.weight;
+    if (recovering && capsizeProgress(boat.recover) > 0.5) {
+      const resetTack = tackForWind(boat.from, wrap(courseHeading + (boat.phase === 2 ? 180 : 0)), boat.tack);
+      weightWanted = (resetTack === "port" ? -1 : 1) * SEATED_WEIGHT;
+    }
+    if (!this.started) {
+      this.weight = weightWanted;
+      this.lastBoom = boat.boom;
+      this.lastSheet = boat.sheet;
+      this.rightSteers = weightWanted < 0;
+      this.swap = this.rightSteers ? 1 : 0;
+    }
+    this.weight = ease(this.weight, weightWanted, recovering ? 5 : 14, step);
+    if (step > 0) this.boomRate = ease(this.boomRate, (boat.boom - this.lastBoom) / step, 18, step);
+    this.lastBoom = boat.boom;
+    this.swim = ease(this.swim, inWater(boat.recover), 12, step);
+    const swim = this.swim;
+
+    const cockpit = this.cockpitAt(boat.fore);
+    const seat = seatPose({ weight: this.weight, fore: boat.fore, windward }, cockpit);
+    const side = seat.side;
+
+    // ── Duck: is the boom at (or about to be at) the head of the un-ducked pose? ──
+    const tall = Math.cos(Math.max(seat.leanOut, seat.leanForward));
+    const headX = seat.x + side * 0.55 * Math.sin(seat.leanOut);
+    const headTop = seat.y + 0.1 + 0.66 * tall;
+    // The boom is on its way to the side it will lie on; anything in its path ducks now, before it arrives.
+    const boomGoal = boomSideSoon(difference(boat.from, boat.heading), boat.steer) * boomAngle(boat.sheet);
+    const threat = recovering ? 0 : Math.max(
+      boomThreatAhead(headX, seat.z - 0.05, headTop, boat.boom, this.boomRate, cockpit),
+      boomSweepThreat(headX, seat.z - 0.05, headTop, boat.boom, boomGoal, cockpit),
+    );
+    // Coming back aboard after a capsize is done low too, under the boom, before sitting up.
+    const low = Math.max(threat, smoothstep(0.03, 0.3, swim));
+    // Eased twice, so the duck starts and ends gently instead of snapping.
+    this.duckWanted = ease(this.duckWanted, low, low > this.duckWanted ? 18 : 7, step);
+    this.duck = ease(this.duck, this.duckWanted, this.duckWanted > this.duck ? 18 : 7, step);
+    const duck = this.duck;
+    this.sink = ease(this.sink, 0, 4, step);
+    this.tuck = ease(this.tuck, 0, 4, step);
+
+    // ── Trunk and head ──
+    // In the water after a capsize the sailor is upright in the world, so the boat's roll is needed.
+    const roll = radians(capsizeRoll(boat.heel, boat.recover));
+    worldUp.set(-Math.sin(roll), Math.cos(roll), 0);
+    const lee = Math.sign(roll) || 1;
+    const hips = this.p[this.joint("pelvis")];
+    const pelvis = this.joint("pelvis");
+    const chest = this.joint("chest");
+    this.poseTrunk(boat, time, step, seat, cockpit, lee, this.sink, this.tuck, true);
+    // Whatever the timing, the head is never left where the boom is: if the boom is over it now,
+    // sink the hips and fold further until the cap clears the boom's underside.
+    for (let pass = 0; pass < 3 && swim < 0.5; pass++) {
+      const over = this.headTop.y - (cockpit.boomUnderY - 0.035);
+      if (over <= 0 || boomThreat(this.headTop.x, this.headTop.z, 99, boat.boom, cockpit) < 0.6) break;
+      const room = Math.max(0, hips.y - (cockpit.floorY + 0.15));
+      this.sink += Math.min(over, room) + 0.004;
+      this.tuck += Math.max(0, over - room) * 2.5 + 0.03;
+      this.poseTrunk(boat, time, step, seat, cockpit, lee, this.sink, this.tuck, false);
+    }
+
+    // ── Hands ──
+    // The aft hand steers with the tiller extension; the forward hand holds the mainsheet.
+    this.rightSteers = swim > 0.3 ? this.rightSteers : rightHandSteers(this.rightSteers, hips.x);
+    const swapWanted = this.rightSteers ? 1 : 0;
+    // Change hands only once sitting up on the new side, where both hands can reach the extension.
+    if (duck < 0.3 && seat.seat > 0.9) {
+      this.swap += Math.sign(swapWanted - this.swap) * Math.min(Math.abs(swapWanted - this.swap), step / 0.75);
+    }
+    const inboard = -side * seat.seat;
+    tillerGrip.copy(hips)
+      .addScaledVector(Y, 0.25 - 0.1 * (1 - seat.seat) - 0.08 * duck)
+      .addScaledVector(v1.set(inboard, 0, 0), 0.25);
+    tillerGrip.z += 0.1 + 0.16 * (1 - seat.seat);
+    v1.copy(tillerGrip).sub(tillerTip);
+    const span = v1.length();
+    const longest = EXTENSION_LEN - 0.04;
+    if (span > longest) tillerGrip.copy(tillerTip).addScaledVector(v1, longest / span);
+    else if (span < 0.22) tillerGrip.copy(tillerTip).addScaledVector(span > 1e-4 ? v1.divideScalar(span) : v1.set(0, 0.5, -0.86), 0.22);
+    tillerAxis.copy(tillerGrip).sub(tillerTip).normalize();
+
+    // Hauling in shows as the sheet hand pulling back toward the chest.
+    const rate = step > 0 ? (boat.sheet - this.lastSheet) / step : 0;
+    this.lastSheet = boat.sheet;
+    this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, step);
+    const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
+    sheetHold.copy(hips)
+      .addScaledVector(facing, 0.27 + 0.04 * boat.sheetLoad - 0.12 * stroke)
+      .addScaledVector(Y, 0.27 + 0.05 * stroke - 0.16 * Math.max(duck, 1 - seat.seat));
+    sheetHold.z -= 0.13 * seat.seat;
+    sheetAxis.copy(sheetBlock).sub(sheetHold).normalize();
+    // Under load the sheet pulls the hand toward its block.
+    sheetHold.addScaledVector(sheetAxis, 0.04 * boat.sheetLoad);
+
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? 1 : -1; // 0 = left arm (the rig's +X), 1 = right
+      const steers = i === 1 ? this.swap : 1 - this.swap;
+      // Changing hands: the hand taking the tiller arrives before the other lets go.
+      const onTiller = smoothstep(0, 0.5, steers);
+      handTarget.copy(sheetHold).lerp(tillerGrip, onTiller);
+      barAxis.copy(sheetAxis).lerp(tillerAxis, onTiller).normalize();
+      if (swim > 0.001) {
+        // Holding on to the thwart while in the water.
+        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.seatZ - 0.5), swim);
+        barAxis.lerp(v1.set(1, 0, 0), swim).normalize();
+      }
+      const arm = this.arms[i];
+      const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
+      this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
+      // Elbow down, out and a little back.
+      pole.copy(up).multiplyScalar(-0.7).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45);
+      const hand = this.joint("hand" + SIDES[i]);
+      const handRotation = this.handQ[i];
+      // First pass with last frame's hand to find the forearm, then turn the hand to wrap the bar.
+      wrist.copy(this.grip[i]).applyQuaternion(handRotation).negate().add(handTarget);
+      this.reach(arm, wrist);
+      fingerDir.copy(this.p[arm.tip]).sub(this.p[arm.middle]).normalize();
+      v1.copy(this.handAcross[i]).applyQuaternion(this.q[arm.middle]);
+      if (v1.dot(barAxis) < 0) barAxis.negate();
+      v2.copy(fingerDir).addScaledVector(barAxis, -fingerDir.dot(barAxis));
+      if (v2.lengthSq() < 1e-6) v2.copy(fingerDir);
+      aimRotation(this.handFinger[i], this.handAcross[i], v2, barAxis, qIdeal);
+      const bend = this.q[arm.middle].angleTo(qIdeal);
+      handRotation.copy(this.q[arm.middle]).slerp(qIdeal, bend > WRIST_LIMIT ? WRIST_LIMIT / bend : 1);
+      // Second pass: the wrist goes where it puts the grip on the target.
+      gripOffset.copy(this.grip[i]).applyQuaternion(handRotation);
+      wrist.copy(handTarget).sub(gripOffset);
+      this.reach(arm, wrist);
+      this.q[hand].copy(handRotation);
+      palms[i].copy(this.p[arm.tip]).add(gripOffset);
+    }
+    // Both hands are on the extension halfway through the change, so each line passes between them there.
+    const toRight = smoothstep(0.42, 0.58, this.swap);
+    // Let go of both in the water: the extension drops along the tiller and the sheet hangs from the boom.
+    this.tillerHand.copy(palms[0]).lerp(palms[1], toRight).lerp(v1.copy(tillerTip).add(v2.set(0, -0.12, -0.5)), swim);
+    this.sheetHand.copy(palms[1]).lerp(palms[0], toRight).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.45, 0.1)), swim);
+
+    // ── Legs ──
+    pelvisLeft.set(1, 0, 0).applyQuaternion(this.q[pelvis]);
+    const floor = cockpit.floorY + 0.075;
+    const settled = seat.seat * (1 - duck);
+    const hike = seat.hike * (1 - duck);
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? 1 : -1;
+      const leg = this.legs[i];
+      this.p[leg.root].copy(this.offset[leg.root]).applyQuaternion(this.q[pelvis]).add(hips);
+      // Crouched in the middle: feet under the body, knees forward and apart.
+      footTarget.copy(hips).addScaledVector(facing, 0.13).addScaledVector(pelvisLeft, sign * 0.14);
+      footTarget.y = floor;
+      // Seated on the side: feet on the floor in front, toward the middle of the boat.
+      v1.copy(hips).addScaledVector(facing, 0.4).addScaledVector(pelvisLeft, sign * 0.1);
+      v1.x = Math.sign(v1.x) * Math.min(Math.abs(v1.x), cockpit.halfBeam - 0.2);
+      v1.y = floor;
+      footTarget.lerp(v1, settled);
+      // Hiking: insteps hooked under the strap on the centreline.
+      v1.set(side * 0.055, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.035, hips.z + sign * pelvisLeft.z * 0.09);
+      footTarget.lerp(v1, hike);
+      pole.copy(Y).addScaledVector(facing, lerp(1.4, 0.35, settled)).addScaledVector(pelvisLeft, sign * 0.5 * (1 - settled));
+      toe.copy(facing).addScaledVector(pelvisLeft, sign * 0.35 * (1 - settled));
+      footUp.copy(Y);
+      toe.lerp(v1.copy(outboard).multiplyScalar(-0.45).addScaledVector(Y, 0.9), hike);
+      footUp.lerp(v1.copy(outboard).multiplyScalar(0.9).addScaledVector(Y, 0.45), hike);
+      if (swim > 0.001) {
+        // Legs hanging in the water, kicking a little.
+        const kick = 0.09 * Math.sin(time * 6 + i * Math.PI + this.phase);
+        v1.copy(hips).addScaledVector(worldUp, -0.6).addScaledVector(facing, 0.06 + kick).addScaledVector(pelvisLeft, sign * 0.1);
+        footTarget.lerp(v1, swim);
+        pole.lerp(facing, swim);
+        toe.lerp(v1.copy(worldUp).negate().addScaledVector(facing, 0.3), swim);
+        footUp.lerp(facing, swim);
+      }
+      this.reach(leg, footTarget);
+      lookRotation(toe, footUp, this.q[leg.tip]);
+    }
+
+    // ── Write the pose to the joints ──
+    for (let i = 0; i < this.bones.length; i++) {
+      const parent = this.parent[i];
+      const bone = this.bones[i];
+      const name = bone.name;
+      if (name.startsWith("fingers") || name.startsWith("thumb")) continue; // fixed curl, set once
+      if (parent < 0) {
+        bone.position.copy(this.p[i]);
+        bone.quaternion.copy(this.q[i]);
+      } else {
+        if (i === pelvis) bone.position.copy(this.p[i]);
+        bone.quaternion.copy(this.q[parent]).invert().multiply(this.q[i]);
+      }
+    }
+    this.started = true;
+    this.state.seat = seat.seat;
+    this.state.hike = seat.hike;
+    this.state.duck = duck;
+    this.state.swim = swim;
+    this.state.rightSteers = this.swap;
+    this.state.x = hips.x;
+  }
+}

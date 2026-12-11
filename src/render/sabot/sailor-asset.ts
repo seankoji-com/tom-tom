@@ -1,0 +1,148 @@
+// Loads the rigged sailor (public/sailor.glb, built by art/sailor/run.py) once, and makes one
+// posed copy per boat. Copies share the geometry; each has its own skeleton and kit texture.
+import {
+  CanvasTexture, MeshStandardMaterial, SRGBColorSpace, type Group, type Object3D, type SkinnedMesh, type Texture,
+} from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import type { Boat } from "../../sim/boat";
+import type { Vector3 } from "three";
+import type { Cockpit } from "./sailor-pose";
+import { SailorRig, type RigMeasures } from "./sailor-rig";
+
+/** Colours of the gear a sailor wears, as sRGB hex. */
+export interface SailorKit {
+  jacket: number;
+  straps: number;
+  cap: number;
+  sleeves: number;
+  cuffs: number;
+  shorts: number;
+}
+
+/** A kit region painted into the texture: its id in the alpha channel and the colour it was painted with. */
+interface KitRegion {
+  id: number;
+  base: [number, number, number];
+}
+
+export interface SailorAsset {
+  scene: Group;
+  measures: RigMeasures;
+  regions: Record<keyof SailorKit, KitRegion>;
+  material: MeshStandardMaterial;
+  map: Texture;
+  triangles: number;
+}
+
+let pending: Promise<SailorAsset> | null = null;
+
+/** Loads the sailor model once; every caller shares the same promise. */
+export function loadSailorAsset(url: string): Promise<SailorAsset> {
+  pending ??= new GLTFLoader().loadAsync(url).then((gltf) => {
+    let mesh: SkinnedMesh | null = null;
+    gltf.scene.traverse((child) => {
+      if ((child as SkinnedMesh).isSkinnedMesh) mesh = child as SkinnedMesh;
+    });
+    const skinned = mesh as SkinnedMesh | null;
+    const extras = (gltf.asset as { extras?: Record<string, unknown> }).extras;
+    const material = skinned?.material as MeshStandardMaterial | undefined;
+    if (!skinned || !extras || !material?.map) throw new Error("sailor.glb is missing its mesh, texture or measures");
+    const measures = extras.measures as { capTopM: number[] };
+    return {
+      scene: gltf.scene,
+      measures: { hands: extras.hands as RigMeasures["hands"], capTop: measures.capTopM },
+      regions: extras.kit as SailorAsset["regions"],
+      material,
+      map: material.map,
+      triangles: (skinned.geometry.index?.count ?? 0) / 3,
+    };
+  });
+  return pending;
+}
+
+const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/**
+ * The asset's texture repainted in a kit's colours. The texture's alpha channel names the kit region
+ * of each texel; the painted shading is kept by scaling the new colour by the old texel's brightness.
+ * Returns null when the kit is the one already painted (Toby's).
+ */
+export function kitTexture(asset: SailorAsset, kit: SailorKit): Texture | null {
+  const names = Object.keys(asset.regions) as (keyof SailorKit)[];
+  const same = names.every((name) => {
+    const [r, g, b] = asset.regions[name].base;
+    return kit[name] === ((r << 16) | (g << 8) | b);
+  });
+  if (same) return null;
+  const image = asset.map.image as ImageBitmap;
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(image, 0, 0);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  const data = pixels.data;
+  const byId = new Map<number, { colour: [number, number, number]; light: number }>();
+  for (const name of names) {
+    const { id, base } = asset.regions[name];
+    const to = kit[name];
+    byId.set(id, { colour: [(to >> 16) & 255, (to >> 8) & 255, to & 255], light: Math.max(1, luminance(...base)) });
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    const region = byId.get(data[i + 3]);
+    if (region) {
+      const shade = Math.min(1.5, luminance(data[i], data[i + 1], data[i + 2]) / region.light);
+      data[i] = Math.min(255, region.colour[0] * shade);
+      data[i + 1] = Math.min(255, region.colour[1] * shade);
+      data[i + 2] = Math.min(255, region.colour[2] * shade);
+    }
+    data[i + 3] = 255;
+  }
+  context.putImageData(pixels, 0, 0);
+  const texture = new CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = asset.map.wrapS;
+  texture.wrapT = asset.map.wrapT;
+  texture.minFilter = asset.map.minFilter;
+  texture.magFilter = asset.map.magFilter;
+  return texture;
+}
+
+/** One rigged sailor in a boat: a copy of the shared model wearing its own kit. */
+export class RiggedSailor {
+  readonly group: Group;
+  readonly mesh: SkinnedMesh;
+  readonly rig: SailorRig;
+  private readonly material: MeshStandardMaterial;
+  private readonly ownTexture: Texture | null;
+
+  constructor(asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number) {
+    this.group = cloneSkinned(asset.scene) as Group;
+    let found: SkinnedMesh | null = null;
+    this.group.traverse((child: Object3D) => {
+      if ((child as SkinnedMesh).isSkinnedMesh) found = child as SkinnedMesh;
+    });
+    this.mesh = found as unknown as SkinnedMesh;
+    this.ownTexture = kitTexture(asset, kit);
+    this.material = asset.material.clone();
+    this.material.map = this.ownTexture ?? asset.map;
+    this.mesh.material = this.material;
+    this.mesh.castShadow = true;
+    // The pose is set in the boat's frame, far from the bind pose the bounds were measured in.
+    this.mesh.frustumCulled = false;
+    this.rig = new SailorRig(this.group, asset.measures, cockpitAt, phase);
+  }
+
+  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    this.rig.update(boat, time, dt, tillerTip, sheetBlock);
+  }
+
+  dispose() {
+    this.material.dispose();
+    this.ownTexture?.dispose();
+    this.mesh.skeleton.dispose();
+  }
+}
