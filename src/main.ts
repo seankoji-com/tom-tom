@@ -24,6 +24,8 @@ const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
 /** Art-check views such as `?debugCam=abeam`; changes the camera only. */
 const debugCam = params.get("debugCam");
+/** Which boat an art-check view frames: a rival's number in the fleet (`&debugBoat=2`) or `ghost`. Tom Tom when absent. */
+const debugBoat = params.get("debugBoat");
 
 /** `?sailor=standin` keeps the procedural sailor, as when the rigged model fails to load. */
 if (params.get("sailor") === "standin") sailorModel.url = null;
@@ -201,7 +203,8 @@ function frame(now: number) {
   const heading = review.orbitHeading();
   if (heading === undefined) {
     chase.update(shown.boat, dt, shown.rivals);
-    debugView(debugCam, chase.camera, shown.boat);
+    const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
+    debugView(debugCam, chase.camera, framed ?? shown.boat);
   }
   sound.update(chase.camera);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
@@ -284,11 +287,25 @@ declare global {
         rigged: boolean; seat: number; hike: number; duck: number; swim: number; rightSteers: number; x: number;
         headTop: [number, number, number]; tillerHand: [number, number, number]; sheetHand: [number, number, number];
         boomClear: number | null;
+        /**
+         * How far the steering hand's grip point, read from the drawn skeleton, is from the tiller extension
+         * as drawn: zero when the hand is on the rod. Null while the stand-in sailor is shown.
+         */
+        extensionOff: number | null;
+        /** Sideways distance of the top of the cap from the boom's line seen from above, signed; null fore or aft of the boom. */
+        boomAcross: number | null;
+        /** How far the top of the cap is below the underside of the boom, wherever the boom is. */
+        boomBelow: number;
       } | null;
+      /** How the ghost's rigged sailor is drawn; null until there is a ghost and its model has loaded. */
+      ghostSailor: typeof ghost.sailorLook;
     };
   }
 }
 const mastUp = new Vector3();
+const gripAt = new Vector3();
+const rodFrom = new Vector3();
+const rodTo = new Vector3();
 window.__tomtom = {
   quality,
   state: displayedRace,
@@ -315,7 +332,16 @@ window.__tomtom = {
       return {
         rigged: false, seat: 0, hike: 0, duck: 0, swim: 0, rightSteers: 0, x: 0, headTop: [0, 0, 0],
         tillerHand: sailor.tillerHand.toArray(), sheetHand: sailor.sheetHand.toArray(), boomClear: null,
+        extensionOff: null, boomAcross: null, boomBelow: 0,
       };
+    }
+    // The steering grip against the extension rod as the boat model drew it.
+    let extensionOff: number | null = null;
+    if (sailor.steeringGrip(gripAt)) {
+      views[index].extensionRod(rodFrom, rodTo);
+      const rod = rodTo.sub(rodFrom);
+      const along = Math.min(1, Math.max(0, gripAt.sub(rodFrom).dot(rod) / rod.lengthSq()));
+      extensionOff = gripAt.addScaledVector(rod, -along).length();
     }
     // Is the boom over the head, seen from above? Then how far below its underside is the top of the cap?
     const cockpit = cockpitAt(boat.fore);
@@ -323,13 +349,17 @@ window.__tomtom = {
     const sin = Math.sin(boat.boom);
     const cos = Math.cos(boat.boom);
     const along = x * sin + (z - cockpit.mastZ) * cos;
-    const across = Math.abs(x * cos - (z - cockpit.mastZ) * sin);
-    const under = along > 0 && along < cockpit.boomLen && across < 0.1;
+    const side = x * cos - (z - cockpit.mastZ) * sin;
+    const across = Math.abs(side);
+    const beside = along > 0 && along < cockpit.boomLen;
+    const under = beside && across < 0.1;
     return {
       rigged: true, seat: state.seat, hike: state.hike, duck: state.duck, swim: state.swim,
       rightSteers: state.rightSteers, x: state.x, headTop: [x, y, z],
       tillerHand: sailor.tillerHand.toArray(), sheetHand: sailor.sheetHand.toArray(),
       boomClear: under ? cockpit.boomUnderY - y : null,
+      extensionOff, boomAcross: beside ? side : null, boomBelow: cockpit.boomUnderY - y,
     };
   },
+  ghostSailor: ghost.sailorLook,
 };

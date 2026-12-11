@@ -94,13 +94,26 @@ export function seatPose(input: SeatInput, cockpit: Cockpit): SeatPose {
  */
 export function boomThreat(x: number, z: number, top: number, boom: number, cockpit: Cockpit) {
   if (top < cockpit.boomUnderY - 0.02) return 0;
-  // Distance from the head to the boom, seen from above. The boom runs aft from the mast.
+  return 1 - smoothstep(0.24, 0.46, boomDistance(x, z, boom, cockpit));
+}
+
+/** Distance from a point to the boom, seen from above. The boom runs aft from the mast. */
+export function boomDistance(x: number, z: number, boom: number, cockpit: Cockpit) {
   const sin = Math.sin(boom);
   const cos = Math.cos(boom);
   const dz = z - cockpit.mastZ;
   const alongBoom = Math.min(cockpit.boomLen + 0.05, Math.max(0, x * sin + dz * cos));
-  const distance = Math.hypot(x - sin * alongBoom, dz - cos * alongBoom);
-  return 1 - smoothstep(0.24, 0.46, distance);
+  return Math.hypot(x - sin * alongBoom, dz - cos * alongBoom);
+}
+
+/**
+ * How high the top of the head may be with the boom `distance` away, seen from above. Clear of the boom there
+ * is no limit worth the name; as the boom closes in, the ceiling comes down to just under the boom, and is
+ * there before the boom is over the head. Coming down over a distance, not at one, is what lets a late duck
+ * be a quick movement instead of a jump.
+ */
+export function headCeiling(distance: number, cockpit: Cockpit) {
+  return cockpit.boomUnderY - 0.035 + 0.6 * smoothstep(0.3, 0.7, distance);
 }
 
 /** The boom's threat now and a moment ahead at its current rate of swing, so the duck starts early. */

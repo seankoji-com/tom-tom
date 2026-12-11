@@ -43,6 +43,11 @@ export interface SailorOptions {
   dress?: (mesh: Mesh) => void;
   /** Offsets this sailor's glances and breathing from the others'. */
   phase?: number;
+  /**
+   * The sailor will be drawn see-through (the ghost). Its texture then gets an opaque alpha channel: the
+   * model's own texture keeps kit region ids there, which would show as patchy transparency.
+   */
+  seeThrough?: boolean;
 }
 
 export class Sailor {
@@ -60,7 +65,8 @@ export class Sailor {
     if (!sailorModel.url) return;
     loadSailorAsset(sailorModel.url).then((asset) => {
       if (this.disposed) return;
-      this.rigged = new RiggedSailor(asset, kit, cockpitAt, options.phase ?? 0);
+      this.rigged = new RiggedSailor(asset, kit, cockpitAt, options.phase ?? 0, options.seeThrough);
+      // The model arrives after the boat was built and styled, so the boat styles it here, every time.
       options.dress?.(this.rigged.mesh);
       this.group.add(this.rigged.group);
       if (this.standIn) {
@@ -77,6 +83,16 @@ export class Sailor {
   /** True once the rigged model is the one being drawn. */
   get isRigged() {
     return this.rigged !== null;
+  }
+
+  /** The rigged model's mesh, once it is the one being drawn. */
+  get mesh(): Mesh | null {
+    return this.rigged?.mesh ?? null;
+  }
+
+  /** The steering hand's grip point in the boat's frame, from the skeleton as last drawn; null while the stand-in is shown. */
+  steeringGrip(out: Vector3) {
+    return this.rigged?.steeringGrip(out) ?? null;
   }
 
   /** What the rigged sailor is doing this frame, with the top of the cap; null while the stand-in is shown. */

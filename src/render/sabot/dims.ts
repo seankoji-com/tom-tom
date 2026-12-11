@@ -38,6 +38,10 @@ export const RUDDER_MAX = (35 * Math.PI) / 180;
 export const TILLER_LEN = 0.72;
 export const TILLER_Y = 0.43;
 export const EXTENSION_LEN = 0.7;
+/** How much of the tiller extension shows past the steering hand. */
+export const EXTENSION_GRIP = 0.05;
+/** Length the telescopic extension is drawn at when the steering hand is `reach` from its hinge on the tiller. */
+export const extensionDrawn = (reach: number) => Math.min(EXTENSION_LEN, Math.max(0.12, reach + EXTENSION_GRIP));
 
 export const BOARD_Z = -0.37;
 /** How far the centreboard lifts when fully raised. */

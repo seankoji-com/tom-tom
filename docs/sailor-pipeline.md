@@ -80,6 +80,23 @@ The steering hand holds the tiller extension where `boat.ts` draws it, and the f
 mainsheet where the rope runs. Hauling in the sheet pulls that hand back toward the chest. Each hand turns
 so its knuckles lie along what it holds.
 
+The hold on the extension has to be within the arm's reach of the shoulder and within the extension's
+70 cm of the tiller's end. Usually that is by the hip. When the arm cannot reach there, the hold slides
+toward the reachable end of the extension's travel. When even that is out of reach (hiked out or sitting
+forward with the helm hard over), the back leans toward the tiller until the hand is on the extension;
+the lean is found from the solved arm's own shortfall, so it is exact. Halfway through a change of hands
+both hands go to one shared hold.
+
+Each arm is solved afresh every frame, starting from the hold: nothing solved last frame is fed back in.
+Two things are carried between frames, each eased toward where the new frame wants it: which way the
+elbow points and how the hand is turned on the wrist. That keeps the elbow from jumping when its
+preferred direction swings past the arm's own line. A hold passing through the shoulder is kept a
+forearm's length off it.
+
+The boom brings a ceiling down over the head as it closes in, and the hips sink and the back folds under
+that ceiling at a limited pace, so a late duck is a quick movement. Only with the boom already over the
+head do they go all the way in one frame.
+
 The boat model gained a hiking strap (`hull.ts`) for the feet to hook under.
 
 ### Loading and the stand-in
@@ -93,12 +110,20 @@ keeps it if loading fails. `?sailor=standin` forces the stand-in.
 - `tests/sailor.test.ts` (Vitest, no browser): the reach puts a limb's end on a reachable target; pose
   selection for sitting, hiking, crossing, fore and aft, boom threat, change of hands and capsize; the
   model's size, triangle, texture and joint budgets; and the full rig on the real skeleton read from
-  `sailor.glb`. On that skeleton each hand's grip lands within 1 cm of the tiller extension or the sheet.
+  `sailor.glb`. On that skeleton the steering grip, read from the posed bones, lies on the extension as
+  `boat.ts` draws it (`extensionDrawn`), and the other grip within 1 cm of the sheet. Three checks sail
+  the real sim tick by tick: A, W and Left held (the palm stays within 70 cm of the tiller's end), a tack
+  and a gybe through the change of hands, and A and Right for 5 s then the helm centred (the steering
+  forearm never turns more than 30° in a frame).
 - `tests/e2e/sailor.spec.ts` (Playwright, real GPU): screenshots from the `abeam`, `cockpit` and `quarter`
   cameras of sitting, hiking, the duck, the crossing, starboard tack settled, in the water and climbing
   back, saved under `.artifacts/screens/sailor/`. It samples every frame of a tack and a gybe and requires
-  the cap to be below the boom whenever the boom is over it, and it measures the cost of four boats.
-- `window.__tomtom.sailor(i)` reports a boat's sailor as last drawn, including `boomClear`.
+  the cap to be below the boom whenever the boom is over it or crosses it between two frames, with at
+  least one such sample in each. It checks the drawn skeleton's grip against the drawn extension, that the
+  ghost's sailor is see-through with an opaque-alpha texture, and the cost of four boats.
+- `art/sailor/test_mh_source.py`: a download reaches the input cache only after its pinned hash is verified.
+- `window.__tomtom.sailor(i)` reports a boat's sailor as last drawn, including `boomClear` and
+  `extensionOff`; `window.__tomtom.ghostSailor()` reports how the ghost's sailor is drawn.
 
 Measured on 11 December 2026 AEDT in headless Chrome with Metal on an M3 Pro: four boats with rigged
 sailors cost 0.22 to 0.29 ms of CPU per frame (budget 1.0 ms); the least clearance under the boom was 8 cm
@@ -119,8 +144,9 @@ through a tack and 8 cm through a gybe; and the held tiller extension and sheet 
 - There are no normal or roughness maps, no eyelashes and no facial animation. The mouth does not open.
 - One joint curls the four fingers at the knuckles and one at the middle joints; the hands stay closed.
 - The forearm has no twist joint, so a sharply turned wrist shows as a twist at the wrist.
-- With the helm hard over away from a fully hiked sailor the extension is at full length and the arm is
-  straight; the trunk does not lean in to help.
+- The body moves as fast as the sim moves the weight. Hiking held through a tack, the first frames of a
+  capsize and a quick shift across the boat still turn the steering forearm sharply in single frames:
+  33° to 81° in traces of those three cases on 12 December 2026 AEDT. An ordinary tack and gybe stay under 20°.
 - Climbing back in after a capsize, the sailor's back briefly overlaps the foot of the sail while the boat
   is still well over.
 - In a capsize the sailor does not go round to the centreboard. The sim rights the boat in 1.85 s, which

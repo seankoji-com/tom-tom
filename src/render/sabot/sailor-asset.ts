@@ -66,15 +66,17 @@ const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g +
 /**
  * The asset's texture repainted in a kit's colours. The texture's alpha channel names the kit region
  * of each texel; the painted shading is kept by scaling the new colour by the old texel's brightness.
- * Returns null when the kit is the one already painted (Toby's).
+ * The copy's alpha is opaque throughout. Returns null when the kit is the one already painted (Toby's),
+ * unless `opaque` asks for a copy anyway: the asset's own texture still carries the region ids in its alpha,
+ * which a see-through material would read as transparency.
  */
-export function kitTexture(asset: SailorAsset, kit: SailorKit): Texture | null {
+export function kitTexture(asset: SailorAsset, kit: SailorKit, opaque = false): Texture | null {
   const names = Object.keys(asset.regions) as (keyof SailorKit)[];
   const same = names.every((name) => {
     const [r, g, b] = asset.regions[name].base;
     return kit[name] === ((r << 16) | (g << 8) | b);
   });
-  if (same) return null;
+  if (same && !opaque) return null;
   const image = asset.map.image as ImageBitmap;
   const canvas = document.createElement("canvas");
   canvas.width = image.width;
@@ -118,15 +120,17 @@ export class RiggedSailor {
   readonly rig: SailorRig;
   private readonly material: MeshStandardMaterial;
   private readonly ownTexture: Texture | null;
+  private readonly hands: RigMeasures["hands"];
 
-  constructor(asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number) {
+  /** @param opaque give this sailor a texture with an opaque alpha channel, as a see-through material needs */
+  constructor(asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number, opaque = false) {
     this.group = cloneSkinned(asset.scene) as Group;
     let found: SkinnedMesh | null = null;
     this.group.traverse((child: Object3D) => {
       if ((child as SkinnedMesh).isSkinnedMesh) found = child as SkinnedMesh;
     });
     this.mesh = found as unknown as SkinnedMesh;
-    this.ownTexture = kitTexture(asset, kit);
+    this.ownTexture = kitTexture(asset, kit, opaque);
     this.material = asset.material.clone();
     this.material.map = this.ownTexture ?? asset.map;
     this.mesh.material = this.material;
@@ -134,10 +138,23 @@ export class RiggedSailor {
     // The pose is set in the boat's frame, far from the bind pose the bounds were measured in.
     this.mesh.frustumCulled = false;
     this.rig = new SailorRig(this.group, asset.measures, cockpitAt, phase);
+    this.hands = asset.measures.hands;
   }
 
   update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
     this.rig.update(boat, time, dt, tillerTip, sheetBlock);
+  }
+
+  /**
+   * Where the steering hand's grip point is in the boat's frame, read from the skeleton as it was last drawn
+   * (the bones' world matrices), not from the solver's own record of it. For checks.
+   */
+  steeringGrip(out: Vector3) {
+    const side = this.rig.state.rightSteers > 0.5 ? "r" : "l";
+    const hand = this.group.getObjectByName("hand_" + side);
+    if (!hand) return null;
+    out.fromArray(this.hands[side].grip).applyMatrix4(hand.matrixWorld);
+    return this.group.worldToLocal(out);
   }
 
   dispose() {

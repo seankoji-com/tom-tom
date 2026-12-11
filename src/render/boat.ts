@@ -11,7 +11,7 @@ import {
 import type { Boat } from "../sim/boat";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
-  BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
+  BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, extensionDrawn, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
@@ -39,8 +39,20 @@ export interface BoatView {
   group: Group;
   /** The boat's sailor, for checks: whether the rigged model has loaded and what it is doing. */
   sailor: Sailor;
+  /**
+   * Applies `apply` to every mesh of the model, now and whenever another is attached. The rigged sailor
+   * loads after the boat is built, so a look given only to the meshes present at the time would miss it.
+   */
+  style(apply: (mesh: Mesh) => void): void;
+  /** The two ends of the tiller extension as it is drawn, in the boat's frame, for checks. */
+  extensionRod(from: Vector3, to: Vector3): void;
   update(boat: Boat, frame: BoatFrame): void;
   dispose(): void;
+}
+
+export interface BoatOptions {
+  /** The model will be drawn see-through, as the personal-best ghost is. */
+  seeThrough?: boolean;
 }
 
 // Textures shared by every boat are made once and kept for the life of the page.
@@ -62,7 +74,7 @@ const apex = new Vector3();
 const tail = new Vector3(...SHEET_TAIL);
 const aim = new Vector3();
 
-export function createBoatModel(livery: Livery, quality: Quality): BoatView {
+export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
   const tomtom = livery.kind === "tomtom";
   const high = quality === "high";
   const serial = built++;
@@ -142,12 +154,16 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   rig.add(ropes.mesh);
 
   const kit: SailorKit = tomtom ? TOBY_KIT : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
-  // The rigged sailor loads after the boat is built, so it is given the boat's draw settings when it arrives.
+  // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
+  // asked for through style(), when it arrives.
+  const styles: ((mesh: Mesh) => void)[] = [];
   const sailor = new Sailor(kit, {
     phase: serial * 2.3,
+    seeThrough: options.seeThrough,
     dress(mesh) {
       mesh.renderOrder = -2;
       dimSkyLight(mesh);
+      for (const apply of styles) apply(mesh);
     },
   });
   rig.add(sailor.group);
@@ -185,6 +201,16 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   return {
     group,
     sailor,
+    style(apply) {
+      styles.push(apply);
+      group.traverse((child) => {
+        if (child instanceof Mesh) apply(child);
+      });
+    },
+    extensionRod(from, to) {
+      from.copy(extension.position);
+      to.set(0, extension.scale.y * EXTENSION_LEN, 0).applyQuaternion(extension.quaternion).add(from);
+    },
     update(boat, frame) {
       const { time, dt } = frame;
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
@@ -245,7 +271,7 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
       else aim.copy(UP);
       extension.position.copy(tillerTip);
       extension.quaternion.setFromUnitVectors(UP, aim);
-      extension.scale.y = Math.min(EXTENSION_LEN, Math.max(0.12, reach + 0.05)) / EXTENSION_LEN;
+      extension.scale.y = extensionDrawn(reach) / EXTENSION_LEN;
 
       // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
       const taut = smoothstep(0.14, 0.55, boat.sheetLoad);

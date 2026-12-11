@@ -3,14 +3,17 @@
 import { readFileSync } from "node:fs";
 import { Bone, Object3D, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, MAST_Z, RUDDER_Z, SHEET_MID, TILLER_LEN, TILLER_Y } from "../src/render/sabot/dims";
-import { TOBY_KIT } from "../src/render/sabot/sailor";
+import {
+  BOOM_LEN, BOOM_Y, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_MID, TILLER_LEN, TILLER_Y,
+} from "../src/render/sabot/dims";
+import { cockpitAt, TOBY_KIT } from "../src/render/sabot/sailor";
 import { aimRotation, solveTwoBone } from "../src/render/sabot/sailor-ik";
 import {
   boomSideSoon, boomSweepThreat, boomThreat, capsizeRoll, inWater, rightHandSteers, seatPose, SEATED_WEIGHT, type Cockpit,
 } from "../src/render/sabot/sailor-pose";
 import { SailorRig, type RigMeasures } from "../src/render/sabot/sailor-rig";
 import { makeBoat, type Boat } from "../src/sim/boat";
+import { applyEvent, createRace, stepRace, TICK, type InputEvent, type Key } from "../src/sim/race";
 
 // Cockpit measures at the sailor's station, as src/render/sabot/sailor.ts derives them from the hull lines.
 const cockpit: Cockpit = {
@@ -69,6 +72,62 @@ function rigFor(change: Partial<Boat>, seconds = 2) {
   /** Where the hand's grip point is, from the posed bones alone. */
   const grip = (side: "l" | "r") => new Vector3().fromArray(measures.hands[side].grip).applyMatrix4(joint("hand_" + side).matrixWorld);
   return { rig, boat, at, grip, tillerTip, sheetBlock, joint };
+}
+
+const down = (key: Key, tick: number): InputEvent => ({ tick, type: "down", key });
+const up = (key: Key, tick: number): InputEvent => ({ tick, type: "up", key });
+/** The sim's "Go!" tick in a learn race; the boats start sailing on the next one. */
+const GO = 163;
+
+/** What the boat model draws and the rig holds on one sim tick. */
+interface Sailed {
+  tick: number;
+  boat: Boat;
+  rig: SailorRig;
+  tillerTip: Vector3;
+  /** Where a hand's grip point is, from the posed bones alone. */
+  grip: (side: "l" | "r") => Vector3;
+  /** A joint's rotation in the boat's frame. */
+  turned: (name: string) => Quaternion;
+}
+
+/**
+ * Sails a learn race from its opening state with a key script and poses the rig on every 60 Hz tick,
+ * with the same tiller and boom points src/render/boat.ts gives it.
+ */
+function sail(script: InputEvent[], ticks: number, each: (seen: Sailed) => void) {
+  const { root, joint } = skeleton();
+  const rig = new SailorRig(root, measures, cockpitAt);
+  const race = createRace();
+  const tillerTip = new Vector3();
+  const sheetBlock = new Vector3();
+  for (let i = 0; i < ticks; i++) {
+    for (const event of script) if (event.tick === race.tick) applyEvent(race, event);
+    stepRace(race, TICK);
+    const boat = race.boat;
+    const helm = boat.steer * RUDDER_MAX;
+    tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
+    sheetBlock.set(Math.sin(boat.boom) * SHEET_MID, BOOM_Y - 0.075, MAST_Z + Math.cos(boat.boom) * SHEET_MID);
+    rig.update(boat, i * TICK, TICK, tillerTip, sheetBlock);
+    root.updateMatrixWorld(true);
+    each({
+      tick: race.tick, boat, rig, tillerTip,
+      grip: (side) => new Vector3().fromArray(measures.hands[side].grip).applyMatrix4(joint("hand_" + side).matrixWorld),
+      turned: (name) => joint(name).getWorldQuaternion(new Quaternion()),
+    });
+  }
+}
+
+/**
+ * How far a grip point is from the tiller extension as src/render/boat.ts draws it: a rod from the tiller's
+ * end toward the published steering hand, `extensionDrawn` long. Zero when the grip is on the rod.
+ */
+function offExtension(grip: Vector3, tillerTip: Vector3, tillerHand: Vector3) {
+  const aim = tillerHand.clone().sub(tillerTip);
+  const drawn = extensionDrawn(aim.length());
+  aim.normalize();
+  const along = Math.min(drawn, Math.max(0, grip.clone().sub(tillerTip).dot(aim)));
+  return grip.distanceTo(tillerTip.clone().addScaledVector(aim, along));
 }
 
 describe("two-bone reach", () => {
@@ -235,20 +294,113 @@ describe("shipped model", () => {
 });
 
 describe("rig on the real skeleton", () => {
-  it("holds the tiller extension and the sheet: each grip within 1 cm of where the gear is", () => {
-    for (const change of [{}, { weight: 0.42, tack: "starboard" as const, boom: -0.4 }, { weight: -1 }, { fore: 0.8 }, { steer: 0.6 }]) {
-      const { rig, grip } = rigFor(change);
+  it("holds the tiller extension as it is drawn, and the sheet: each grip within 1 cm of the gear", () => {
+    for (const change of [
+      {}, { weight: 0.42, tack: "starboard" as const, boom: -0.4 }, { weight: -1 }, { fore: 0.8 }, { steer: 0.6 },
+      { weight: -1, fore: 1, steer: -1 }, { weight: 1, fore: 1, steer: 1, tack: "starboard" as const, boom: -0.4 },
+    ]) {
+      const { rig, grip, tillerTip } = rigFor(change);
       const steering = rig.state.rightSteers > 0.5 ? "r" : "l";
       const sheeting = steering === "r" ? "l" : "r";
-      expect(grip(steering).distanceTo(rig.tillerHand)).toBeLessThan(0.01);
+      // On the rod the boat model draws, not merely where the rig says the hand is.
+      expect(offExtension(grip(steering), tillerTip, rig.tillerHand)).toBeLessThan(0.01);
       expect(grip(sheeting).distanceTo(rig.sheetHand)).toBeLessThan(0.01);
     }
   });
 
-  it("keeps the grip within the tiller extension's length of the tiller", () => {
-    for (const steer of [-1, -0.5, 0, 0.5, 1]) {
-      const { rig, tillerTip } = rigFor({ steer });
-      expect(rig.tillerHand.distanceTo(tillerTip)).toBeLessThanOrEqual(EXTENSION_LEN);
+  it("keeps the grip within the tiller extension's length of the tiller, wherever the sailor sits", () => {
+    let furthest = 0;
+    for (const weight of [-1, -0.7, -0.42, 0.42, 0.7, 1]) {
+      for (const fore of [-1, 0, 1]) {
+        for (const steer of [-1, -0.5, 0, 0.5, 1]) {
+          const { rig, grip, tillerTip } = rigFor({ weight, fore, steer, tack: weight > 0 ? "starboard" : "port", boom: weight > 0 ? -0.4 : 0.4 }, 1);
+          const steering = rig.state.rightSteers > 0.5 ? "r" : "l";
+          furthest = Math.max(furthest, grip(steering).distanceTo(tillerTip));
+          expect(offExtension(grip(steering), tillerTip, rig.tillerHand)).toBeLessThan(0.01);
+        }
+      }
+    }
+    expect(furthest).toBeLessThanOrEqual(EXTENSION_LEN);
+  });
+
+  // Review finding: holding A, W and Left from the opening state left the steering palm 81.4 cm from the
+  // tiller's end, 11.4 cm past the end of the 70 cm extension.
+  it("keeps hold of the extension hiked out and forward with the helm hard over (A, W and Left held)", () => {
+    let worst = 0;
+    let furthest = 0;
+    let at = 0;
+    sail([down("a", 0), down("w", 0), down("ArrowLeft", 0)], 400, ({ tick, rig, grip, tillerTip }) => {
+      const steering = rig.state.rightSteers > 0.5 ? "r" : "l";
+      const off = offExtension(grip(steering), tillerTip, rig.tillerHand);
+      furthest = Math.max(furthest, grip(steering).distanceTo(tillerTip));
+      if (off > worst) {
+        worst = off;
+        at = tick;
+      }
+    });
+    console.log(`A+W+Left: palm at most ${(furthest * 100).toFixed(1)} cm from the tiller's end; worst gap to the drawn extension ${(worst * 100).toFixed(1)} cm at ${(at * TICK).toFixed(2)} s`);
+    expect(furthest).toBeLessThanOrEqual(EXTENSION_LEN);
+    expect(worst).toBeLessThan(0.005);
+  });
+
+  it("keeps the steering hand on the drawn extension through a tack and a gybe, the change of hands included", () => {
+    const T0 = GO + 470;
+    const scripts = {
+      tack: [down("ArrowLeft", T0), up("ArrowLeft", T0 + 200)],
+      gybe: [down("ArrowRight", T0), up("ArrowRight", T0 + 330)],
+    };
+    for (const [name, script] of Object.entries(scripts)) {
+      let worst = 0;
+      let at = "";
+      let changing = 0;
+      sail(script, T0 + 600, ({ boat, rig, grip, tillerTip }) => {
+        if (rig.state.swim > 0.01) return;
+        const steering = rig.state.rightSteers > 0.5 ? "r" : "l";
+        if (rig.state.rightSteers > 0.02 && rig.state.rightSteers < 0.98) changing++;
+        const off = offExtension(grip(steering), tillerTip, rig.tillerHand);
+        if (off > worst) {
+          worst = off;
+          at = `${(rig.tillerHand.distanceTo(tillerTip) * 100).toFixed(1)} cm from the tiller's end, seat ${rig.state.seat.toFixed(2)}, duck ${rig.state.duck.toFixed(2)}, right steers ${rig.state.rightSteers.toFixed(2)}, helm ${boat.steer.toFixed(2)}`;
+        }
+      });
+      console.log(`${name}: steering grip at most ${(worst * 1000).toFixed(1)} mm off the drawn extension (${at}); ${changing} frames changing hands`);
+      expect(changing).toBeGreaterThan(20); // the hands did change over
+      expect(worst).toBeLessThan(0.005);
+    }
+  });
+
+  // Review finding: after A and Right for 5 s, centring the helm with A still held, the steering forearm
+  // turned more than 90° from one 60 Hz frame to the next, over and over.
+  it("never snaps the steering arm from frame to frame (A and Right for 5 s, then the helm centred)", () => {
+    for (const from of [GO, GO + 7, 400]) {
+      let worst = 0;
+      let at = 0;
+      let flips = 0;
+      let last: Quaternion | null = null;
+      let lastSide = "";
+      sail(
+        [down("a", from), down("ArrowRight", from), up("ArrowRight", from + 300), down("c", from + 300), up("c", from + 302)],
+        from + 700,
+        ({ tick, rig, turned }) => {
+          const steering = rig.state.rightSteers > 0.5 ? "r" : "l";
+          const now = turned("forearm_" + steering);
+          // Aboard, and the same hand as last frame: a capsize or a change of hands is a different movement.
+          if (last && steering === lastSide && rig.state.swim < 0.01) {
+            const turn = now.angleTo(last);
+            if (turn > Math.PI / 2) flips++;
+            if (turn > worst) {
+              worst = turn;
+              at = tick;
+            }
+          }
+          last = now;
+          lastSide = steering;
+        },
+      );
+      console.log(`A+Right from tick ${from}: steering forearm turned at most ${((worst * 180) / Math.PI).toFixed(1)}° in a frame (tick ${at}); frames over 90°: ${flips}`);
+      expect(flips).toBe(0);
+      // The sim centres the rudder in one tick, so the tiller's end jumps 41 cm; nothing else moves the arm this fast.
+      expect(worst).toBeLessThan((30 * Math.PI) / 180);
     }
   });
 

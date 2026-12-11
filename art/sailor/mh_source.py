@@ -9,7 +9,9 @@ checks the pinned SHA-256, so a changed file stops the build.
 import hashlib
 import http.client
 import json
+import os
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -53,8 +55,30 @@ INPUT_FILES = {
 _read = {}
 
 
+def _publish(path, data):
+    """Puts a verified download in the cache by an atomic rename, so no reader sees part of a file."""
+    handle, partial = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + '.', suffix='.part')
+    try:
+        with os.fdopen(handle, 'wb') as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(partial, path)
+    except BaseException:
+        try:
+            os.unlink(partial)
+        except OSError:
+            pass
+        raise
+
+
 def fetch(name):
-    """Downloads one input from the pinned commit if it is not in the cache."""
+    """Downloads one input from the pinned commit if it is not in the cache.
+
+    A download is checked against the pinned SHA-256 before it goes into the cache. A response a
+    proxy ended early without an error, or any other altered body, is thrown away and fetched
+    again; it never becomes the cached file.
+    """
     path = INPUT_DIR / name
     if not path.exists():
         INPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -76,7 +100,12 @@ def fetch(name):
             except OSError as caught:
                 error = caught
                 continue
-            path.write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            if digest != INPUT_FILES[name][2]:
+                error = RuntimeError('download differs from its pinned hash (%s, %d bytes)' % (digest, len(data)))
+                data = b''
+                continue
+            _publish(path, data)
             return path
         raise RuntimeError('could not fetch %s: %s' % (name, error))
     return path
