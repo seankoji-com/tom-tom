@@ -1,16 +1,17 @@
 // Canvas-generated textures for the Sabot: hull livery atlas, sail cloth and rope.
 // Everything is drawn procedurally at load, so no image files ship with the boat.
 import { CanvasTexture, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import { INK_DARK, inkFor, mixHex, parseHex } from "./colour";
 import { LOA, SAIL, sailChord, seeded } from "./dims";
 
-function makeCanvas(width: number, height: number) {
+export function makeCanvas(width: number, height: number) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   return [canvas, canvas.getContext("2d")!] as const;
 }
 
-function finish(canvas: HTMLCanvasElement): Texture {
+export function finish(canvas: HTMLCanvasElement): Texture {
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.minFilter = LinearMipmapLinearFilter;
@@ -20,9 +21,9 @@ function finish(canvas: HTMLCanvasElement): Texture {
 
 // ── Hull atlas ───────────────────────────────────────────────────────────────
 // 2048 × 1024. Rows from the top: starboard topsides, port topsides, timber grain, plain white.
-const ATLAS_W = 2048;
-const ATLAS_H = 1024;
-const STRIP_H = 384;
+export const ATLAS_W = 2048;
+export const ATLAS_H = 1024;
+export const STRIP_H = 384;
 const TIMBER_Y = 768;
 const TIMBER_H = 192;
 
@@ -48,8 +49,8 @@ export const ATLAS = {
 };
 
 /** Slant height of the topsides the livery strip is stretched over. */
-const TOPSIDE_HEIGHT = 0.36;
-const HULL_PPM = ATLAS_W / LOA;
+export const TOPSIDE_HEIGHT = 0.36;
+export const HULL_PPM = ATLAS_W / LOA;
 
 function drawSplash(ctx: CanvasRenderingContext2D, random: () => number) {
   // Red-orange paint splash built from blocky fragments, like the vinyl on the real boat.
@@ -143,7 +144,7 @@ function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: 
   ctx.restore();
 }
 
-function drawTimber(ctx: CanvasRenderingContext2D) {
+export function drawTimber(ctx: CanvasRenderingContext2D) {
   const random = seeded(41);
   const base = ctx.createLinearGradient(0, TIMBER_Y, 0, TIMBER_Y + TIMBER_H);
   base.addColorStop(0, "#a8692f");
@@ -163,7 +164,10 @@ function drawTimber(ctx: CanvasRenderingContext2D) {
   }
 }
 
-/** Atlas for the hull material. Only Tom Tom carries the decals; rivals share the plain one. */
+/**
+ * Atlas for the hull material: Tom Tom's with its decals, or a plain one. A rival painted as a club boat has
+ * its own atlas of the same layout (./livery.ts).
+ */
 export function hullAtlas(tomtom: boolean): Texture {
   const [canvas, ctx] = makeCanvas(ATLAS_W, ATLAS_H);
   ctx.fillStyle = "#ffffff";
@@ -186,7 +190,15 @@ export interface SailArt {
   number: string;
   /** Tom Tom's full dress: class badge, NZ, MC Sails badge, blue tape, window. */
   full: boolean;
+  /**
+   * Cloth colour, "#rrggbb", for a coloured sail. The cloth stays as see-through as the plain laminate, and
+   * the numbers are printed in whichever of black and white reads better on it. Plain silver-white when absent.
+   */
+  cloth?: string;
 }
+
+/** The plain laminate's colour. */
+const LAMINATE = "#dde2e6";
 
 export function sailTexture(art: SailArt): Texture {
   const scale = art.full ? 1 : 0.5;
@@ -214,9 +226,20 @@ export function sailTexture(art: SailArt): Texture {
     ctx.stroke();
   };
 
-  // Laminate: translucent silver-white film.
+  // Coloured cloth keeps its own colour in the doubled and reinforced parts, a little paler; only the tape
+  // down the leech stays white.
+  const cloth = art.cloth ?? LAMINATE;
+  const tinted = art.cloth !== undefined;
+  const pale = (toward: number, alpha: number, plain: string) => {
+    if (!tinted) return plain;
+    const [r, g, b] = parseHex(mixHex(cloth, "#ffffff", toward));
+    return `rgba(${r},${g},${b},${alpha})`;
+  };
+  const ink = tinted ? inkFor(cloth) : "#121214";
+
+  // Laminate: translucent film, silver-white unless the sail is a coloured one.
   ctx.globalAlpha = 0.93;
-  ctx.fillStyle = "#dde2e6";
+  ctx.fillStyle = cloth;
   ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 1;
   // Crinkles catch the light in irregular facets.
@@ -257,14 +280,14 @@ export function sailTexture(art: SailArt): Texture {
   // Radial panel seams fanning from the clew, as on the real sail.
   ctx.lineCap = "round";
   for (const height of [0.45, 0.95, 1.5, 2.1, 2.7]) {
-    ctx.strokeStyle = "rgba(255,255,255,0.6)";
+    ctx.strokeStyle = tinted ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.6)";
     ctx.lineWidth = 5 * scale;
     line([SAIL.foot, 0.02], [0.04, height]);
     ctx.strokeStyle = "rgba(120,132,145,0.22)";
     ctx.lineWidth = 1.5 * scale;
     line([SAIL.foot, 0.035], [0.04, height + 0.012]);
   }
-  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.strokeStyle = tinted ? "rgba(255,255,255,0.26)" : "rgba(255,255,255,0.5)";
   ctx.lineWidth = 4 * scale;
   line([0.1, SAIL.luff], [0.62, 0.06]);
 
@@ -282,14 +305,14 @@ export function sailTexture(art: SailArt): Texture {
   ctx.stroke();
 
   // Luff sleeve: a doubled band of cloth around the mast.
-  ctx.fillStyle = "rgba(250,251,252,0.97)";
+  ctx.fillStyle = pale(0.16, 0.97, "rgba(250,251,252,0.97)");
   ctx.fillRect(X(0.085), 0, 0.085 * ppmX, H);
   ctx.strokeStyle = "rgba(130,140,150,0.35)";
   ctx.lineWidth = 2 * scale;
   line([0.085, 0], [0.085, SAIL.luff]);
 
   // Corner reinforcement patches.
-  ctx.fillStyle = "rgba(250,250,251,0.75)";
+  ctx.fillStyle = pale(0.28, 0.8, "rgba(250,250,251,0.75)");
   for (const [corner, size] of [[SAIL.foot, 0.42], [0, 0.34]] as const) {
     const dir = corner === 0 ? 1 : -1;
     ctx.beginPath();
@@ -300,7 +323,7 @@ export function sailTexture(art: SailArt): Texture {
     ctx.fill();
   }
   // Head patch with its white tape.
-  ctx.fillStyle = "rgba(251,251,250,0.98)";
+  ctx.fillStyle = pale(0.3, 0.98, "rgba(251,251,250,0.98)");
   ctx.beginPath();
   ctx.moveTo(X(0), Y(SAIL.luff + 0.03));
   ctx.lineTo(X(SAIL.head + 0.03), Y(SAIL.luff + 0.03));
@@ -315,7 +338,7 @@ export function sailTexture(art: SailArt): Texture {
   // Battens in their pockets, running in from the leech.
   for (const v of [0.3, 0.56, 0.8]) {
     place(sailChord(v) - 0.01, v * SAIL.luff, 0.2, () => {
-      ctx.fillStyle = "rgba(252,252,250,1)";
+      ctx.fillStyle = pale(0.36, 1, "rgba(252,252,250,1)");
       ctx.strokeStyle = "rgba(150,158,166,0.7)";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -336,8 +359,15 @@ export function sailTexture(art: SailArt): Texture {
       ctx.font = '900 176px "Helvetica Neue", Arial, sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#121214";
       ctx.scale(0.92, 1);
+      if (tinted) {
+        // A hairline of the other ink keeps the figures' edges crisp where the cloth is mid-toned.
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = ink === INK_DARK ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)";
+        ctx.strokeText(art.number, 0, 0);
+      }
+      ctx.fillStyle = ink;
       ctx.fillText(art.number, 0, 0);
     }, mirror);
   numbers(0.47, 1.82, false);

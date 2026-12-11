@@ -8,6 +8,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import type { Boat } from "../../sim/boat";
 import type { Vector3 } from "three";
 import type { Cockpit } from "./sailor-pose";
+import { SharedCache } from "./shared-cache";
 import { SailorRig, type RigMeasures } from "./sailor-rig";
 
 /** Colours of the gear a sailor wears, as sRGB hex. */
@@ -113,6 +114,20 @@ export function kitTexture(asset: SailorAsset, kit: SailorKit, opaque = false): 
   return texture;
 }
 
+/** A kit texture shared by key; null stands for the model's own texture, which is never disposed here. */
+class SharedKit {
+  constructor(readonly texture: Texture | null) {}
+  dispose() {
+    this.texture?.dispose();
+  }
+}
+
+/**
+ * Kit textures by key (a roster boat and seat), shared so a boat racing again does not repaint its sailors.
+ * A few that nobody is wearing are kept: a club fleet and the learn fleet between them.
+ */
+export const kitTextures = new SharedCache<SharedKit>(9);
+
 /** One rigged sailor in a boat: a copy of the shared model wearing its own kit. */
 export class RiggedSailor {
   readonly group: Group;
@@ -120,24 +135,35 @@ export class RiggedSailor {
   readonly rig: SailorRig;
   private readonly material: MeshStandardMaterial;
   private readonly ownTexture: Texture | null;
+  private readonly kitKey: string | undefined;
   private readonly hands: RigMeasures["hands"];
 
-  /** @param opaque give this sailor a texture with an opaque alpha channel, as a see-through material needs */
-  constructor(asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number, opaque = false) {
+  /**
+   * @param options.opaque give this sailor a texture with an opaque alpha channel, as a see-through material needs
+   * @param options.crew the second child in a two-up boat (see SailorRig)
+   * @param options.key names the kit texture in the cache shared between boats; one of this sailor's own when absent
+   */
+  constructor(
+    asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number,
+    options: { opaque?: boolean; crew?: boolean; key?: string } = {},
+  ) {
     this.group = cloneSkinned(asset.scene) as Group;
     let found: SkinnedMesh | null = null;
     this.group.traverse((child: Object3D) => {
       if ((child as SkinnedMesh).isSkinnedMesh) found = child as SkinnedMesh;
     });
     this.mesh = found as unknown as SkinnedMesh;
-    this.ownTexture = kitTexture(asset, kit, opaque);
+    this.kitKey = options.key;
+    this.ownTexture = options.key === undefined
+      ? kitTexture(asset, kit, options.opaque)
+      : kitTextures.acquire(options.key, () => new SharedKit(kitTexture(asset, kit, options.opaque))).texture;
     this.material = asset.material.clone();
     this.material.map = this.ownTexture ?? asset.map;
     this.mesh.material = this.material;
     this.mesh.castShadow = true;
     // The pose is set in the boat's frame, far from the bind pose the bounds were measured in.
     this.mesh.frustumCulled = false;
-    this.rig = new SailorRig(this.group, asset.measures, cockpitAt, phase);
+    this.rig = new SailorRig(this.group, asset.measures, cockpitAt, phase, options.crew);
     this.hands = asset.measures.hands;
   }
 
@@ -159,7 +185,8 @@ export class RiggedSailor {
 
   dispose() {
     this.material.dispose();
-    this.ownTexture?.dispose();
+    if (this.kitKey === undefined) this.ownTexture?.dispose();
+    else kitTextures.release(this.kitKey);
     this.mesh.skeleton.dispose();
   }
 }

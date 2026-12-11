@@ -99,6 +99,18 @@ head do they go all the way in one frame.
 
 The boat model gained a hiking strap (`hull.ts`) for the feet to hook under.
 
+### Seats and kit
+
+A sailor has a seat (`cockpitFor` in `sailor.ts`). `helm` sails alone. The two-up boat (Just Cruisin) has a
+`crew` forward of the thwart and a `helm-two-up` at the after end of the cockpit; each makes 30% of the
+sim's fore-and-aft movement, and neither comes forward to cross the boat, so they keep clear of each other
+and of the mast. The crew is the same rig with `crew` set: it sits, hikes, ducks and swims from the same
+sim state, holds neither the extension nor the sheet, and rests its hands on its knees.
+
+A roster boat's sailors wear its life jacket colour (`kitFor` in `livery.ts`), with a cap and sleeves that
+are the same for that boat every time. Their repainted textures are cached by boat and seat
+(`kitTextures` in `sailor-asset.ts`), so a boat that races again is not repainted.
+
 ### Loading and the stand-in
 
 `Sailor` (`sailor.ts`) keeps the interface the boat model already used: `group`, `update`, `tillerHand`,

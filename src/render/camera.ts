@@ -79,6 +79,12 @@ const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; loo
   portquarter: { right: -2.6, up: 1.5, back: 3.2, lookUp: 0.75 },
   cockpit: { right: 1.5, up: 1.9, back: 1.9, lookUp: 0.3 },
   bow: { right: -1.6, up: 1.1, back: -3.6, lookUp: 0.8 },
+  // Close on one side for a livery: the name on the hull and the number on the sail both in view.
+  livery: { right: 3.5, up: 1.0, back: 0.25, lookUp: 1.38 },
+  portlivery: { right: -3.5, up: 1.0, back: 0.25, lookUp: 1.38 },
+  // Closer still, on the painted name.
+  name: { right: 2.1, up: 0.55, back: 0.2, lookUp: 0.3 },
+  portname: { right: -2.1, up: 0.55, back: 0.2, lookUp: 0.3 },
 };
 
 export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat) {

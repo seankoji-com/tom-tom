@@ -25,7 +25,16 @@ export interface Cockpit {
   boomUnderY: number;
   mastZ: number;
   boomLen: number;
+  /**
+   * How this seat gets across the boat, where it differs from a helm sailing alone (the defaults).
+   * `ahead`: how far forward of the seat the sailor crosses, metres (0.2: clear of the tiller's swing).
+   * `hip`: height of the hips above the floor while crossing. `pitch`: how far the back folds forward, radians.
+   */
+  crossing?: { ahead: number; hip: number; pitch: number };
 }
+
+/** How a helm sailing alone crosses the boat. */
+export const HELM_CROSSING = { ahead: 0.2, hip: 0.19, pitch: DUCK_PITCH } as const;
 
 export interface SeatInput {
   /** Athwartships weight, −1 port … 1 starboard. */
@@ -57,8 +66,6 @@ export interface SeatPose {
 
 /** Height of the hip joint above whatever the sailor sits on. */
 const HIP_ABOVE_SEAT = 0.1;
-/** Height of the hips above the floor when crouched in the middle of the boat. */
-const CROUCH_HIP = 0.19;
 const SEAT_FACING = 0.96; // 55° from the bow: side-on, angled a little forward
 const HIKE_FACING = 1.2;
 
@@ -74,14 +81,15 @@ export function seatPose(input: SeatInput, cockpit: Cockpit): SeatPose {
   const x = side * lerp(seatX * slide, hikeX, hike);
   // Up onto the gunwale only at the end of the slide across.
   const up = smoothstep(0.16, SEATED_WEIGHT - 0.02, out);
-  const y = lerp(cockpit.floorY + CROUCH_HIP, cockpit.sheerY + HIP_ABOVE_SEAT, up);
-  // In the middle the sailor is forward of the tiller's end, so it can swing behind.
-  const z = cockpit.seatZ - input.fore * 0.24 - 0.2 * (1 - seat);
+  const crossing = cockpit.crossing ?? HELM_CROSSING;
+  const y = lerp(cockpit.floorY + crossing.hip, cockpit.sheerY + HIP_ABOVE_SEAT, up);
+  // In the middle the helm is forward of the tiller's end, so it can swing behind.
+  const z = cockpit.seatZ - input.fore * 0.24 - crossing.ahead * (1 - seat);
   return {
     side, seat, hike, x, y, z,
     facing: lerp(0, lerp(SEAT_FACING, HIKE_FACING, hike), seat),
     leanOut: 0.68 * hike,
-    leanForward: lerp(DUCK_PITCH, lerp(0.2, 0.06, hike), seat),
+    leanForward: lerp(crossing.pitch, lerp(0.2, 0.06, hike), seat),
   };
 }
 

@@ -136,6 +136,16 @@ The owner supplied the club's Sabot list on 2026-12-11 (20 boats; attachment `94
 
 Waits for M3 (boat model and sailor are being edited) and M5c (rival pilots and race loop) so edits don't collide.
 
+Status (2026-12-12): sim, HUD and art built. Art (Fable 5.2, not yet reviewed by another model family):
+
+- **What is painted.** Each rival model takes its look from the roster's `livery`: tinted sailcloth, as see-through as the plain laminate, with the sail number in whichever of black and white reads better on it; the hull colour; the name on both sides of the hull in its `nameArt` style and `nameColour`; and the life jacket on its sailor. Tom Tom keeps its photographed livery.
+- **Lettering and simple motifs only.** The 19 styles are in `src/render/sabot/livery.ts`: words in a system typeface plus a generic shape (flames, a shield, a koru, notes, a monkey face, bolts, a comic burst, paw prints, a manta, a swordfish, a setting sun, a snake, stencil bridges, stripes, a fingerprint, a swash, a beam). No logos or characters; a test checks that the only text drawn is the boat's own name.
+- **Two-up.** Just Cruisin carries two sailors. The second child sits forward of the thwart, moves across and ducks with the boat, and hikes when the helm does, hands on knees. Rival helms sit out to windward but never ask for full hiking, so the pair is only seen hiked right out through the art-check hook.
+- **Textures.** A rival's hull atlas is 1024 × 512 (Tom Tom's layout at half size) and its sail 512 × 1024. Hull, sail and sailor-kit textures are cached per roster boat and counted by use: `syncRivalViews` builds the new models before letting go of the old, boats in both fleets keep theirs, and textures nobody uses are kept for the next race up to a cap, then disposed.
+- **Measured** on 12 December 2026 AEDT, headless Chrome with Metal on an M3 Pro: the six-boat club fleet with the two-up boat costs 0.02 to 0.04 ms more CPU per frame painted than plain over two runs (budget 0.3 ms); over eight different club line-ups 48 hull and sail textures were painted and 22 freed, and the GPU held at most 60 textures against 44 with the first fleet.
+- **Checks.** `tests/livery.test.ts` and `tests/e2e/liveries.spec.ts`, which also saves close-ups of every boat under `.artifacts/screens/liveries/`. Art checks: `?debugCam=portlivery&debugBoat=2`, `window.__tomtom.dress([...names])` and `?liveries=off`.
+- **Limits.** Typefaces are whatever the device has (Impact, Snell Roundhand, Marker Felt and the like on Apple devices, with fallbacks), so lettering differs between platforms. In a tack the two-up boat's helm and crew cross at the same moment and can overlap for a few frames.
+
 ## Open items
 
 - M3 and M4 in flight; each gets a cross-family review, then a merge and full re-check here.
