@@ -326,6 +326,15 @@ export function buildHull(hullColour: Color, stations: number): HullParts {
   // A coil of the same line stowed by the mast.
   soft.add(new TorusGeometry(0.07, 0.009, 6, 20).rotateX(Math.PI / 2), YELLOW, at(0.14, deckY(-0.82) + 0.006, -0.82));
   soft.add(new TorusGeometry(0.058, 0.009, 6, 20).rotateX(Math.PI / 2), YELLOW, at(0.146, deckY(-0.82) + 0.02, -0.815));
+  // Hiking strap: webbing along the centreline from under the thwart to the stern tank, clear of the floor
+  // so the sailor's feet hook under it.
+  const strapFrom = new Vector3(0, floorAt(THWART_Z + 0.1) + 0.115, THWART_Z + 0.1);
+  const strapTo = new Vector3(0, floorAt(0.8) + 0.07, 0.8);
+  const strapRun = strapTo.clone().sub(strapFrom);
+  soft.add(
+    new BoxGeometry(0.042, 0.005, strapRun.length()), 0x1d2026,
+    new Matrix4().makeRotationX(-Math.atan2(strapRun.y, strapRun.z)).setPosition(strapFrom.add(strapTo).multiplyScalar(0.5)),
+  );
   // Mainsheet tail lying in the bottom of the boat.
   soft.add(new TorusGeometry(0.075, 0.009, 6, 18).rotateX(Math.PI / 2), 0xe9eaec, at(SHEET_TAIL[0], SHEET_TAIL[1], SHEET_TAIL[2]));
 

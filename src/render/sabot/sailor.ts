@@ -1,27 +1,108 @@
-// Sailor placeholder, to be replaced by the rigged MakeHuman Toby in M3.
-// A stylised ten-year-old (about 1.38 m) built from capsules. There is no skeleton:
-// each frame the joints are solved in the boat's frame and the limb meshes are laid between them.
+// The sailor in each boat.
+//
+// `Sailor` is what the boat model uses. It shows the rigged, skinned sailor (public/sailor.glb, posed by
+// ./sailor-rig.ts) once that has loaded, and until then, or if loading fails, the capsule-built
+// `ProceduralSailor` below. That stand-in has no skeleton: each frame its joints are solved in the
+// boat's frame and the limb meshes are laid between them.
 import {
   BoxGeometry, CapsuleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
   SphereGeometry, Vector3, type BufferGeometry,
 } from "three";
 import type { Boat } from "../../sim/boat";
-import { BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
-import { Bucket, floorAt, sheer, stationAt } from "./hull";
+import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
+import { beam, Bucket, floorAt, sheer, stationAt } from "./hull";
+import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
+import type { Cockpit } from "./sailor-pose";
+import type { SailorState } from "./sailor-rig";
 
-export interface SailorKit {
-  jacket: number;
-  straps: number;
-  cap: number;
-  sleeves: number;
-  cuffs: number;
-  shorts: number;
-}
+export type { SailorKit } from "./sailor-asset";
 
-/** Toby: grey cap, red life jacket with black straps, navy long sleeves, orange cuffs. */
+/**
+ * Toby: grey cap, red life jacket with black straps, navy long sleeves with orange forearms, dark shorts.
+ * The same colours are painted into the model's texture (art/sailor/atlas.py); a test keeps the two in step.
+ */
 export const TOBY_KIT: SailorKit = {
   jacket: 0xb00d16, straps: 0x0c0c0e, cap: 0x6a7078, sleeves: 0x14213f, cuffs: 0xd95a08, shorts: 0x151b29,
 };
+
+/** Where the rigged model is fetched from; null keeps every boat on the procedural stand-in. */
+export const sailorModel: { url: string | null } = { url: import.meta.env.BASE_URL + "sailor.glb" };
+
+/** Cockpit measures where the sailor sits, for a fore-and-aft weight of −1 (aft) … 1 (forward). */
+export function cockpitAt(fore: number): Cockpit {
+  const z = SEAT_Z - fore * 0.24;
+  const station = stationAt(z);
+  return {
+    floorY: floorAt(z), sheerY: sheer(station), halfBeam: beam(station), seatZ: SEAT_Z,
+    boomUnderY: BOOM_Y - 0.085, mastZ: MAST_Z, boomLen: BOOM_LEN,
+  };
+}
+
+export interface SailorOptions {
+  /** Called with the rigged mesh when it arrives, so the boat can give it the same draw settings as its other parts. */
+  dress?: (mesh: Mesh) => void;
+  /** Offsets this sailor's glances and breathing from the others'. */
+  phase?: number;
+}
+
+export class Sailor {
+  readonly group = new Group();
+  /** Where the hands hold the mainsheet and the tiller extension this frame, in the boat's frame. */
+  readonly sheetHand = new Vector3();
+  readonly tillerHand = new Vector3();
+  private standIn: ProceduralSailor | null;
+  private rigged: RiggedSailor | null = null;
+  private disposed = false;
+
+  constructor(kit: SailorKit, options: SailorOptions = {}) {
+    this.standIn = new ProceduralSailor(kit);
+    this.group.add(this.standIn.group);
+    if (!sailorModel.url) return;
+    loadSailorAsset(sailorModel.url).then((asset) => {
+      if (this.disposed) return;
+      this.rigged = new RiggedSailor(asset, kit, cockpitAt, options.phase ?? 0);
+      options.dress?.(this.rigged.mesh);
+      this.group.add(this.rigged.group);
+      if (this.standIn) {
+        this.group.remove(this.standIn.group);
+        this.standIn.dispose();
+        this.standIn = null;
+      }
+    }).catch((error: unknown) => {
+      // Keep sailing with the stand-in.
+      console.warn("Rigged sailor unavailable, using the stand-in:", error);
+    });
+  }
+
+  /** True once the rigged model is the one being drawn. */
+  get isRigged() {
+    return this.rigged !== null;
+  }
+
+  /** What the rigged sailor is doing this frame, with the top of the cap; null while the stand-in is shown. */
+  get state(): (SailorState & { headTop: Vector3 }) | null {
+    return this.rigged ? { ...this.rigged.rig.state, headTop: this.rigged.rig.headTop } : null;
+  }
+
+  /**
+   * Poses the sailor from the sim state.
+   * @param tillerTip end of the tiller, where the extension is hinged
+   * @param sheetBlock the boom block the mainsheet comes down from
+   */
+  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    const active = this.rigged?.rig ?? this.standIn;
+    if (!active) return;
+    active.update(boat, time, dt, tillerTip, sheetBlock);
+    this.sheetHand.copy(active.sheetHand);
+    this.tillerHand.copy(active.tillerHand);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.standIn?.dispose();
+    this.rigged?.dispose();
+  }
+}
 
 const SKIN = 0xb47855;
 const TORSO = 0.4;
@@ -119,7 +200,8 @@ function lay(mesh: Mesh, from: Vector3, to: Vector3) {
   mesh.quaternion.setFromUnitVectors(UP, dir);
 }
 
-export class Sailor {
+/** The capsule-built stand-in: a stylised ten-year-old, about 1.38 m. */
+export class ProceduralSailor {
   readonly group = new Group();
   /** Where the hands ended up this frame, in the boat's frame. */
   readonly sheetHand = new Vector3();

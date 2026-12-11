@@ -1,0 +1,212 @@
+{
+ "output": {
+  "file": "sailor.glb",
+  "bytes": 542452,
+  "sha256": "d7398a50b45de9c0fbf09d30f72a6d20566556dd68c61f595e7f2c1375bfeea2",
+  "triangles": 14064,
+  "runtimeVertices": 7646,
+  "sourceVertices": 7142,
+  "joints": 27,
+  "textureBytes": 53230,
+  "textureSha256": "283b831e710744ae6ee57fca4990a39bb5d55131a349507ada3a1ca82e98000e"
+ },
+ "body": {
+  "sourceVertices": 11108,
+  "sourcePolygons": 11056,
+  "sourceTriangles": 22112,
+  "dropped": {
+   "foot": 2144,
+   "scalp": 178
+  },
+  "statureM": 1.4122334711970106,
+  "shape": [
+   [
+    "caucasian-male-child.target",
+    0.3333333333333333
+   ],
+   [
+    "african-male-child.target",
+    0.3333333333333333
+   ],
+   [
+    "asian-male-child.target",
+    0.3333333333333333
+   ],
+   [
+    "universal-male-child-averagemuscle-averageweight.target",
+    0.5
+   ],
+   [
+    "universal-male-child-averagemuscle-minweight.target",
+    0.5
+   ]
+  ],
+  "triangles": 14064,
+  "vertices": 7142,
+  "regions": {
+   "head": 3492,
+   "torso": 2434,
+   "arm": 4242,
+   "leg": 2428,
+   "eye": 280,
+   "boot": 624,
+   "cap": 564
+  },
+  "maxDroppedWeight": 0.07892108022362787,
+  "statureWithCapM": 1.4332339521634494,
+  "minYM": 0.000153859888281491,
+  "decimation": "DECIMATED vertices=6346 triangles=12596 blender=5.4.0 Alpha"
+ },
+ "joints": {
+  "root": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "pelvis": [
+   0.0,
+   0.72805,
+   0.00582
+  ],
+  "spine_01": [
+   0.0,
+   0.803,
+   -0.01955
+  ],
+  "spine_02": [
+   0.0,
+   0.91033,
+   -0.01413
+  ],
+  "chest": [
+   0.0,
+   1.03421,
+   -0.0503
+  ],
+  "neck": [
+   0.0,
+   1.18305,
+   0.01152
+  ],
+  "head": [
+   0.0,
+   1.26332,
+   0.04983
+  ],
+  "clavicle_l": [
+   0.01875,
+   1.12804,
+   0.03566
+  ],
+  "upper_arm_l": [
+   0.14738,
+   1.09135,
+   0.01415
+  ],
+  "forearm_l": [
+   0.27511,
+   0.94925,
+   0.01647
+  ],
+  "hand_l": [
+   0.3747,
+   0.8522,
+   0.15558
+  ],
+  "fingers_l": [
+   0.41098,
+   0.81059,
+   0.21301
+  ],
+  "fingers2_l": [
+   0.41654,
+   0.79402,
+   0.22656
+  ],
+  "thumb_l": [
+   0.3591,
+   0.84189,
+   0.20965
+  ],
+  "clavicle_r": [
+   -0.01875,
+   1.12804,
+   0.03566
+  ],
+  "upper_arm_r": [
+   -0.14738,
+   1.09135,
+   0.01415
+  ],
+  "forearm_r": [
+   -0.27511,
+   0.94925,
+   0.01647
+  ],
+  "hand_r": [
+   -0.3747,
+   0.8522,
+   0.15558
+  ],
+  "fingers_r": [
+   -0.41098,
+   0.81059,
+   0.21301
+  ],
+  "fingers2_r": [
+   -0.41654,
+   0.79402,
+   0.22656
+  ],
+  "thumb_r": [
+   -0.3591,
+   0.84189,
+   0.20965
+  ],
+  "thigh_l": [
+   0.08725,
+   0.73234,
+   -0.0014
+  ],
+  "shin_l": [
+   0.11773,
+   0.41273,
+   0.04534
+  ],
+  "foot_l": [
+   0.16189,
+   0.06361,
+   0.01231
+  ],
+  "thigh_r": [
+   -0.08725,
+   0.73234,
+   -0.0014
+  ],
+  "shin_r": [
+   -0.11773,
+   0.41273,
+   0.04534
+  ],
+  "foot_r": [
+   -0.16189,
+   0.06361,
+   0.01231
+  ]
+ },
+ "inputs": {
+  "african-male-child.target": "5b89c85ed7ba9984b5e57a5844b10eb74ab7fcfa79f77a5a3ec697dd860969ed",
+  "asian-male-child.target": "c1b56e9cc549cd7c463f407557d7adceaa217b528c600d34c19df98bc3d6472e",
+  "base.obj": "8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c",
+  "caucasian-male-child.target": "401b9b0349c88dc7aacb81e71f67daf747fecde0f7fd7f3f6e10fb2ce5586d1e",
+  "default.mhskel": "99f179bce0aa850b45d4191a1d0d234c5851f881c057439470ded3bddf729a24",
+  "default_weights.mhw": "0f3641d651ae3d00ad6b4ccee43142edb109d3bd909d27d9e4139ef1beed8625",
+  "universal-male-child-averagemuscle-averageweight.target": "4ba5396ddabda448ece15650a566fbebfbb10239256ccb201e8f883429e12249",
+  "universal-male-child-averagemuscle-minweight.target": "03a9c12855ea7bea9b07191f1d02b6f1e887f118864854e61b8c14bcc110db3c"
+ },
+ "upstream": {
+  "repository": "makehumancommunity/makehuman",
+  "commit": "a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "licence": "CC0 1.0 for the graphical assets; no upstream program code is executed"
+ }
+}

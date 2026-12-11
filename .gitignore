@@ -3,3 +3,6 @@ dist/
 test-results/
 playwright-report/
 .artifacts/
+# CC0 MakeHuman inputs: fetched from the pinned commit by art/sailor/mh_source.py
+art/sailor/inputs/
+__pycache__/

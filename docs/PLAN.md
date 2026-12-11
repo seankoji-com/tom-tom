@@ -61,8 +61,10 @@ Wind rising with apparent wind speed, hull slap and wake, luffing flap, sheet cr
 
 Status: all synthesised in WebAudio (GPT-6.2 Astra, `80892d1`; reviewed by Opus 5.5, no correctness findings; mute label fix). Pure mixer (`src/audio/mix.ts`) is unit-tested; the browser audio test checks that horns fire on the Go and finish ticks, that wind is louder upwind than downwind (0.269 vs 0.114), and that luffing has flutter and drawing doesn't. Audio update costs 0.04 ms per frame. M mutes; volume is remembered. Also in this milestone: chase camera lifts over rivals on the sight line (`34feee6`).
 
-### M3 — Sailor and rigging
+### M3 — Sailor and rigging (built 2026-12-11; awaiting owner look and play check)
 Toby rigged and animated: hiking, moving in, ducking under the boom through a tack, hands on tiller and sheet; the mainsheet runs through its block.
+
+Status: rigged MakeHuman-based sailor (Fable 5.2) replaces the capsule stand-in, which remains the fallback while the model loads or if it fails. `public/sailor.glb` is 542 KB, 14,064 triangles, 27 joints, one 1024² texture; four boats cost 0.22–0.29 ms CPU per frame. The pose is solved from the sim state every frame (no baked clips): sitting to windward, hiking under a new hiking strap, ducking under the boom, crossing facing forward, changing hands on the new side, capsize and climb back. Pipeline, checks and limits: `docs/sailor-pipeline.md`; sources and licence: `art/sailor/CREDITS.md`. Owner direction during the build: model the real child, in the baseball-cap kit; this pass matches build, colouring and kit, and leaves a closer face likeness open. Not yet reviewed by another model family.
 
 Character source (user, 2026-12-11): **MakeHuman** CC0 base mesh, joint locations, skin weights and body-shape presets ([base.obj @ a8bc2d5](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj)). Reuse the web-blitz pipeline (`~/repos/web-blitz/docs/original-rig.md` on the user's Linux host, not this Mac): Blender scripts shape a 10-year-old body, build Toby's gear (grey cap, red life jacket with black straps, navy sleeves, orange cuffs), add a custom rig and sailing animations, and export `.glb` for Three.js.
 
