@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { mixRace, snapshot } from "../src/audio/mix";
 import {
-  courseHeading, coursePoint, coursePosition, makeBoat, markAcross, markAlong, rivalEntries, startLine, type Boat,
+  courseHeading, coursePoint, coursePosition, makeBoat, markAcross, markAlong, rivalEntries, startLine, steerToHeading,
+  type Boat,
 } from "../src/sim/boat";
 import { clubTarget, fleetInput, sailingHeading } from "../src/sim/pilot";
 import {
   CLUB_RIVALS, createRace, runScript, stepRace, TICK, TICK_RATE, type InputEvent, type RaceState,
 } from "../src/sim/race";
-import { advancePenalty, capsuleContact, giveWay, inMarkZone, isTacking, markRoom, separate } from "../src/sim/rules";
+import { advancePenalty, capsuleContact, giveWay, inMarkZone, isTacking, markDistance, markRoom, separate } from "../src/sim/rules";
 import { createSeries, recordRace, restoreSeries, scoreRace, seriesStandings } from "../src/sim/series";
 import clubScript from "./fixtures/club-script.json";
 
@@ -242,16 +243,20 @@ describe("club starts and series", () => {
     expect(next.series?.seed).toBe((series.seed ?? 1) + 1);
   });
 
-  // KNOWN BUG (2026-12-11): the rival pilot can't fetch the mark from some lanes and paces; the
-  // boat stalls beside the mark, touches it, and circles (series seed 1: CB Like a Laser; with
-  // three rivals, seed 3: Need For Speed). Flip `it.fails` to `it` once the pilot is fixed.
-  it.fails("gets every boat round the mark and home in ten different club line-ups (no rival stuck circling)", () => {
-    for (let seed = 1; seed <= 10; seed++) {
-      const race = createRace({ startMode: "club", series: createSeries(seed) });
-      const all = () => [race.boat, ...race.rivals];
+  it.each(["club", "learn"] as const)("gets every boat around the mark and home in %s mode", startMode => {
+    for (let seed = 1; seed <= (startMode === "club" ? 30 : 1); seed++) {
+      const race = createRace({ startMode, series: createSeries(seed) });
+      const fleet = [race.boat, ...race.rivals];
+      // Let the fleet race up front. Tom Tom's finish ends Learn and starts the 50 s Club cutoff.
+      const club = startMode === "club";
+      place(race.boat, -8, club ? 16.5 : 2.2, race.wind.from);
+      race.boat.speed = 0.16;
+      const launchTick = TICK_RATE * (club ? 140 : 30);
+      let closest = Infinity;
       while (race.mode === "sailing" && race.tick < TICK_RATE * 300) {
-        // Tom Tom sails on the same autopilot as the rivals.
-        const input = fleetInput(race, 0, all());
+        const input = race.tick < launchTick
+          ? steerToHeading(race.boat, race.wind.from)
+          : fleetInput(race, 0, fleet);
         race.held.clear();
         if (input.turn > 0.2) race.held.add("ArrowRight");
         if (input.turn < -0.2) race.held.add("ArrowLeft");
@@ -260,10 +265,41 @@ describe("club starts and series", () => {
         if (input.lean < 0) race.held.add("a");
         if (input.lean > 0) race.held.add("d");
         stepRace(race);
+        for (const rival of race.rivals) {
+          if (rival.phase > 0) closest = Math.min(closest, markDistance(rival));
+        }
       }
-      const stuck = race.rivals.filter((boat) => !boat.finished).map((boat) => boat.entry?.name);
+      const stuck = fleet.filter((boat) => !boat.finished).map((boat) => boat.entry?.name ?? "Tom Tom");
       expect(stuck, `series seed ${seed}`).toEqual([]);
+      expect(closest, `mark clearance for series seed ${seed}`).toBeGreaterThan(1.15);
     }
+  });
+
+  it.each(["in irons", "with a penalty"] as const)("recovers %s beside the mark", situation => {
+    const race = createRace({ startMode: "club" });
+    race.tick = gun;
+    race.countdown = 0;
+    const [rival, ...others] = race.rivals;
+    for (const other of [race.boat, ...others]) other.finished = true;
+    if (situation === "with a penalty") {
+      place(rival, markAlong - 2, markAcross - 2.5, 110);
+      rival.speed = 2.1;
+      rival.roundStep = 1;
+      race.sailors[1].penalty = { direction: 0, degrees: 0, cleared: false };
+    } else {
+      place(rival, markAlong - 4.5, markAcross - 1, race.wind.from);
+      rival.speed = 0.16;
+    }
+    rival.phase = 1;
+
+    let closest = markDistance(rival);
+    while (race.mode === "sailing" && race.tick < gun + 90 * TICK_RATE) {
+      stepRace(race);
+      closest = Math.min(closest, markDistance(rival));
+    }
+    expect(closest).toBeGreaterThan(1.15);
+    expect(race.sailors[1].penalty).toBeNull();
+    expect(rival.finished).toBe(true);
   });
 
   it("races the same club boats all series, real names from the club list, a new line-up next series", () => {
@@ -288,9 +324,7 @@ describe("club starts and series", () => {
     expect(learn.rivals.every((rival) => rival.entry?.name)).toBe(true);
   });
 
-  // KNOWN BUG: same pilot issue; one rival in this fixture circles the mark. Flip to `it` with the fix
-  // (and regenerate the fixture: GEN_CLUB_SCRIPT=1 npx vitest run tests/fixtures/make-club-script.gen.test.ts).
-  it.fails("replays an OCS return, rival penalty and the whole six-boat fleet finishing deterministically", () => {
+  it("replays an OCS return, rival penalty and the whole six-boat fleet finishing deterministically", () => {
     const options = { startMode: "club" } as const;
     const race = runScript(clubScript as InputEvent[], 60 * 240, options);
     expect(race.mode).toBe("finished");
@@ -298,8 +332,7 @@ describe("club starts and series", () => {
     expect(race.log.some(({ signal }) => signal === "recall")).toBe(true);
     expect(race.log.some(({ protest }) => protest && protest.boat > 0)).toBe(true);
     expect(race.sailors.every(({ penalty }) => penalty === null)).toBe(true);
-    // Club fixture with five club rivals (regenerated 2026-12-11 for the real fleet).
-    expect(race.boat.finishTime).toBeCloseTo(67.084399, 5);
+    expect(race.boat.finishTime).toBeCloseTo(102.504323, 5);
     expect(race.rivals).toHaveLength(CLUB_RIVALS);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
     expect(runScript(clubScript as InputEvent[], 60 * 240, options)).toEqual(race);

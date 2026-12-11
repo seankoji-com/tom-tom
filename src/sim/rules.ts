@@ -120,8 +120,20 @@ export function markRoom(a: RuleBoat, b: RuleBoat): 0 | 1 | null {
   return Math.abs(inside) < 0.01 ? null : inside > 0 ? 1 : 0;
 }
 
+export function markDistance(boat: Point) {
+  return Math.hypot(boat.x - mark.x, boat.z - mark.z);
+}
+
 export function inMarkZone(boat: RuleBoat) {
-  return boat.phase === 1 && Math.hypot(boat.x - mark.x, boat.z - mark.z) <= MARK_ZONE;
+  return boat.phase === 1 && markDistance(boat) <= MARK_ZONE;
+}
+
+/** Leave enough water for a full penalty turn without swinging back across the mark. */
+export function needsPenaltyMarkClearance(boat: Hull & Pick<Boat, "phase">) {
+  if (boat.phase === 0) return false;
+  const distance = markDistance(boat);
+  return distance < MARK_ZONE || distance < MARK_ZONE + HULL_LENGTH &&
+    dot(between(boat, mark), unit(boat.heading)) > 0;
 }
 
 export function giveWay(
