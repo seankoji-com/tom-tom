@@ -2,8 +2,50 @@
 import { raceTarget } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
 import { racePlace, type RaceState } from "./sim/race";
+import { createWindClock } from "./windclock";
 
 const byId = (id: string) => document.getElementById(id)!;
+
+let windClock: ((boat: RaceState["boat"]) => void) | null = null;
+const feelKey = "tom-tom-feel-mode";
+
+/**
+ * Feel mode hides the wind instruments (wind clock, wind card, bearing) so the sailor reads the
+ * wind from the water, the sail, the telltales and the sound instead. H or the button toggles it.
+ */
+export function bindFeelMode() {
+  const button = byId("feel-toggle");
+  const apply = (on: boolean) => {
+    document.body.classList.toggle("feel", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "Instruments (H)" : "Feel mode (H)";
+    button.title = on ? "Show the wind instruments again (H)" : "Hide instruments and sail by feel (H)";
+  };
+  let on = false;
+  try {
+    on = localStorage.getItem(feelKey) === "true";
+  } catch {
+    /* storage unavailable */
+  }
+  apply(on);
+  const toggle = () => {
+    on = !on;
+    apply(on);
+    try {
+      localStorage.setItem(feelKey, String(on));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  button.addEventListener("click", () => {
+    toggle();
+    button.blur();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    if (event.key.toLowerCase() === "h") toggle();
+  });
+}
 
 function setText(element: HTMLElement, value: string) {
   if (element.textContent !== value) element.textContent = value;
@@ -48,6 +90,8 @@ export function syncHud(state: RaceState, cameraHeading: number, best: number | 
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
   }
   byId("wind-arrow").style.transform = "rotate(" + wrap(boat.from + 180 - cameraHeading) + "deg)";
+  windClock ??= createWindClock(byId("windclock"));
+  windClock(boat);
   const bearing = byId("bearing");
   if (boat.finished) setText(bearing, "Race complete");
   else {

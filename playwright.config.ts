@@ -1,11 +1,15 @@
 import { defineConfig } from "@playwright/test";
 
+// PW_PORT lets several checkouts run their browser tests at the same time.
+const port = Number(process.env.PW_PORT ?? 4317);
+const url = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: "tests/e2e",
   outputDir: ".artifacts/test-results",
   timeout: 120_000,
   use: {
-    baseURL: "http://127.0.0.1:4317",
+    baseURL: url,
     viewport: { width: 1280, height: 720 },
     // Installed Google Chrome: real GPU path, no browser download.
     channel: "chrome",
@@ -17,8 +21,8 @@ export default defineConfig({
     { name: "low", use: { viewport: { width: 1024, height: 768 } } },
   ],
   webServer: {
-    command: "npx vite preview --host 127.0.0.1 --port 4317 --strictPort",
-    url: "http://127.0.0.1:4317",
+    command: `npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
+    url,
     reuseExistingServer: false,
     timeout: 60_000,
   },

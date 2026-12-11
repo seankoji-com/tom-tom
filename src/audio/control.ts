@@ -1,5 +1,5 @@
 import { Vector3, type Camera } from "three";
-import { toWorld, type Quality } from "../render/frame";
+import { toWorld, windToward, type Quality } from "../render/frame";
 import { radians } from "../sim/math";
 import type { RaceState } from "../sim/race";
 import { AudioEngine } from "./engine";
@@ -21,7 +21,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   } catch { /* Private browsing can disable storage. */ }
   let engine: AudioEngine | undefined;
   let prev = snapshot(race());
-  let levels: Partial<Mix["levels"]> = {};
+  let levels: Partial<Mix["levels"] & { windPan: number }> = {};
   const cues: { tick: number; name: string }[] = [];
   const point = new Vector3();
   const right = new Vector3();
@@ -103,9 +103,12 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
         positions[i].distance = point.length();
         positions[i].pan = positions[i].distance ? point.dot(right) / positions[i].distance : 0;
       }
-      const mix = mixRace(state, prev, positions, sternPan);
+      // Direction the wind comes FROM, in Three space, against the listener's right ear.
+      windToward(state.boat.from, point).negate();
+      const windPan = point.dot(right);
+      const mix = mixRace(state, prev, positions, sternPan, windPan);
       prev = mix.next;
-      levels = mix.levels;
+      levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);
       for (const { tick, name } of mix.cues) cues.push({ tick, name });
       if (cues.length > 512) cues.splice(0, cues.length - 512);

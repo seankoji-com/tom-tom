@@ -11,6 +11,8 @@ export class AudioEngine {
   readonly context = new AudioContext({ latencyHint: "interactive" });
   private readonly master = this.context.createGain();
   private readonly stern = this.context.createStereoPanner();
+  /** The wind is panned to the side it blows from. */
+  private readonly windSide = this.context.createStereoPanner();
   private readonly noise: AudioBuffer;
   private readonly voices: Record<keyof Mix["levels"], Voice>;
   private readonly rivals: { wash: Voice; luff: Voice; pan: AudioParam }[];
@@ -22,6 +24,7 @@ export class AudioEngine {
     this.master.gain.value = 0;
     this.master.connect(ctx.destination);
     this.stern.connect(this.master);
+    this.windSide.connect(this.master);
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     // Mix octave bands into white noise to give the low water and hull
     // resonances some body without a separate sample or bass oscillator.
@@ -34,7 +37,7 @@ export class AudioEngine {
       data[i] = 0.55 * white + slow + fast;
     }
     this.voices = {
-      wind: this.voice(850, 0.48, 0.31, 0.12),
+      wind: this.voice(850, 0.48, 0.31, 0.12, this.windSide),
       wash: this.voice(2200, 0.56, 1.28, 0.25),
       lap: this.voice(440, 0.8, 0.43, 0.75),
       wake: this.voice(270, 2.8, 4.73, 0.72, this.stern),
@@ -116,6 +119,7 @@ export class AudioEngine {
     this.target(v.wash.hz, mix.washHz, now, 4);
     this.target(v.wake.hz, mix.wakeHz, now, 1);
     this.target(this.stern.pan, mix.sternPan, now, 0.01);
+    this.target(this.windSide.pan, mix.windPan, now, 0.01);
     this.target(v.luff.hz, mix.clothHz, now, 2);
     this.target(v.luff.rate!, mix.flutterHz, now, 0.04);
     this.target(v.creak.hz, mix.creakHz, now, 1);

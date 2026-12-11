@@ -2,7 +2,7 @@
 import { Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindAudio } from "./audio/control";
 import { bindKeyboard, bindTouch, type InputSink } from "./input";
-import { syncHud } from "./hud";
+import { bindFeelMode, syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView } from "./render/camera";
 import type { Quality } from "./render/frame";
@@ -70,6 +70,7 @@ const inputSink: InputSink = {
 };
 bindKeyboard(inputSink);
 bindTouch(inputSink, params.get("touch") === "1");
+bindFeelMode();
 
 function step() {
   while (pending.length && pending[0].tick <= race.tick) applyEvent(race, pending.shift()!);

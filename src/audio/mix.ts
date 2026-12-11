@@ -26,7 +26,13 @@ function flutter(b: Boat) {
   return b.trimState === "into wind" ? 1 : b.trimState === "flapping" ? 0.62 : 0;
 }
 
-export function mixRace(race: RaceState, prev: Snapshot, positions: readonly RivalPosition[], sternPan = 0) {
+/**
+ * `windPan` is where the wind comes from relative to the listener, −1 (left ear) … 1 (right ear),
+ * so the wind is heard on the side it blows from — the "wind on your neck" cue for feel mode.
+ */
+export function mixRace(
+  race: RaceState, prev: Snapshot, positions: readonly RivalPosition[], sternPan = 0, windPan = 0,
+) {
   const b = race.boat;
   const next = snapshot(race);
   const cues: Cue[] = [];
@@ -91,7 +97,7 @@ export function mixRace(race: RaceState, prev: Snapshot, positions: readonly Riv
     return { pan, distance, wash: 0.48 * unit(rival.speed / 2.6) * attenuation, luff: 0.58 * flutter(rival) * attenuation };
   });
   return {
-    next, cues, levels, rivals, sternPan,
+    next, cues, levels, rivals, sternPan, windPan: Math.max(-1, Math.min(1, windPan)) * 0.75,
     windHz: 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
     flutterHz: 6 + luff * 3 + wind * 3, clothHz: 650 + 1100 * luff,
     creakHz: 195 + 170 * b.sheetLoad, wakeHz: next.recovering ? 370 : 175 + speed * 150,

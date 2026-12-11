@@ -47,6 +47,21 @@
       #bearing { top: auto; bottom: 168px; font-size: 13px; }
       .value { font-size: 15px; }
     }
+    /* Wind clock: points of sail, top right. */
+    #windclock { top: 12px; right: 12px; width: 132px; padding: 6px 6px 8px; text-align: center; }
+    #windclock svg { display: block; width: 120px; height: 126px; }
+    #windclock .windclock-name { font-size: 13px; font-weight: 700; }
+    #windclock.no-go .windclock-name { color: #c8540c; }
+    #top { right: 156px; }
+    #feel-toggle { top: 186px; right: 12px; pointer-events: auto; font: inherit; font-size: 12px; font-weight: 700;
+      border: 0; cursor: pointer; }
+    /* Feel mode: instruments off; read the wind from the water, sail, telltales and sound. */
+    body.feel #windclock, body.feel #wind-card, body.feel #bearing { display: none !important; }
+    body.feel #feel-toggle { top: 12px; }
+    @media (max-width: 640px) {
+      #windclock { width: 92px; } #windclock svg { width: 80px; height: 84px; margin: 0 auto; }
+      #top { right: 112px; } #feel-toggle { top: 140px; }
+    }
     /* Touch pads: shown on touch screens (or ?touch=1). Two thumb diamonds like the keyboard layout. */
     .pads { display: none; position: fixed; bottom: 14px; z-index: 2; grid-template-columns: repeat(3, 56px);
       grid-template-rows: repeat(3, 56px); gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -85,6 +100,10 @@
       <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Master volume" title="Master volume">
     </div>
   </div>
+
+  <div id="windclock" class="hud card" role="img" aria-label="Wind clock: points of sail"></div>
+  <button id="feel-toggle" class="hud card" type="button" aria-pressed="false" aria-keyshortcuts="H"
+    title="Hide instruments and sail by feel (H)">Feel mode (H)</button>
 
   <div id="bearing" class="hud card">Steer</div>
   <div id="message" class="hud card" hidden></div>
