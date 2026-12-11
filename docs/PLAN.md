@@ -66,14 +66,51 @@ Toby rigged and animated: hiking, moving in, ducking under the boom through a ta
 
 Character source (user, 2026-12-11): **MakeHuman** CC0 base mesh, joint locations, skin weights and body-shape presets ([base.obj @ a8bc2d5](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj)). Reuse the web-blitz pipeline (`~/repos/web-blitz/docs/original-rig.md` on the user's Linux host, not this Mac): Blender scripts shape a 10-year-old body, build Toby's gear (grey cap, red life jacket with black straps, navy sleeves, orange cuffs), add a custom rig and sailing animations, and export `.glb` for Three.js.
 
+Status (2026-12-11): in progress (Fable 5.2, worktree). Pipeline source found in the private repo `seankoji-com/web-blitz` (`docs/original-rig.md`, `art/original/`); runs on this Mac's Blender 5.4 on the CPU. Toby is identified by his gear; the face is friendly and generic, not a likeness.
+
 ### M4 — Lane Cove River in 3D
-Club, wharf, moorings, the far bank with jacarandas and terracotta roofs; wind shadow near the banks; time-of-day light.
+Club, wharf, moorings, the far bank with jacarandas and terracotta roofs; time-of-day light. Built from OpenStreetMap (ODbL, credited) and free elevation data, baked into the repo.
+
+Status (2026-12-11): in progress (second Fable 5.2 instance, worktree). Decided: no wind shadow in the sim near the banks (the owner removed gusts as too hard); calmer-looking water near the windward bank is allowed as a visual only. True north is kept; a conflict between the real river and the 085° course gets reported, not hidden.
 
 ### M5 — Race craft and coaching
 Countdown start sequence, rivals that keep port/starboard right of way, coach callouts, a replay after each race, a ghost of the best race, a club series with building wind.
 
+Status (2026-12-11): in progress as two parallel parts. M5a rules (Sol 6.2): learn/club start modes, a 60 s club sequence modelled on RRS 26 with OCS recall, boat contact with simplified RRS 10/11/12/13/16/18 and a one-turn penalty, legal rival AI, a 3-race series with steady wind building 7 → 9 → 11 kn. M5b coaching (Astra 6.2): a data-table coach with optional spoken en-AU voice, post-race replay with key moments, and a ghost of the best race.
+
+Already added alongside (`90e2357`): a wind clock with the no-go zone and points of sail, feel mode (H) that hides the instruments, and wind panned to the side it blows from. Touch pads restored (`089bdf5`).
+
+## Design research (owner, 2026-12-11)
+
+The owner shared research on how beginner sailing games teach. How it shapes the plan:
+
+| Finding | Response |
+| --- | --- |
+| The wind clock is the core teaching geometry (no-go zone, port/starboard symmetry, sail easing as you bear away) | Wind clock in the HUD (done) |
+| Blind spot: games ignore 3D balance (hiking, heel, weight, centreboard) | Already central to Tom Tom's sim; keep it a headline skill in the coach and the ladder |
+| Blind spot: HUD dependency | Feel mode and directional wind sound (done); the M6 ladder fades instruments as stars are earned |
+| Blind spot: no consequence for a bad gybe | M5c: crash gybe when the boom crosses on a run with the sheet eased, a heel impulse to the new side, a "Duck!" call, capsize unless weight moves. Learn mode softens it. |
+| Concrete targets beat abstract drills | M6 ladder: short challenges in the same 3D river, not chart drills (the owner rejected drill-style designs on 2026-12-11) |
+| Escalating constraints | Ladder order: steady wind → traffic and rules → stronger steady wind → optional wind shifts last |
+| Kids love stealing a rival's wind | M5c: dirty air behind rival sails, club mode only |
+
+### M5c — Gybes and dirty air (after M5a lands)
+Crash-gybe consequence and dirty air, both in the sim. Gated by mode so learn mode stays forgiving. Changes the race fixture; boat-physics parity tests must stay unchanged.
+
+### M6 — Skills ladder (after M5 lands)
+Short challenges with stars, each in the 3D river:
+1. **Points of sail:** collect floating tennis balls around a buoy. Each ball sits on a different point of sail, and the sail must be trimmed (telltales streaming) to pick it up.
+2. **Brakes:** luff up and stop beside a buoy (a bottle-top relay feel).
+3. **Out of irons:** start head to wind and get going again.
+4. **Tack gates:** tack through a line of gates upwind, flattening the boat after each tack.
+5. **Controlled gybe:** gybe through gates on a run with weight and sheet control (after M5c).
+6. **Hiking:** keep it flat in 11 kn on a reach.
+7. **Rules:** port/starboard crossings with one rival (after M5a).
+
+Stars unlock the next challenge and then the club series. Instruments fade as stars are earned, so feel mode becomes the default for experienced sailors. Acceptance: each challenge completes in under 90 s for a competent player, can't be won by ignoring the skill (a test proves it), and reuses the sim and renderer.
+
 ## Open items
 
-- Which free library the user used in "web blitz" (blitz2000 is an N64 WebGPU recompilation, not a reusable library). Doesn't block M1.
-- Astra 6.2 enablement; not needed until M2.
-- The old prototype's last start-line change never got a test lap; superseded by the M1 port.
+- M3, M4, M5a and M5b in flight; each gets a cross-family review, then a merge and full re-check here.
+- Owner play and listening check for M1/M2 still pending.
+- M5c and M6 wait for M5 to land, to avoid two agents editing the race loop.
