@@ -27,12 +27,14 @@ export class MomentLog {
   private largestLoss = 0;
   private previousTack: RaceState["boat"]["tack"];
   private previousPhase: number;
+  private previousLeg: number;
   private recovering = false;
   /** Tick of the start gun, so moments can be shown on the race clock. */
   goTick = 0;
   constructor(initial: RaceState) {
     this.previousTack = initial.boat.tack;
     this.previousPhase = initial.boat.phase;
+    this.previousLeg = initial.boat.leg;
   }
   observe(state: RaceState) {
     const { boat, tick } = state;
@@ -41,8 +43,16 @@ export class MomentLog {
     if (this.previousPhase === 0 && boat.phase === 1) {
       this.events.push({ tick, label: "Start", note: `You crossed ${boat.time.toFixed(1)} s after the gun. Aim to reach the line at Go with speed.` });
     }
-    if (this.previousPhase === 1 && boat.phase === 2) {
-      this.events.push({ tick, label: "Mark rounding", note: "You kept the mark on your right. Watch where you straighten the rudder for the run home." });
+    if (boat.leg > this.previousLeg) {
+      // The mark just rounded: the one before the boat's present one, or its last, once heading home.
+      const { marks } = boat.course;
+      const rounded = marks[(boat.leg - 1) % marks.length];
+      const home = boat.phase === 2;
+      const label = marks.length > 1 ? (rounded.facing === 1 ? "Top mark" : "Bottom mark") : "Mark rounding";
+      const note = rounded.facing === 1
+        ? `You kept the mark on your right and gybed round it. Watch where you straighten the rudder for the ${home ? "run home" : "run back"}.`
+        : "You kept the mark on your right and tacked round it. Watch your speed as the bow comes through the wind.";
+      this.events.push({ tick, label, note });
     }
     if (boat.recover > 0 && !this.recovering)
       this.events.push({ tick, label: "Capsize", note: "Watch the heel build. Hike out or ease the sheet before the gunwale dips." });
@@ -65,6 +75,7 @@ export class MomentLog {
     this.speeds[i] = boat.speed;
     this.samples++;
     this.previousPhase = boat.phase;
+    this.previousLeg = boat.leg;
     this.previousTack = boat.tack;
     this.recovering = boat.recover > 0;
   }

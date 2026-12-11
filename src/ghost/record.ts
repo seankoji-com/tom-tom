@@ -1,6 +1,7 @@
 import { KEYS, type InputEvent } from "../sim/race";
 
-const KEY = "tom-tom-ghost-v1";
+// v2: the race course became laps of two marks; a v1 ghost sailed the one-mark course.
+const KEY = "tom-tom-ghost-v2";
 const MAX_CHARS = 128 * 1024;
 export interface BestRace { finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;

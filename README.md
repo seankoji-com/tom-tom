@@ -1,6 +1,6 @@
 # Tom Tom
 
-A 3D dinghy race in the browser. You sail Tom Tom, an Australian Sabot (sail 7000, hull 9), on the Lane Cove River in Sydney against three other Sabots. Start between the two yellow buoys, round the orange mark to starboard, then finish back through the start line.
+A 3D dinghy race in the browser. You sail Tom Tom, an Australian Sabot (sail 7000, hull 9), on the Lane Cove River in Sydney against three other Sabots. Start between the two yellow buoys and sail laps round the two orange marks, keeping each to starboard: the top mark out past the line, then the bottom mark behind it. After the last lap's top mark, finish back through the start line. A learn race is 2 laps and a club race 3.
 
 The game is built for a 10-year-old who is learning to sail. The wind is a steady 9-knot north-easterly, the controls never swap hands, and coaching tips use Australian sailing terms.
 

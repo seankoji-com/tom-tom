@@ -1,11 +1,11 @@
-// Replays the reference race in a real browser: checks ordered race events,
-// no console errors, and saves screenshots at the start, rounding and finish.
+// Replays a learn race round the laps in a real browser: checks ordered race events,
+// no console errors, and saves screenshots at the start, each rounding and the finish.
 // Run after `npm run build`: npx playwright test
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import type { InputEvent } from "../../src/sim/race";
 
-const referenceScript = JSON.parse(readFileSync("tests/fixtures/reference-script.json", "utf8"));
+const learnScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
 const clubScript = JSON.parse(readFileSync("tests/fixtures/club-script.json", "utf8")) as InputEvent[];
 
 const shots = ".artifacts/screens/";
@@ -18,7 +18,9 @@ async function waitForLog(page: Page, pattern: string, timeout = 90_000) {
   );
 }
 
-test("replays the reference race end to end", async ({ page }, testInfo) => {
+test("replays a learn race round the laps end to end", async ({ page }, testInfo) => {
+  // Two laps, sailed in real time.
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -28,42 +30,51 @@ test("replays the reference race end to end", async ({ page }, testInfo) => {
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   await page.goto("/?quality=" + quality);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
-  await page.evaluate((script) => window.__tomtom.replay(script as never), referenceScript);
+  await page.evaluate((script) => window.__tomtom.replay(script as never), learnScript);
 
   await waitForLog(page, "^Go!");
   await page.waitForTimeout(1200);
   await page.screenshot({ path: shots + quality + "-1-start.png" });
   await waitForLog(page, "^Started!");
-  await waitForLog(page, "^Mark rounded");
-  await page.screenshot({ path: shots + quality + "-2-rounded.png" });
+  await expect(page.locator("#race-stage")).toHaveText("Top mark · lap 1/2");
+  await waitForLog(page, "^Top mark rounded");
+  await page.screenshot({ path: shots + quality + "-2-top-mark.png" });
+  await expect(page.locator("#race-stage")).toHaveText("Bottom mark · lap 1/2");
+  await waitForLog(page, "^Bottom mark rounded");
+  await page.screenshot({ path: shots + quality + "-3-bottom-mark.png" });
+  await expect(page.locator("#race-stage")).toHaveText("Top mark · lap 2/2");
+  await waitForLog(page, "^Mark rounded", 120_000);
+  await expect(page.locator("#race-stage")).toHaveText("Finish line");
   await waitForLog(page, "^Finished!");
   await page.waitForTimeout(400);
-  await page.screenshot({ path: shots + quality + "-3-finish.png" });
+  await page.screenshot({ path: shots + quality + "-4-finish.png" });
 
   const result = await page.evaluate(() => {
     const state = window.__tomtom.state();
     return {
       mode: state.mode,
       finishTime: state.boat.finishTime,
-      order: state.log.map((entry) => entry.text).filter((text) => /^(Go!|Started!|Mark rounded|Finished!)/.test(text)),
+      order: state.log.map((entry) => entry.text).filter((text) => /^(Go!|Started!|Top mark|Bottom mark|Mark rounded|Finished!)/.test(text)),
     };
   });
   expect(result.mode).toBe("finished");
   expect(result.order).toEqual([
     "Go! Cross between the two line marks.",
-    "Started! Keep the orange mark to starboard.",
+    "Started! Keep every orange mark to starboard.",
+    "Top mark rounded. Back past the line to the bottom mark, and keep it to starboard.",
+    "Bottom mark rounded. Lap 2 of 2: out to the top mark again.",
     "Mark rounded. Finish through the start line.",
     "Finished!",
   ]);
   // Same script, same fixed-step sim: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(39.496660, 5);
+  expect(result.finishTime).toBeCloseTo(133.474268, 5);
   await expect(page.locator("#result")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("sails a Club start, clears recall and scores the fleet", async ({ page }, testInfo) => {
-  // This replay includes the real 60-second Club countdown.
-  test.setTimeout(220_000);
+  // This replay includes the real 60-second Club countdown and three laps, until the last boat is home.
+  test.setTimeout(480_000);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -78,7 +89,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   await expect(page.locator("#p-flag")).toBeHidden({ timeout: 60_000 });
   await expect(page.locator("#x-flag")).toBeVisible({ timeout: 45_000 });
   await expect(page.locator("#x-flag")).toBeHidden({ timeout: 40_000 });
-  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible({ timeout: 110_000 });
+  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible({ timeout: 360_000 });
   const result = await page.evaluate(() => {
     const { boat, mode, log, series } = window.__tomtom.state();
     return {
@@ -90,7 +101,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   expect(result.order.map((text) => text.split(/[!.]/)[0])).toEqual([
     "Go", "Over early", "You're back behind the line", "Started", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(102.504323, 5);
+  expect(result.finishTime).toBeCloseTo(249.395546, 5);
   expect(result.results?.[0]).toHaveLength(6);
   expect(result.results?.[0].every(time => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();

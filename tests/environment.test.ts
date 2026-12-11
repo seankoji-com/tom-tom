@@ -8,7 +8,7 @@ import { lightingFor, parseTime, sunPosition } from "../src/render/environment/s
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
 import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
-import { coursePoint, markAcross, markAlong, startLine, steadyWind } from "../src/sim/boat";
+import { coursePoint, markPoint, nearMark, RACE_MARKS, startLine, steadyWind } from "../src/sim/boat";
 
 const manifestPath = "public/environment/lane-cove.json";
 const binPath = "public/environment/lane-cove.bin";
@@ -22,8 +22,8 @@ describe("baked river", () => {
       coursePoint(0, 0),
       coursePoint(startLine.along, -startLine.halfWidth),
       coursePoint(startLine.along, startLine.halfWidth),
-      coursePoint(markAlong, markAcross),
-      coursePoint(markAlong + 5, markAcross + 4),
+      // Both orange marks, and the water each is rounded in.
+      ...RACE_MARKS.flatMap((mark) => [markPoint(mark), nearMark(mark, 5, 4), nearMark(mark, -12, -3.6)]),
     ];
     for (const point of course) {
       for (let radius = 0; radius <= 100; radius += 10) {

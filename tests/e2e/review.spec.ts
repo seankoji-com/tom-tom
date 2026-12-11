@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { InputEvent } from "../../src/sim/race";
 
-const script = JSON.parse(readFileSync("tests/fixtures/reference-script.json", "utf8")) as InputEvent[];
+const script = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) as InputEvent[];
 
 test("spoken coach follows available English voices and remembers V", async ({ page }, info) => {
   // Headless Chrome may have no installed voices. Exercise the browser API contract with
@@ -44,6 +44,8 @@ test("spoken coach follows available English voices and remembers V", async ({ p
 });
 
 test("reviews the rounding and races the saved ghost", async ({ page }, info) => {
+  // Two laps of the course in real time, then the review and the ghost.
+  test.setTimeout(360_000);
   const errors: string[] = [];
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
   page.on("pageerror", err => errors.push(err.message));
@@ -51,7 +53,7 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   await page.goto("/?quality=" + quality);
   await page.waitForFunction(() => window.__tomtom?.frames() > 1);
   await page.evaluate(events => window.__tomtom.replay(events), script);
-  await expect(page.locator("#result")).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator("#result")).toBeVisible({ timeout: 200_000 });
   const finished = await page.evaluate(() => {
     const { log, tick, boat } = window.__tomtom.state();
     return { tick, time: boat.finishTime, rounded: log.find(e => e.text.startsWith("Mark rounded"))!.tick };
@@ -62,7 +64,9 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   const scrub = page.getByRole("slider", { name: "Replay position" });
   const speed = page.getByRole("combobox", { name: "Speed", exact: true });
   for (const value of ["0.5", "2", "4"]) await speed.selectOption(value);
-  await page.getByRole("button", { name: /Mark rounding/ }).click();
+  // Each rounding is a moment of its own; the last top mark is the one before the run home.
+  await expect(page.getByRole("button", { name: /Bottom mark/ })).toHaveCount(1);
+  await page.getByRole("button", { name: /Top mark/ }).last().click();
   await expect(scrub).toHaveValue(String(finished.rounded));
   expect(await page.evaluate(() => window.__tomtom.state().boat.phase)).toBe(2);
   await expect(page.locator("#race-stage")).toHaveText("Finish line");

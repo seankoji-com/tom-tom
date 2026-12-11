@@ -2,8 +2,8 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePosition, makeBoat, raceProgress, rivalEntries, steadyWind,
-  updateBoat, type Boat, type BoatInput, type RivalEntry, type Wind,
+  checkRaceProgress, coursePosition, lapCourse, makeBoat, raceProgress, rivalEntries, steadyWind,
+  updateBoat, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
 } from "./boat";
 import { pickRivals, type FleetBoat } from "./fleet";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
@@ -20,8 +20,12 @@ export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 export const COUNTDOWN_SECONDS = 2.7;
 export const CLUB_COUNTDOWN_SECONDS = 60;
-const RACE_LIMIT = 180;
-const FINISH_WINDOW = 50;
+/** A club race is called off this long after the start, and ends this long after Tom Tom finishes. */
+export const RACE_LIMIT = 500;
+const FINISH_WINDOW = 90;
+/** Laps round the top and bottom marks. */
+export const LEARN_LAPS = 2;
+export const CLUB_LAPS = 3;
 
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c";
@@ -43,7 +47,12 @@ export interface RaceEvent {
   gybeBoat?: number;
   protest?: { boat: number; rule: Rule };
 }
-export interface RaceOptions { startMode?: StartMode; series?: SeriesState }
+export interface RaceOptions {
+  startMode?: StartMode;
+  series?: SeriesState;
+  /** The course to sail; by default laps of the top and bottom marks (LEARN_LAPS or CLUB_LAPS). */
+  course?: Course;
+}
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
 export interface RaceBoat extends Boat {
@@ -112,14 +121,16 @@ export function raceEntries(startMode: StartMode, seriesSeed = 1): RivalEntry[] 
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
 export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? "Tom Tom";
 
-export function createRace({ startMode = "learn", series: saved }: RaceOptions = {}): RaceState {
+export function createRace({ startMode = "learn", series: saved, course: given }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
+  const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
     : saved.results.length < SERIES_WINDS.length ? saved : nextSeries(saved);
   const series = club ? activeSeries : null;
   const wind = series ? seriesWind(series) : steadyWind;
   const raceNumber = series ? series.results.length + 1 : 1;
-  const boats: RaceBoat[] = [makeBoat(), ...raceEntries(startMode, series?.seed).map(makeBoat)].map(boat => ({
+  const entries = [null, ...raceEntries(startMode, series?.seed)];
+  const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
     ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
   }));
@@ -398,7 +409,7 @@ export function racePlace(state: RaceState) {
 }
 
 /** Runs a whole race headlessly from a tick-indexed input script. */
-export function runScript(events: readonly InputEvent[], maxTicks = TICK_RATE * 240, options?: RaceOptions) {
+export function runScript(events: readonly InputEvent[], maxTicks = TICK_RATE * 600, options?: RaceOptions) {
   const state = createRace(options);
   const sorted = [...events].sort((a, b) => a.tick - b.tick);
   let next = 0;

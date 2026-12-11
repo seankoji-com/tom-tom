@@ -2,9 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { InputEvent } from "../../src/sim/race";
 
-const script = JSON.parse(readFileSync("tests/fixtures/reference-script.json", "utf8")) as InputEvent[];
+const script = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) as InputEvent[];
 
-test("the reference race sounds follow the boat and the race clock", async ({ page }, info) => {
+test("a learn race's sounds follow the boat and the race clock", async ({ page }, info) => {
+  // Two laps of the course, sailed in real time.
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", e => errors.push(e.message));

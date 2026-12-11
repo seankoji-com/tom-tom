@@ -3,7 +3,8 @@ import { Playback } from "../src/replay/playback";
 import { MomentLog } from "../src/replay/moments";
 import { loadBest, storeBest } from "../src/ghost/record";
 import { createRace, runScript, stepRace, type InputEvent } from "../src/sim/race";
-import script from "./fixtures/reference-script.json";
+// A learn race round the laps; tests/fixtures/reference-script.json is the prototype's one-mark race, for parity.
+import script from "./fixtures/learn-script.json";
 import clubScript from "./fixtures/club-script.json";
 
 const events = script as InputEvent[];
@@ -13,7 +14,9 @@ it("seeks both ways and reproduces the live finish and every announced event", (
   const log = new MomentLog(replay.state);
   while (replay.state.tick < live.tick) { replay.step(); log.observe(replay.state); }
   const moments = log.list();
-  expect(moments.map(m => m.label)).toEqual(expect.arrayContaining(["Start", "Mark rounding", "Biggest speed loss"]));
+  expect(moments.map(m => m.label)).toEqual(expect.arrayContaining(["Start", "Top mark", "Bottom mark", "Biggest speed loss"]));
+  // Every rounding of the two laps: top, bottom, then the top mark again before the finish.
+  expect(moments.filter(m => m.label.endsWith(" mark")).map(m => m.label)).toEqual(["Top mark", "Bottom mark", "Top mark"]);
   for (const moment of moments.reverse()) {
     replay.seek(moment.tick);
     expect(replay.state).toEqual(runScript(events, moment.tick));
@@ -26,7 +29,7 @@ it("seeks both ways and reproduces the live finish and every announced event", (
 it("replays a club race as a club race, not a learn race", () => {
   const club = clubScript as InputEvent[];
   const options = { startMode: "club" as const };
-  const live = runScript(club, 60 * 300, options);
+  const live = runScript(club, 60 * 600, options);
   const replay = new Playback(club, options);
   replay.seek(live.tick);
   expect(replay.state.startMode).toBe("club");

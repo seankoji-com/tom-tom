@@ -1,7 +1,7 @@
 // Chase camera. Heading smoothing is ported from the prototype frame():
 // look slightly toward the next race target and ease toward it at rate 2.6.
 import { PerspectiveCamera, Vector3 } from "three";
-import { coursePoint, markAcross, markAlong, raceTarget, type Boat } from "../sim/boat";
+import { markPoint, raceTarget, TOP_MARK, type Boat } from "../sim/boat";
 import { bearingTo, clamp, difference, wrap } from "../sim/math";
 import { toWorld, yawFor } from "./frame";
 
@@ -111,8 +111,8 @@ export function debugView(name: string | null, camera: PerspectiveCamera, boat: 
     return true;
   }
   if (name === "mark") {
-    // Close on the turning mark, with the sun behind the camera.
-    const mark = coursePoint(markAlong, markAcross);
+    // Close on the top mark, with the sun behind the camera.
+    const mark = markPoint(TOP_MARK);
     const at = toWorld(mark.x, mark.z, 0);
     camera.position.set(at.x - 2.6, 1.1, at.z - 2.2);
     camera.lookAt(at.x, 0.5, at.z);

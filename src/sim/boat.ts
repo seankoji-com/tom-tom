@@ -10,8 +10,64 @@ export const courseHeading = 85;
 const courseForward = unit(courseHeading);
 const courseStarboard: Point = { x: courseForward.z, z: -courseForward.x };
 export const startLine = { along: 12, halfWidth: 7.5 } as const;
+/** The prototype's one turning mark. Its one-lap course is kept for the parity tests (PROTOTYPE_COURSE). */
 export const markAlong = 36;
 export const markAcross = 6.5;
+
+/** A turning mark: where it is on the course, and which way boats are sailing when they reach it. */
+export interface CourseMark {
+  name: string;
+  along: number;
+  across: number;
+  /** 1 when boats reach it sailing out from the line (along the course), −1 when sailing back toward the line. */
+  facing: 1 | -1;
+}
+/**
+ * The marks of one lap in order, every one kept to starboard, and how many laps. A race starts through the
+ * line, rounds the marks lap after lap, and on the last lap finishes back through the line after its first mark.
+ */
+export interface Course {
+  marks: readonly CourseMark[];
+  laps: number;
+}
+/** The 2D prototype's course: out round the one orange mark and back. Its rounding is the prototype's, unchanged. */
+export const PROTOTYPE_COURSE: Course = { marks: [{ name: "orange mark", along: markAlong, across: markAcross, facing: 1 }], laps: 1 };
+/** The race course's two orange marks: the top mark out past the line, and the bottom mark behind it. */
+export const TOP_MARK: CourseMark = { name: "top mark", along: 48, across: 6.5, facing: 1 };
+export const BOTTOM_MARK: CourseMark = { name: "bottom mark", along: -10, across: -1.5, facing: -1 };
+export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, BOTTOM_MARK];
+/** Laps round the top and bottom marks: 2 in a learn race, 3 in a club race. */
+export const lapCourse = (laps: number): Course => ({ marks: RACE_MARKS, laps });
+
+/** How many roundings a race has: every mark of every lap, except the marks after the first on the last lap. */
+export const roundings = (course: Course) => course.laps * course.marks.length - (course.marks.length - 1);
+
+/**
+ * The mark that matters to a boat now: before the start, the first mark; while racing, the next one to round;
+ * after the last rounding, the mark just rounded.
+ */
+export function courseMark(boat: Pick<Boat, "course" | "leg">): CourseMark {
+  const { marks } = boat.course;
+  return marks[Math.min(boat.leg, roundings(boat.course) - 1) % marks.length];
+}
+
+export const markPoint = (mark: CourseMark): Point => coursePoint(mark.along, mark.across);
+
+/**
+ * A position measured from a mark the way boats reach it: `ahead` past the mark in the direction they are
+ * sailing, `abeam` to their starboard. A mark kept to starboard is passed with the boat at negative `abeam`.
+ */
+export function fromMark(mark: CourseMark, along: number, across: number) {
+  return { ahead: mark.facing * (along - mark.along), abeam: mark.facing * (across - mark.across) };
+}
+
+/** The course point `ahead` and `abeam` of a mark, measured as in fromMark. */
+export const nearMark = (mark: CourseMark, ahead: number, abeam: number) =>
+  coursePoint(mark.along + mark.facing * ahead, mark.across + mark.facing * abeam);
+
+/** The bow heading boats sail to reach a mark, and after rounding it. */
+export const headingTo = (mark: CourseMark) => wrap(courseHeading + (mark.facing === 1 ? 0 : 180));
+export const headingFrom = (mark: CourseMark) => wrap(courseHeading + (mark.facing === 1 ? 180 : 0));
 
 export interface RivalEntry {
   /** Sail number, as painted on the sail. */
@@ -38,7 +94,7 @@ export const rivalEntries: readonly RivalEntry[] = [
 
 export type Tack = "port" | "starboard";
 export type TrimState = "drawing" | "into wind" | "flapping" | "tight";
-/** 0 = before start, 1 = sailing to the mark, 2 = returning to finish. */
+/** 0 = before start, 1 = sailing to the next mark, 2 = returning to finish after the last rounding. */
 export type Phase = 0 | 1 | 2;
 
 export interface WakePoint {
@@ -65,6 +121,10 @@ export interface Boat {
   time: number;
   phase: Phase;
   roundStep: number;
+  /** The course this boat is sailing. Not in the 2D prototype, which had only its one-mark course. */
+  course: Course;
+  /** Marks rounded so far. */
+  leg: number;
   lane: number;
   entry: RivalEntry | null;
   finishTime: number | null;
@@ -124,13 +184,13 @@ export function sheetForWind(offWind: number) {
 
 export const boomAngle = (sheet: number) => radians(9 + sheet * 74);
 
-export function makeBoat(entry: RivalEntry | null = null): Boat {
+export function makeBoat(entry: RivalEntry | null = null, course: Course = PROTOTYPE_COURSE): Boat {
   const lane = entry?.lane ?? -1.7;
   const origin = coursePoint(entry ? 0.6 : 0, lane);
   const opening = courseHeading - steadyWind.from;
   return {
     ...origin, heading: courseHeading, steer: 0, weight: -0.42, fore: 0,
-    heel: 0, speed: 1.75, time: 0, phase: 0, roundStep: 0, lane, entry, finishTime: null,
+    heel: 0, speed: 1.75, time: 0, phase: 0, roundStep: 0, course, leg: 0, lane, entry, finishTime: null,
     wind: steadyWind.speed, from: steadyWind.from,
     sheet: sheetForWind(opening), sheetLoad: 0.32, boom: boomAngle(sheetForWind(opening)), trimState: "drawing",
     tack: "port", boardRaised: false, board: 0, leeway: 0,
@@ -142,9 +202,19 @@ export function raceTarget(boat: Boat): Point {
   if (boat.phase === 0) return coursePoint(startLine.along + 2, boat.lane);
   if (boat.phase === 2) return coursePoint(startLine.along - 2, clamp(boat.lane + 3, -5.5, 5.5));
   const offset = boat.entry ? boat.lane * 0.1 : 0;
-  if (boat.roundStep === 0) return coursePoint(markAlong - 3, markAcross - 3.6 + offset);
-  if (boat.roundStep === 1) return coursePoint(markAlong + 4.4, markAcross - 2.6 + offset);
-  return coursePoint(markAlong + 5, markAcross + 4 + offset);
+  const mark = courseMark(boat);
+  if (boat.roundStep === 0) return nearMark(mark, -3, -3.6 + offset);
+  if (boat.roundStep === 1) return nearMark(mark, 4.4, -2.6 + offset);
+  return nearMark(mark, 5, 4 + offset);
+}
+
+/** What a boat is told when it has rounded a mark and has another to go. */
+function nextMarkCall(boat: Boat) {
+  const { marks, laps } = boat.course;
+  const next = courseMark(boat);
+  const lap = Math.floor(boat.leg / marks.length) + 1;
+  if (next.facing === -1) return `Top mark rounded. Back past the line to the bottom mark, and keep it to starboard.`;
+  return `Bottom mark rounded. Lap ${lap} of ${laps}: out to the top mark again.`;
 }
 
 export function checkRaceProgress(boat: Boat, before: { along: number; across: number }, dt: number): string {
@@ -159,9 +229,12 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
     }
     if (within && boat.phase === 0 && crossedOut) {
       boat.phase = 1;
-      return "Started! Keep the orange mark to starboard.";
+      return boat.course.marks.length > 1
+        ? "Started! Keep every orange mark to starboard."
+        : "Started! Keep the orange mark to starboard.";
     }
-    if (within && boat.phase === 1 && crossedIn) return "Round the orange mark before finishing.";
+    // Crossing back in on the way to the bottom mark is part of the lap; only the top mark must come first.
+    if (within && boat.phase === 1 && crossedIn && courseMark(boat).facing === 1) return "Round the orange mark before finishing.";
     if (within && boat.phase === 2 && crossedIn) {
       boat.finished = true;
       boat.finishTime = boat.time - dt * (1 - fraction);
@@ -169,33 +242,51 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
     }
   }
   if (boat.phase !== 1) return "";
-  const abeam = after.across - markAcross;
-  const markDistance = Math.hypot(after.along - markAlong, abeam);
+  // The prototype's rounding, measured from the mark the way boats reach it (fromMark).
+  const mark = courseMark(boat);
+  const { ahead, abeam } = fromMark(mark, after.along, after.across);
+  const markDistance = Math.hypot(ahead, abeam);
   const near = markDistance < 10;
   if (boat.roundStep > 0 && markDistance < 1.15) {
     boat.roundStep = 0;
     return "Keep clear of the mark and round it again.";
   }
-  if (near && boat.roundStep === 0 && after.along >= markAlong - 5 && after.along <= markAlong && abeam < -1.45) {
+  if (near && boat.roundStep === 0 && ahead >= -5 && ahead <= 0 && abeam < -1.45) {
     boat.roundStep = 1;
-  } else if (near && boat.roundStep === 1 && after.along > markAlong + 2.5 && abeam < 0.6) {
+  } else if (near && boat.roundStep === 1 && ahead > 2.5 && abeam < 0.6) {
     boat.roundStep = 2;
     return "Turn to starboard round the mark.";
-  } else if (near && boat.roundStep === 2 && after.along > markAlong + 1.6 && abeam > 1.7) {
-    boat.phase = 2;
-    return "Mark rounded. Finish through the start line.";
+  } else if (near && boat.roundStep === 2 && ahead > 1.6 && abeam > 1.7) {
+    boat.leg += 1;
+    if (boat.leg >= roundings(boat.course)) {
+      boat.phase = 2;
+      return "Mark rounded. Finish through the start line.";
+    }
+    boat.roundStep = 0;
+    return nextMarkCall(boat);
   }
   return "";
 }
 
-/** Monotonic race progress used for placings: 0–1 start, 1–2 mark, 2–3 finish. */
+/**
+ * Monotonic race progress used for placings: 0–1 before the start, then one unit for each leg to a mark
+ * (1 + leg … 2 + leg), one for the leg home after the last rounding, and that plus one once finished.
+ */
 export function raceProgress(boat: Boat) {
-  if (boat.finished) return 3;
+  const total = roundings(boat.course);
+  if (boat.finished) return 2 + total;
   const { along } = coursePosition(boat);
   if (boat.phase === 0) return clamp(along / startLine.along, -0.4, 0.98);
-  if (boat.phase === 1)
-    return 1 + boat.roundStep * 0.22 + 0.34 * clamp((along - startLine.along) / (markAlong - startLine.along), 0, 1);
-  return 2 + 0.98 * clamp((markAlong + 5 - along) / (markAlong + 5 - startLine.along), 0, 1);
+  const mark = courseMark(boat);
+  if (boat.phase === 1) {
+    const { marks } = boat.course;
+    const from = boat.leg === 0 ? coursePoint(startLine.along, 0) : markPoint(marks[(boat.leg - 1) % marks.length]);
+    const to = markPoint(mark);
+    const leg = Math.max(1, distance(from.x, from.z, to));
+    const covered = clamp(1 - distance(boat.x, boat.z, to) / leg, 0, 1);
+    return 1 + boat.leg + boat.roundStep * 0.22 + 0.34 * covered;
+  }
+  return 1 + total + 0.98 * clamp((mark.along + 5 - along) / (mark.along + 5 - startLine.along), 0, 1);
 }
 
 export function tackForWind(from: number, heading: number, current: Tack): Tack {
@@ -222,17 +313,24 @@ export function sailForWind(boat: Boat, offWind: number, wind: { speed: number }
   return { drive, pressure };
 }
 
+/** The heading a boat is put back on the course at after a capsize or straying too far: see resetToCourse. */
+export function resetHeading(boat: Pick<Boat, "phase" | "course" | "leg">) {
+  if (boat.phase === 0) return courseHeading;
+  const mark = courseMark(boat);
+  return boat.phase === 2 ? headingFrom(mark) : headingTo(mark);
+}
+
 export function resetToCourse(boat: Boat) {
-  const returning = boat.phase === 2;
+  const mark = courseMark(boat);
   const reset =
     boat.phase === 0
       ? coursePoint(0, boat.lane)
-      : returning
-        ? coursePoint(markAlong - 2, markAcross + 4)
-        : coursePoint(markAlong - 12, markAcross - 3.6);
+      : boat.phase === 2
+        ? nearMark(mark, -2, 4)
+        : nearMark(mark, -12, -3.6);
   boat.x = reset.x;
   boat.z = reset.z;
-  boat.heading = wrap(courseHeading + (returning ? 180 : 0));
+  boat.heading = resetHeading(boat);
   if (boat.phase === 1) boat.roundStep = 0;
   boat.speed = 1.25;
   boat.tack = tackForWind(boat.from, boat.heading, boat.tack);

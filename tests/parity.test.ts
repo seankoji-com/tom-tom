@@ -53,8 +53,15 @@ function runReference(events: readonly InputEvent[], maxTicks = 60 * 240) {
 
 describe("sim parity with the 2D prototype", () => {
   it("starts from the same boat state", () => {
-    expect(sim.makeBoat()).toEqual(ref.makeBoat());
-    expect(sim.rivalEntries.map(sim.makeBoat)).toEqual(ref.rivalEntries.map(ref.makeBoat));
+    // The sim's boat also carries its course and how many marks it has rounded, which the prototype did not
+    // need with its one mark; every field the prototype has must match.
+    const prototypeFields = (boat: sim.Boat, reference: object) =>
+      Object.fromEntries(Object.keys(reference).map((key) => [key, boat[key as keyof sim.Boat]]));
+    const reference = ref.makeBoat();
+    expect(prototypeFields(sim.makeBoat(), reference)).toEqual(reference);
+    const rivals = ref.rivalEntries.map(ref.makeBoat);
+    expect(sim.rivalEntries.map((entry, i) => prototypeFields(sim.makeBoat(entry), rivals[i]))).toEqual(rivals);
+    expect(sim.makeBoat()).toMatchObject({ course: sim.PROTOTYPE_COURSE, leg: 0 });
   });
 
   it("matches one step to 1e-6 for varied inputs", () => {
@@ -84,7 +91,8 @@ describe("sim parity with the 2D prototype", () => {
 
   it("replays the reference race in order with a small time cost for the Learn crash gybe", () => {
     const expected = runReference(referenceScript);
-    const actual = runScript(referenceScript);
+    // Races now sail laps of two marks; the prototype's one-mark course is kept for this comparison.
+    const actual = runScript(referenceScript, undefined, { course: sim.PROTOTYPE_COURSE });
     const order = (log: { text: string }[]) =>
       log.map((entry) => entry.text).filter((text) => /^(Go!|Started!|Mark rounded|Finished!)/.test(text));
 

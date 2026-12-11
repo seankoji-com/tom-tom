@@ -1,0 +1,122 @@
+// The lap course: laps round the top mark (out past the line) and the bottom mark (behind it), every mark kept
+// to starboard, finishing back through the line after the last lap's top mark. The 2D prototype's one-mark
+// course is kept for the parity tests (tests/parity.test.ts).
+import { describe, expect, it } from "vitest";
+import {
+  BOTTOM_MARK, courseMark, coursePoint, coursePosition, fromMark, lapCourse, makeBoat, nearMark, PROTOTYPE_COURSE, raceProgress, raceTarget,
+  rivalInput, roundings, startLine, TOP_MARK, updateBoat, type Boat,
+} from "../src/sim/boat";
+import { legText } from "../src/hud";
+import { CLUB_LAPS, createRace, LEARN_LAPS, TICK } from "../src/sim/race";
+
+/** Sails a boat with the prototype's autopilot until `done`, collecting what it is told. */
+function sail(boat: Boat, done: (boat: Boat) => boolean, seconds = 120) {
+  const calls: string[] = [];
+  for (let i = 0; i < seconds / TICK && !done(boat); i++) {
+    const call = updateBoat(boat, rivalInput(boat), TICK);
+    if (call) calls.push(call);
+  }
+  return calls;
+}
+
+/** A boat already racing on `leg`, placed where the autopilot starts that leg's approach to its mark. */
+function racingOn(leg: number, laps = CLUB_LAPS) {
+  const boat = makeBoat(null, lapCourse(laps));
+  Object.assign(boat, { phase: 1, leg });
+  const mark = courseMark(boat);
+  Object.assign(boat, nearMark(mark, -14, -4), { heading: mark.facing === 1 ? 85 : 265 });
+  return boat;
+}
+
+describe("lap course", () => {
+  it("has 2 laps in a learn race and 3 in a club race, the prototype's one mark kept apart", () => {
+    expect(createRace().boat.course.laps).toBe(LEARN_LAPS);
+    expect(createRace({ startMode: "club" }).boat.course.laps).toBe(CLUB_LAPS);
+    expect([LEARN_LAPS, CLUB_LAPS]).toEqual([2, 3]);
+    // Every mark of every lap, but the last lap ends at its top mark: top, bottom, top … top.
+    expect(roundings(lapCourse(2))).toBe(3);
+    expect(roundings(lapCourse(3))).toBe(5);
+    expect(roundings(PROTOTYPE_COURSE)).toBe(1);
+    const boat = makeBoat(null, lapCourse(3));
+    const order = [0, 1, 2, 3, 4, 5].map((leg) => courseMark({ ...boat, leg }).name);
+    expect(order).toEqual(["top mark", "bottom mark", "top mark", "bottom mark", "top mark", "top mark"]);
+  });
+
+  it("puts the top mark further out than the prototype's and the bottom mark behind the line", () => {
+    expect(TOP_MARK.along - startLine.along).toBeGreaterThan(PROTOTYPE_COURSE.marks[0].along - startLine.along);
+    expect(BOTTOM_MARK.along).toBeLessThan(0);
+    // Measured from a mark the way boats reach it: the top mark sailing out, the bottom mark sailing back.
+    expect(fromMark(TOP_MARK, TOP_MARK.along + 2, TOP_MARK.across - 1)).toEqual({ ahead: 2, abeam: -1 });
+    expect(fromMark(BOTTOM_MARK, BOTTOM_MARK.along - 2, BOTTOM_MARK.across + 1)).toEqual({ ahead: 2, abeam: -1 });
+  });
+
+  it("rounds the bottom mark to starboard sailing back, then calls the next lap", () => {
+    const boat = racingOn(1);
+    const calls = sail(boat, (b) => b.leg === 2);
+    expect(boat.leg).toBe(2);
+    expect(boat.phase).toBe(1);
+    expect(calls).toContain("Turn to starboard round the mark.");
+    expect(calls.at(-1)).toBe("Bottom mark rounded. Lap 2 of 3: out to the top mark again.");
+    expect(courseMark(boat)).toBe(TOP_MARK);
+  });
+
+  it("goes from the top mark to the bottom mark on every lap but the last", () => {
+    const boat = racingOn(0);
+    expect(sail(boat, (b) => b.leg === 1).at(-1)).toBe("Top mark rounded. Back past the line to the bottom mark, and keep it to starboard.");
+    const last = racingOn(4);
+    expect(sail(last, (b) => b.leg === 5).at(-1)).toBe("Mark rounded. Finish through the start line.");
+    expect(last.phase).toBe(2);
+  });
+
+  it("only warns about finishing early when crossing back before the top mark", () => {
+    const toBottom = racingOn(1);
+    Object.assign(toBottom, coursePoint(startLine.along + 1, 0), { heading: 265, speed: 2 });
+    const quiet = sail(toBottom, (b) => b.x === Infinity, 2);
+    expect(quiet).not.toContain("Round the orange mark before finishing.");
+    const toTop = racingOn(0);
+    Object.assign(toTop, coursePoint(startLine.along + 1, 0), { heading: 265, speed: 2 });
+    expect(sail(toTop, (b) => b.x === Infinity, 2)).toContain("Round the orange mark before finishing.");
+  });
+
+  it("sails a whole learn course with the autopilot and finishes through the line", () => {
+    const boat = makeBoat(null, lapCourse(LEARN_LAPS));
+    const calls = sail(boat, (b) => b.finished, 400);
+    expect(boat.finished).toBe(true);
+    expect(calls.filter((call) => / rounded\./.test(call))).toEqual([
+      "Top mark rounded. Back past the line to the bottom mark, and keep it to starboard.",
+      "Bottom mark rounded. Lap 2 of 2: out to the top mark again.",
+      "Mark rounded. Finish through the start line.",
+    ]);
+    expect(calls.at(-1)).toBe("Finished!");
+  });
+
+  it("places a boat a leg ahead in front, whatever its distance to its mark", () => {
+    const behind = racingOn(1);
+    const ahead = racingOn(2);
+    Object.assign(behind, nearMark(BOTTOM_MARK, -1, -2), { roundStep: 2 });
+    Object.assign(ahead, nearMark(TOP_MARK, -60, -8));
+    expect(raceProgress(ahead)).toBeGreaterThan(raceProgress(behind));
+    const home = racingOn(4);
+    Object.assign(home, { phase: 2, leg: 5 });
+    expect(raceProgress(home)).toBeGreaterThan(raceProgress(ahead));
+    expect(raceProgress({ ...home, finished: true })).toBeGreaterThan(raceProgress(home));
+  });
+
+  it("aims rivals at the bottom mark's entrance from the side they reach it", () => {
+    // The entrance is short of the bottom mark (sailing back) and on the boat's port side of it.
+    const { along, across } = coursePosition(raceTarget(racingOn(1)));
+    const seen = fromMark(BOTTOM_MARK, along, across);
+    expect(seen.ahead).toBeLessThan(0);
+    expect(seen.abeam).toBeLessThan(0);
+  });
+
+  it("shows the next mark and the lap in the HUD", () => {
+    const boat = racingOn(0);
+    expect(legText(boat)).toBe("Top mark · lap 1/3");
+    expect(legText({ ...boat, leg: 1 })).toBe("Bottom mark · lap 1/3");
+    expect(legText({ ...boat, leg: 4 })).toBe("Top mark · lap 3/3");
+    expect(legText({ ...boat, phase: 2, leg: 5 })).toBe("Finish line");
+    expect(legText({ ...boat, phase: 0, leg: 0 })).toBe("Start line");
+    expect(legText({ ...makeBoat(), phase: 1 })).toBe("Round orange mark");
+  });
+});

@@ -10,8 +10,8 @@
 // The trunk is placed from ./sailor-pose.ts; arms and legs are two-bone reaches (./sailor-ik.ts)
 // to the tiller extension, the mainsheet, the cockpit floor and the hiking strap.
 import { Quaternion, Vector3, type Object3D } from "three";
-import { boomAngle, courseHeading, raceTarget, tackForWind, type Boat } from "../../sim/boat";
-import { bearingTo, difference, radians, wrap } from "../../sim/math";
+import { boomAngle, raceTarget, resetHeading, tackForWind, type Boat } from "../../sim/boat";
+import { bearingTo, difference, radians } from "../../sim/math";
 import { TICK, TICK_RATE } from "../../sim/race";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
@@ -899,7 +899,7 @@ export class SailorRig {
     // While she is being righted the sim's weight is frozen; head for where the reset will seat the sailor.
     let weightWanted = boat.weight;
     if (recovering && capsizeProgress(boat.recover) > 0.5) {
-      const resetTack = tackForWind(boat.from, wrap(courseHeading + (boat.phase === 2 ? 180 : 0)), boat.tack);
+      const resetTack = tackForWind(boat.from, resetHeading(boat), boat.tack);
       weightWanted = (resetTack === "port" ? -1 : 1) * SEATED_WEIGHT;
     }
     // The cockpit's measures change only as the weight goes fore and aft: worked out again then, kept otherwise.

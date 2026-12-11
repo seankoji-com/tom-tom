@@ -5,13 +5,13 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
-const referenceScript = JSON.parse(readFileSync("tests/fixtures/reference-script.json", "utf8"));
+const referenceScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
 
 test.skip(!process.env.FPS, "set FPS=1 to sample the frame rate");
 // DPR=2 approximates a Retina laptop display (four times the pixels at high quality).
 test.use({ deviceScaleFactor: Number(process.env.DPR ?? 1) });
 
-test("frame rate during the reference race", async ({ page }, testInfo) => {
+test("frame rate during a learn race", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   await page.goto("/?quality=" + quality);

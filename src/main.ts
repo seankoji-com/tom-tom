@@ -139,8 +139,9 @@ poseSailed();
 let pending: InputEvent[] = [];
 let replaying = false;
 
-const bestKey = "tom-tom-3d-best";
-const seriesKey = "tom-tom-club-series-v1";
+// Keys name the course: times and part-sailed series from the old one-mark course do not carry over to laps.
+const bestKey = "tom-tom-3d-best-laps";
+const seriesKey = "tom-tom-club-series-laps";
 let best: number | null = null;
 let clubSeries = createSeries();
 try {

@@ -1,4 +1,4 @@
-import { courseHeading, coursePoint, coursePosition, markAcross, markAlong, startLine, type Boat } from "./boat";
+import { courseHeading, courseMark, coursePosition, markPoint, startLine, type Boat } from "./boat";
 import { clamp, difference, unit, type Point } from "./math";
 
 export const HULL_LENGTH = 2.4;
@@ -7,7 +7,11 @@ const spineHalf = HULL_LENGTH / 2 - radius;
 export const MARK_ZONE = 3 * HULL_LENGTH;
 export const CLOSE_HAULED = 50;
 export const PENALTY_CLEARANCE = 2.8;
-const mark = coursePoint(markAlong, markAcross);
+
+/** What the mark rules need of a boat: where it is and which mark it is sailing to (courseMark). */
+type MarkBoat = Point & Pick<Boat, "course" | "leg">;
+/** The mark that matters to a boat now, as a point. */
+export const boatMark = (boat: MarkBoat) => markPoint(courseMark(boat));
 
 export type Rule = 10 | 11 | 12 | 13 | 16 | 18;
 export const ruleWords: Record<Rule, string> = {
@@ -21,6 +25,7 @@ export const ruleWords: Record<Rule, string> = {
 
 export type Hull = Pick<Boat, "x" | "z" | "heading">;
 type RuleBoat = Hull & Pick<Boat, "from" | "tack" | "phase">;
+type MarkRuleBoat = RuleBoat & Pick<Boat, "course" | "leg">;
 export type GiveWay = { boat: 0 | 1; rule: Rule };
 export type Penalty = { degrees: number; direction: -1 | 0 | 1; cleared: boolean };
 
@@ -108,9 +113,15 @@ function overlap(a: Hull, b: Hull) {
   return { overlapped: !clearBehindA && !clearBehindB, astern: clearBehindA ? 1 : 0 } as const;
 }
 
-/** Latch the inside boat when the first boat of a pair reaches the mark zone. */
-export function markRoom(a: RuleBoat, b: RuleBoat): 0 | 1 | null {
+/**
+ * Latch the inside boat when the first boat of a pair reaches the mark zone. Only boats rounding the same mark
+ * owe each other room there: a boat on another leg, or a lap ahead at the other mark, is just another boat.
+ */
+export function markRoom(a: MarkRuleBoat, b: MarkRuleBoat): 0 | 1 | null {
   if (a.phase !== 1 || b.phase !== 1 || a.tack !== b.tack || !overlap(a, b).overlapped) return null;
+  const mark = boatMark(a);
+  const other = boatMark(b);
+  if (Math.hypot(mark.x - other.x, mark.z - other.z) > 1e-6) return null;
   if (Math.abs(difference(a.heading, b.heading)) >= 90) return null;
   const offset = between(a, b);
   const heading = a.heading + difference(b.heading, a.heading) / 2;
@@ -120,20 +131,22 @@ export function markRoom(a: RuleBoat, b: RuleBoat): 0 | 1 | null {
   return Math.abs(inside) < 0.01 ? null : inside > 0 ? 1 : 0;
 }
 
-export function markDistance(boat: Point) {
+/** How far a boat is from the mark that matters to it now (courseMark). */
+export function markDistance(boat: MarkBoat) {
+  const mark = boatMark(boat);
   return Math.hypot(boat.x - mark.x, boat.z - mark.z);
 }
 
-export function inMarkZone(boat: RuleBoat) {
+export function inMarkZone(boat: MarkRuleBoat) {
   return boat.phase === 1 && markDistance(boat) <= MARK_ZONE;
 }
 
 /** Leave enough water for a full penalty turn without swinging back across the mark. */
-export function needsPenaltyMarkClearance(boat: Hull & Pick<Boat, "phase">) {
+export function needsPenaltyMarkClearance(boat: Hull & Pick<Boat, "phase" | "course" | "leg">) {
   if (boat.phase === 0) return false;
   const distance = markDistance(boat);
   return distance < MARK_ZONE || distance < MARK_ZONE + HULL_LENGTH &&
-    dot(between(boat, mark), unit(boat.heading)) > 0;
+    dot(between(boat, boatMark(boat)), unit(boat.heading)) > 0;
 }
 
 export function giveWay(

@@ -2,9 +2,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
-const referenceScript = JSON.parse(readFileSync("tests/fixtures/reference-script.json", "utf8"));
+const referenceScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
 
 test("wind clock tracks the point of sail; feel mode hides instruments; wind is heard from its side", async ({ page }) => {
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -24,8 +25,8 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   expect(pan).not.toBeNull();
   expect(pan!).toBeLessThan(-0.2);
 
-  // Down the return leg the dial reads a broader point of sail.
-  await page.waitForFunction(() => window.__tomtom.state().boat.phase === 2, undefined, { timeout: 60_000 });
+  // Down the run home after the last lap the dial reads a broader point of sail.
+  await page.waitForFunction(() => window.__tomtom.state().boat.phase === 2, undefined, { timeout: 180_000 });
   await page.waitForTimeout(1500);
   await expect(page.locator("#windclock .windclock-name")).toHaveText(/reach|run|Running/);
   await page.screenshot({ path: ".artifacts/screens/windclock-return.png" });

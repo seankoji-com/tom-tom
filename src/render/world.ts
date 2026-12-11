@@ -6,7 +6,7 @@ import {
   SRGBColorSpace, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
-import { coursePoint, markAcross, markAlong, startLine } from "../sim/boat";
+import { coursePoint, markPoint, RACE_MARKS, startLine } from "../sim/boat";
 import { createEnvironment, type Environment } from "./environment";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
@@ -97,7 +97,10 @@ function addMarks(scene: Scene, quality: Quality) {
   const segments = quality === "high" ? 32 : 16;
   place(startBuoy(segments), pin.x, pin.z, 0);
   place(startBuoy(segments), boat.x, boat.z, 1.7);
-  const mark = coursePoint(markAlong, markAcross);
-  place(turningMark(segments), mark.x, mark.z, 3.1);
+  // The orange turning marks the laps go round: the top mark out past the line and the bottom mark behind it.
+  RACE_MARKS.forEach((course, i) => {
+    const mark = markPoint(course);
+    place(turningMark(segments), mark.x, mark.z, 3.1 + 2.3 * i);
+  });
   return bobs;
 }

@@ -17,7 +17,7 @@ Turn the 2D canvas prototype (`.tom-tom-sim-94ed8d92.log/Tom-Tom-Harbour.html`, 
 | Wind | Steady breeze, no gusts | User (earlier) |
 | Controls | WASD = body weight; ←/→ = rudder (holds angle, C centres); ↑/↓ = sheet in/ease; Space = centreboard; no hand-swapping | User (earlier) |
 | Terms | Australian sailing terminology (port, starboard, sheet in, ease, luff, bear away) | User (earlier) |
-| Course | Start line → round one buoy → finish through the same line, with rival dinghies | User (earlier) |
+| Course | Laps round two orange buoys, both kept to starboard: start through the line, round the top mark out past it and the bottom mark behind it, and finish back through the line after the last lap's top mark. 2 laps in a learn race, 3 in a club race. The prototype's one-buoy course is kept for the parity tests | User (2026-12-12; before that one buoy, out and back) |
 | Models | Opus 5.5 lead/integrator and physics/race; Sol 6.2 water shader, spray, performance and cross-family code review; Fable 5.2 art, character, sail, rope, environment, coach lines, visual judging; Astra 6.2 to be enabled by user (sound or rival AI once available) | User + agent |
 
 Rejected: keeping 2D canvas (can't meet the water/rope/lighting goals); photoreal human Toby (uncanny, costly); paid model/sound packs (user chose free only).
@@ -170,6 +170,19 @@ Status (2026-12-12): sim, HUD and art built. Art (Fable 5.2, not yet reviewed by
 - **Checks.** `tests/livery.test.ts` and `tests/e2e/liveries.spec.ts`, which also saves close-ups of every boat under `.artifacts/screens/liveries/`. Art checks: `?debugCam=portlivery&debugBoat=2`, `window.__tomtom.dress([...names])` and `?liveries=off`.
 - **Limits.** Typefaces are whatever the device has (Impact, Snell Roundhand, Marker Felt and the like on Apple devices, with fallbacks), so lettering differs between platforms. The two-up helm follows the sim's weight 0.45 s late at all times, so that the crew crosses ahead of it. While the capsule stand-ins are shown the pair still cross together.
 
+### M8 — A longer course with laps (2026-12-12)
+The owner asked for a longer course and a few laps round the buoys.
+
+- **Course.** The course is data (`Course` in `src/sim/boat.ts`): marks in order, each kept to starboard, and a lap count. The top mark is 36 m past the start line (the prototype's buoy was 24 m), 6.5 m to starboard. The bottom mark is 22 m behind the line, 1.5 m to port. Each lap goes round the top mark (a gybe) and the bottom mark (a tack). The last lap ends at its top mark, and boats finish back through the line. Learn races are 2 laps and club races 3.
+- **Rounding.** A mark is rounded exactly as the prototype rounded its buoy, measured from the mark in the direction boats sail when they reach it (`fromMark`). The top mark's numbers are the prototype's, so `tests/parity.test.ts` still replays the prototype race to 1e-6 on `PROTOTYPE_COURSE`.
+- **Who follows the next mark.** Rival pilots, mark-room, penalty clearance, the coach, the HUD ("Top mark · lap 1/3"), the camera, replay moments (one per rounding) and the 3D buoys.
+- **Times.** On the autopilot a learn race takes about 133 s and a club race about 250 s for Tom Tom, with the fleet home by 310 s. A club race is called off 500 s after the start (was 180 s), and closes 90 s after Tom Tom finishes (was 50 s).
+- **Stored data.** The best-time, ghost and club-series storage keys are new, so results from the one-buoy course do not carry over.
+- **Fixtures.** `tests/fixtures/learn-script.json` is a new keyboard-only learn race round the laps. `club-script.json` was re-recorded. `reference-script.json` stays the prototype's race.
+- **Pilot fixes found on the way.** A boat that misses the line and sails back out now keeps going until it has room to turn, instead of circling outside the line's end. Rivals start bearing away from a buoy 1.9 m abeam (was 1.65 m), after an inside boat dodging the outside boat at the top mark came within 1.05 m of it.
+- **Acceptance.** Every boat gets round every mark of every lap in 30 club line-ups and the learn race (`tests/race-rules.test.ts`). The bottom mark is rounded the mirrored way and calls the next lap (`tests/course.test.ts`). The browser replays a learn race lap by lap with the HUD showing each leg (`tests/e2e/race.spec.ts`).
+- **Not checked by a person.** Whether 3 laps (about 4 minutes) is the right length for Toby, and how the bottom mark's tack feels to sail.
+
 ## Open items
 
 Status 2026-12-12: M1–M7 built, merged on `t3/c52fb5fe` and cross-family reviewed; every review's important findings closed. Not pushed.
@@ -185,5 +198,5 @@ Status 2026-12-12: M1–M7 built, merged on `t3/c52fb5fe` and cross-family revie
 4. Changing fore/aft trim still allocates cockpit data per frame.
 5. Hull bob and capsize roll still ease per rendered frame rather than per sim tick.
 6. Sailor hands briefly leave the gear during a capsize and very fast A/D switching (motion limiter); rival sailors never hike fully.
-7. Club races close 50 s after Tom Tom finishes; against a fast autopilot 12 of 30 line-ups had a rival not finished. Revisit if Toby sees many DNFs.
+7. Club races close 90 s after Tom Tom finishes (50 s before the lap course). A slow rival can still be on the run to the line then and score DNF. Revisit if Toby sees many DNFs.
 8. Boat names such as Need for Speed and Luigi are trade marks as words; fine for a family game, check before publishing.

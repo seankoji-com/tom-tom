@@ -1,9 +1,9 @@
-import { coursePoint, markAcross, markAlong, windwardSide } from "../sim/boat";
+import { windwardSide } from "../sim/boat";
 import type { GybeSignal } from "../sim/gybe";
-import { difference, distance } from "../sim/math";
+import { difference } from "../sim/math";
 import { boatName, TICK_RATE, type RaceState } from "../sim/race";
+import { markDistance } from "../sim/rules";
 
-const mark = coursePoint(markAlong, markAcross);
 const offWind = ({ boat }: RaceState) => Math.abs(difference(boat.heading, boat.from));
 const slowBoardUp = ({ boat }: RaceState) => boat.boardRaised && boat.speed < 1.65;
 
@@ -47,7 +47,7 @@ export const coachRules: CoachRule[] = [
   { id: "bear-away", priority: 90, cooldownS: 12, when: ({ boat }) => boat.trimState === "into wind",
     say: "Bear away until the mainsail fills. Your bow is too close to the wind." },
   { id: "round", priority: 80, cooldownS: 30, when: ({ boat }) =>
-    boat.phase === 1 && distance(boat.x, boat.z, mark) < 10,
+    boat.phase === 1 && markDistance(boat) < 10,
     say: "Round the mark to starboard. Keep it on your right." },
   { id: "dirty-air", priority: 78, cooldownS: 12,
     when: s => !!dirtyAirLine(s),

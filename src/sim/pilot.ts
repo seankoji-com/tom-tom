@@ -1,13 +1,14 @@
 import {
-  courseHeading, coursePoint, coursePosition, markAcross, markAlong, raceProgress, raceTarget, startLine, steerToHeading,
-  type Boat, type BoatInput,
+  courseHeading, courseMark, coursePoint, coursePosition, fromMark, nearMark, raceProgress, raceTarget, startLine,
+  steerToHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
 import type { RaceState } from "./race";
-import { between, closestApproach, dot, giveWay, HULL_LENGTH, markDistance, needsPenaltyMarkClearance, PENALTY_CLEARANCE } from "./rules";
+import {
+  between, boatMark, closestApproach, dot, giveWay, HULL_LENGTH, markDistance, needsPenaltyMarkClearance, PENALTY_CLEARANCE,
+} from "./rules";
 
 const closeHauled = 54;
-const mark = coursePoint(markAlong, markAcross);
 
 export function sailingHeading(boat: Boat, target: Point) {
   const direct = bearingTo(boat.x, boat.z, target);
@@ -18,41 +19,45 @@ export function sailingHeading(boat: Boat, target: Point) {
   return boat.from + closeHauled * (offWind * side < -43 ? -side : side);
 }
 
+/** Where a point is from the boat's mark, measured the way boats reach that mark (fromMark). */
+function seenFromMark(boat: Boat, point: Point) {
+  const { along, across } = coursePosition(point);
+  return fromMark(courseMark(boat), along, across);
+}
+
 function roundingTarget(boat: Boat) {
   const target = raceTarget(boat);
-  const { along, across } = coursePosition(boat);
+  const mark = courseMark(boat);
+  const { ahead, abeam } = seenFromMark(boat, boat);
+  const track = seenFromMark(boat, target).abeam;
   if (boat.roundStep === 0) {
-    const portTrack = coursePosition(target).across;
     // If we overshot the entrance, come back on the same side of the buoy.
-    if (along > markAlong || along >= markAlong - 4 && across > portTrack) {
-      const bypass = across > markAcross ? markAcross + 4 : portTrack - 1;
-      return coursePoint(markAlong - 8, bypass);
-    }
+    if (ahead > 0 || ahead >= -4 && abeam > track) return nearMark(mark, -8, abeam > 0 ? 4 : track - 1);
     const offWind = difference(bearingTo(boat.x, boat.z, target), boat.from);
-    if (Math.abs(offWind) < closeHauled && across > portTrack + 0.15) {
-      // The port layline runs nearly parallel to the course. Tack early and build speed
-      // across it on a starboard reach, then tack back into the entrance on the port side.
+    if (mark.facing === 1 && Math.abs(offWind) < closeHauled && abeam > track + 0.15) {
+      // Reaching the top mark, the port layline runs nearly parallel to the course. Tack early and build
+      // speed across it on a starboard reach, then tack back into the entrance on the port side.
       const reach = unit(boat.from - 76);
       return { x: boat.x + 9 * reach.x, z: boat.z + 9 * reach.z };
     }
-  } else if (boat.roundStep === 1 && across > markAcross && along < markAlong + 3.5) {
+  } else if (boat.roundStep === 1 && abeam > 0 && ahead < 3.5) {
     // A penalty can leave us on the wrong side. Cross back beyond the buoy.
-    return coursePoint(markAlong + 6.5, markAcross + 3.5);
+    return nearMark(mark, 6.5, 3.5);
   } else if (boat.roundStep === 2) {
     // Carry the turn beyond the buoy by about a turning radius at racing speed.
-    return coursePoint(markAlong + 6, coursePosition(target).across);
+    return nearMark(mark, 6, track);
   }
   return target;
 }
 
 function keepClearOfMark(boat: Boat, heading: number) {
   if (boat.phase === 0 || markDistance(boat) > 5) return heading;
-  const toMark = between(boat, mark);
+  const toMark = between(boat, boatMark(boat));
   const ahead = dot(toMark, unit(boat.heading));
   const abeam = dot(toMark, unit(boat.heading + 90));
   // At full speed the boat needs several metres to turn. Start bearing away before the
   // buoy is in reach, including when avoiding another boat overrides the rounding target.
-  if (ahead <= 0 || ahead > 1.5 + 1.35 * boat.speed || Math.abs(abeam) >= 1.65) return heading;
+  if (ahead <= 0 || ahead > 1.5 + 1.35 * boat.speed || Math.abs(abeam) >= 1.9) return heading;
   const turn = abeam > 0 ? -1 : 1;
   if (difference(heading, boat.heading) * turn >= 45) return heading;
   const escape = boat.heading + turn * 65;
@@ -65,9 +70,10 @@ export function clubTarget(boat: Boat, recalled: boolean, countdown: number) {
     Math.abs(across) > startLine.halfWidth - 0.25 && along > startLine.along - 3))
     return coursePoint(startLine.along - 5, boat.lane);
   if (boat.phase === 2) {
-    const { halfWidth } = startLine;
+    // Back on the course side of the line after missing it (or crossing during a penalty), sail on out until
+    // there is room to turn: turning back any sooner swings the boat wide, outside the line's end, again and again.
     const goingOut = Math.abs(difference(boat.heading, courseHeading)) < 70;
-    if (along <= startLine.along || along < startLine.along + 5 && goingOut && Math.abs(across) > halfWidth - 1.5)
+    if (along <= startLine.along || along < startLine.along + 5 && goingOut)
       return coursePoint(startLine.along + 8, clamp(boat.lane + 3, -3, 3));
   }
   if (boat.phase === 1) return roundingTarget(boat);
@@ -110,6 +116,7 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
   if (sailor.penalty) {
     const direction = sailor.penalty.direction || 1;
     if (index > 0 && !sailor.penalty.cleared && needsPenaltyMarkClearance(boat)) {
+      const mark = boatMark(boat);
       const exit = sailingHeading(boat, { x: 2 * boat.x - mark.x, z: 2 * boat.z - mark.z });
       return steerToHeading(boat, keepClearOfMark(boat, exit));
     }

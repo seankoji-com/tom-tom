@@ -1,6 +1,6 @@
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { dirtyAirLine } from "./coach/rules";
-import { coursePosition, raceTarget, startLine } from "./sim/boat";
+import { courseMark, coursePosition, raceTarget, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
 import { clubTarget } from "./sim/pilot";
 import { boatName, racePlace, type RaceState } from "./sim/race";
@@ -109,6 +109,16 @@ export interface HudExtras {
   clubLocked?: boolean;
 }
 
+/** The leg Tom Tom is on: the start line, the next mark and the lap, or the finish. */
+export function legText(boat: Boat) {
+  if (boat.phase === 0) return "Start line";
+  if (boat.phase === 2) return "Finish line";
+  const mark = courseMark(boat);
+  const name = mark.name[0].toUpperCase() + mark.name.slice(1);
+  const { marks, laps } = boat.course;
+  return laps > 1 ? `${name} · lap ${Math.floor(boat.leg / marks.length) + 1}/${laps}` : "Round " + mark.name;
+}
+
 export function syncHud(
   state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked }: HudExtras = {},
 ) {
@@ -117,7 +127,7 @@ export function syncHud(
   setText(byId("stage-label"), challenge ? "Skill · R to retry" : "Leg");
   setText(byId("place-label"), challenge ? "Collected" : "Place");
   setText(byId("race-stage"), challenge ? challenge.challenge.skill : boat.finished ? "Finished" : club && state.countdown > 0
-    ? "Pre-start" : ["Start line", "Round mark", "Finish line"][boat.phase]);
+    ? "Pre-start" : legText(boat));
   // Four boats in a learn race, six in a club race.
   const fleet = state.rivals.length + 1;
   setText(byId("race-place"), challenge ? challenge.index + "/" + challenge.course.targets.length

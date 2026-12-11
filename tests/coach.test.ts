@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
-import { coursePoint, markAcross, markAlong, type Boat } from "../src/sim/boat";
+import { coursePoint, TOP_MARK, type Boat } from "../src/sim/boat";
 import { createRace, TICK_RATE, type InputEvent } from "../src/sim/race";
 import { Playback } from "../src/replay/playback";
-import script from "./fixtures/reference-script.json";
+import script from "./fixtures/learn-script.json";
 
 function sailor(changes: Partial<Boat>) {
   const race = createRace();
@@ -28,7 +28,7 @@ describe("coach", () => {
     ["bear-away", { trimState: "into wind" }], ["hike", { heel: 27 }],
     ["move-in", { heel: -27 }], ["board-upwind", { boardRaised: true, speed: 1 }],
     ["board-reach", { boardRaised: true, speed: 1, heading: 120 }],
-    ["drawing", {}], ["round", { phase: 1, ...coursePoint(markAlong, markAcross - 5) }],
+    ["drawing", {}], ["round", { phase: 1, ...coursePoint(TOP_MARK.along, TOP_MARK.across - 5) }],
   ])("waits for and calls %s once", (rule, boat) => {
     const { sail } = sailor(boat);
     expect(sail(20)).toEqual([]);
@@ -49,11 +49,11 @@ describe("coach", () => {
     Object.assign(race.boat, { tack: "starboard", heading: 350 });
     expect(sail(80)).toEqual(["after-tack"]);
   });
-  it("limits the reference race to one call every four seconds on average", () => {
+  it("limits a learn race round the laps to one call every four seconds on average", () => {
     const run = new Playback(script as InputEvent[]);
     const memory = new CoachMemory();
     const calls: number[] = [];
-    while (run.state.mode === "sailing" && run.state.tick < 6000) {
+    while (run.state.mode === "sailing" && run.state.tick < 60 * 300) {
       run.step();
       if (updateCoach(run.state, memory)) calls.push(run.state.tick);
     }

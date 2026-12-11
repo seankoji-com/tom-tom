@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { mixRace, snapshot } from "../src/audio/mix";
 import {
-  courseHeading, coursePoint, coursePosition, makeBoat, markAcross, markAlong, rivalEntries, startLine, steerToHeading,
+  courseHeading, coursePoint, coursePosition, lapCourse, makeBoat, rivalEntries, startLine, steerToHeading, TOP_MARK,
   type Boat,
 } from "../src/sim/boat";
 import { clubTarget, fleetInput, sailingHeading } from "../src/sim/pilot";
 import {
-  CLUB_RIVALS, createRace, runScript, stepRace, TICK, TICK_RATE, type InputEvent, type RaceState,
+  CLUB_RIVALS, createRace, RACE_LIMIT, runScript, stepRace, TICK, TICK_RATE, type InputEvent, type RaceState,
 } from "../src/sim/race";
 import { advancePenalty, capsuleContact, giveWay, inMarkZone, isTacking, markDistance, markRoom, separate } from "../src/sim/rules";
 import { createSeries, recordRace, restoreSeries, scoreRace, seriesStandings } from "../src/sim/series";
 import clubScript from "./fixtures/club-script.json";
 
 const gun = 60 * TICK_RATE;
+/** The race course's first mark, which every test here rounds first. */
+const { along: markAlong, across: markAcross } = TOP_MARK;
 
 function place(boat: Boat, along: number, across = 0, heading = courseHeading) {
   Object.assign(boat, coursePoint(along, across), { heading });
@@ -205,7 +207,12 @@ describe("club starts and series", () => {
     const boat = place(makeBoat(), startLine.along - 1);
     boat.phase = 2;
     expect(coursePosition(clubTarget(boat, false, 0)).along).toBeGreaterThan(startLine.along);
+    // Heading out, it keeps going until it has room to turn back; then it heads for the finish.
     place(boat, startLine.along + 1);
+    expect(coursePosition(clubTarget(boat, false, 0)).along).toBeGreaterThan(startLine.along);
+    place(boat, startLine.along + 6);
+    expect(coursePosition(clubTarget(boat, false, 0)).along).toBeLessThan(startLine.along);
+    place(boat, startLine.along + 1, 0, courseHeading + 180);
     expect(coursePosition(clubTarget(boat, false, 0)).along).toBeLessThan(startLine.along);
   });
 
@@ -228,7 +235,7 @@ describe("club starts and series", () => {
       expect(race.raceNumber).toBe(i + 1);
       expect(race.wind).toEqual({ from: 30, speed: 7 + i * 2 });
       expect([race.boat, ...race.rivals].every(({ wind }) => wind === 7 + i * 2)).toBe(true);
-      race.tick = gun + 180 * TICK_RATE - 1;
+      race.tick = gun + RACE_LIMIT * TICK_RATE - 1;
       race.countdown = 0;
       stepRace(race);
       expect(race.mode).toBe("finished");
@@ -243,17 +250,17 @@ describe("club starts and series", () => {
     expect(next.series?.seed).toBe((series.seed ?? 1) + 1);
   });
 
-  it.each(["club", "learn"] as const)("gets every boat around the mark and home in %s mode", startMode => {
+  it.each(["club", "learn"] as const)("gets every boat round every mark of every lap in %s mode", startMode => {
     for (let seed = 1; seed <= (startMode === "club" ? 30 : 1); seed++) {
       const race = createRace({ startMode, series: createSeries(seed) });
       const fleet = [race.boat, ...race.rivals];
-      // Let the fleet race up front. Tom Tom's finish ends Learn and starts the 50 s Club cutoff.
+      // Let the fleet race up front. Tom Tom's finish ends Learn and starts the 90 s Club cutoff.
       const club = startMode === "club";
       place(race.boat, -8, club ? 16.5 : 2.2, race.wind.from);
       race.boat.speed = 0.16;
-      const launchTick = TICK_RATE * (club ? 140 : 30);
+      const launchTick = TICK_RATE * (club ? 140 : 60);
       let closest = Infinity;
-      while (race.mode === "sailing" && race.tick < TICK_RATE * 300) {
+      while (race.mode === "sailing" && race.tick < TICK_RATE * 700) {
         const input = race.tick < launchTick
           ? steerToHeading(race.boat, race.wind.from)
           : fleetInput(race, 0, fleet);
@@ -269,14 +276,18 @@ describe("club starts and series", () => {
           if (rival.phase > 0) closest = Math.min(closest, markDistance(rival));
         }
       }
-      const stuck = fleet.filter((boat) => !boat.finished).map((boat) => boat.entry?.name ?? "Tom Tom");
+      // Every boat gets round every mark of every lap. A slow one may still be on the run to the line when
+      // the club finish window closes, but none is left circling a mark.
+      const stuck = fleet.filter((boat) => !boat.finished && boat.phase !== 2).map((boat) => boat.entry?.name ?? "Tom Tom");
       expect(stuck, `series seed ${seed}`).toEqual([]);
+      if (!club) expect(race.boat.finished, "Tom Tom finishes the learn race").toBe(true);
       expect(closest, `mark clearance for series seed ${seed}`).toBeGreaterThan(1.15);
     }
-  });
+  }, 60_000);
 
   it.each(["in irons", "with a penalty"] as const)("recovers %s beside the mark", situation => {
-    const race = createRace({ startMode: "club" });
+    // One lap: round the top mark and finish, within the 90 s this allows.
+    const race = createRace({ startMode: "club", course: lapCourse(1) });
     race.tick = gun;
     race.countdown = 0;
     const [rival, ...others] = race.rivals;
@@ -311,7 +322,7 @@ describe("club starts and series", () => {
     for (let i = 0; i < 3; i++) {
       const race = createRace({ startMode: "club", series });
       expect(lineUp(race)).toEqual(lineUp(first));
-      race.tick = gun + 180 * TICK_RATE - 1;
+      race.tick = gun + RACE_LIMIT * TICK_RATE - 1;
       race.countdown = 0;
       stepRace(race);
       series = race.series!;
@@ -326,15 +337,15 @@ describe("club starts and series", () => {
 
   it("replays an OCS return, rival penalty and the whole six-boat fleet finishing deterministically", () => {
     const options = { startMode: "club" } as const;
-    const race = runScript(clubScript as InputEvent[], 60 * 240, options);
+    const race = runScript(clubScript as InputEvent[], 60 * 600, options);
     expect(race.mode).toBe("finished");
     expect(race.boat.finished).toBe(true);
     expect(race.log.some(({ signal }) => signal === "recall")).toBe(true);
     expect(race.log.some(({ protest }) => protest && protest.boat > 0)).toBe(true);
     expect(race.sailors.every(({ penalty }) => penalty === null)).toBe(true);
-    expect(race.boat.finishTime).toBeCloseTo(102.504323, 5);
+    expect(race.boat.finishTime).toBeCloseTo(249.395546, 5);
     expect(race.rivals).toHaveLength(CLUB_RIVALS);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
-    expect(runScript(clubScript as InputEvent[], 60 * 240, options)).toEqual(race);
+    expect(runScript(clubScript as InputEvent[], 60 * 600, options)).toEqual(race);
   });
 });
