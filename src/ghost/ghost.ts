@@ -1,8 +1,41 @@
-import { Mesh, type Scene } from "three";
+import type { Material, Mesh, Scene, Texture } from "three";
 import { createBoatModel, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
 import { Playback } from "../replay/playback";
 import { loadBest, storeBest, type BestRace } from "./record";
+
+/** How solid the ghost is drawn. */
+export const GHOST_OPACITY = 0.35;
+
+/** The ghost's look for one mesh: see-through, casting and taking no shadow, and leaving the depth and stencil buffers alone. */
+function ghostly(mesh: Mesh) {
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+    if (!material.colorWrite) mesh.visible = false; // Omit the solid boat's cockpit stencil.
+    material.transparent = true;
+    material.opacity = GHOST_OPACITY;
+    material.depthWrite = false;
+    material.stencilWrite = false;
+    material.needsUpdate = true;
+  }
+}
+
+/** Lowest alpha in a texture's image, 0 … 255, for checks; null when it cannot be read. */
+function lowestAlpha(texture: Texture | null) {
+  const image = texture?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+  if (!image) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(image, 0, 0);
+  const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  let lowest = 255;
+  for (let i = 3; i < data.length; i += 4) lowest = Math.min(lowest, data[i]);
+  return lowest;
+}
 
 export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElement) {
   let best = loadBest();
@@ -29,20 +62,10 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   function reset() {
     run = best ? new Playback(best.events) : undefined;
     if (run && !view) {
-      view = createBoatModel({ kind: "tomtom" }, quality);
+      view = createBoatModel({ kind: "tomtom" }, quality, { seeThrough: true });
       view.group.name = "Personal best ghost";
-      view.group.traverse(child => {
-        if (!(child instanceof Mesh)) return;
-        child.castShadow = false;
-        child.receiveShadow = false;
-        for (const material of Array.isArray(child.material) ? child.material : [child.material]) {
-          if (!material.colorWrite) child.visible = false; // Omit the solid boat's cockpit stencil.
-          material.transparent = true;
-          material.opacity = 0.35;
-          material.depthWrite = false;
-          material.stencilWrite = false;
-        }
-      });
+      // Through the boat's own hook, so the sailor model is styled too when it finishes loading.
+      view.style(ghostly);
       scene.add(view.group);
     }
     cpu = samples = 0;
@@ -65,5 +88,17 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
       view.update(boat, { dt, time, waterHeight: heightAt(boat.x, boat.z, time) });
     },
     status: () => ({ visible: view?.group.visible ?? false, tick: run?.state.tick ?? 0, ms: samples ? cpu / samples : 0 }),
+    /** The ghost's boat as it is drawn, while it is shown. */
+    boat: () => (view?.group.visible ? run?.state.boat : undefined),
+    /** How the ghost's rigged sailor is drawn, for checks; null until the model has loaded. Reads the texture back, so not for every frame. */
+    sailorLook() {
+      const mesh = view?.sailor.mesh;
+      if (!mesh) return null;
+      const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as Material & { map?: Texture | null };
+      return {
+        transparent: material.transparent, opacity: material.opacity, depthWrite: material.depthWrite,
+        castShadow: mesh.castShadow, lowestAlpha: lowestAlpha(material.map ?? null),
+      };
+    },
   };
 }

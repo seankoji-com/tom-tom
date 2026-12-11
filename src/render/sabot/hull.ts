@@ -406,8 +406,11 @@ export interface BoomParts {
   soft: BufferGeometry;
 }
 
-/** Boom, its blocks, the mast sleeve and the sheet's run along the boom; in the boom pivot's frame. */
-export function buildBoom(): BoomParts {
+/**
+ * Boom, its blocks, the mast sleeve and the sheet's run along the boom; in the boom pivot's frame.
+ * @param sleeve colour of the sail's sleeve round the mast: the sail's own cloth
+ */
+export function buildBoom(sleeve: string | number = 0xf3f4f5): BoomParts {
   const metal = new Bucket();
   const soft = new Bucket();
   metal.add(new CylinderGeometry(0.021, 0.021, BOOM_LEN - 0.03, 10).rotateX(Math.PI / 2), DARK, at(0, 0, 0.03 + (BOOM_LEN - 0.03) / 2));
@@ -418,7 +421,7 @@ export function buildBoom(): BoomParts {
   }
   // Sleeve: the sail's luff wraps the mast.
   soft.add(
-    new CylinderGeometry(0.031, 0.034, SAIL.luff, 10, 1, true), 0xf3f4f5,
+    new CylinderGeometry(0.031, 0.034, SAIL.luff, 10, 1, true), sleeve,
     at(0, SAIL.tackY + SAIL.luff / 2, 0),
   );
   // Sheet along the underside of the boom between its two blocks, the vang and the outhaul.

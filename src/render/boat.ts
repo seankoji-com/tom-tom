@@ -1,4 +1,4 @@
-// Australian Sabot model: Tom Tom in full livery, and plain-sailed rivals.
+// Australian Sabot model: Tom Tom in its own livery, and each rival painted as its club boat.
 // Contract (keep stable for main.ts):
 //   createBoatModel(livery, quality) → BoatView, whose group is added to the scene by main.ts.
 //   BoatView.update(boat, frame): called once per rendered frame with the latest sim state.
@@ -9,14 +9,17 @@ import {
   type BufferGeometry, type Texture,
 } from "three";
 import type { Boat } from "../sim/boat";
+import type { FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
-  BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
+  BOARD_TRAVEL, BOOM_Y, ease, EXTENSION_LEN, extensionDrawn, lerp, MAST_Z, RUDDER_MAX, RUDDER_Z, SHEET_END, SHEET_MID, smoothstep,
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
   bridleCorner, buildBoom, buildCentreboard, buildHull, buildRudder, buildWaterMask, GRP, SHEET_TAIL,
 } from "./sabot/hull";
+import { mixHex, shadeHex } from "./sabot/colour";
+import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
 import { Ropes } from "./sabot/rope";
 import { Sail } from "./sabot/sail";
 import { Sailor, TOBY_KIT, type SailorKit } from "./sabot/sailor";
@@ -26,7 +29,12 @@ import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
 export type Livery =
   | { kind: "tomtom" }
-  | { kind: "rival"; number: string; colour: string };
+  /**
+   * A rival. With its roster entry (`fleet`) it is painted as that club boat: sail cloth, hull colour, its
+   * name in its own style on both sides, and its sailors' life jackets. Without one it is a plain hull in
+   * `colour` under a white sail.
+   */
+  | { kind: "rival"; number: string; colour: string; fleet?: FleetBoat };
 
 export interface BoatFrame {
   time: number;
@@ -39,14 +47,34 @@ export interface BoatView {
   group: Group;
   /** The boat's sailor, for checks: whether the rigged model has loaded and what it is doing. */
   sailor: Sailor;
+  /** The second child in a two-up boat, sitting forward; null in a single-hander. */
+  crew: Sailor | null;
+  /** The painted hull atlas and sail cloth this model draws with, for checks. */
+  hullMap: Texture;
+  sailMap: Texture;
+  /**
+   * Applies `apply` to every mesh of the model, now and whenever another is attached. The rigged sailor
+   * loads after the boat is built, so a look given only to the meshes present at the time would miss it.
+   */
+  style(apply: (mesh: Mesh) => void): void;
+  /** The two ends of the tiller extension as it is drawn, in the boat's frame, for checks. */
+  extensionRod(from: Vector3, to: Vector3): void;
   update(boat: Boat, frame: BoatFrame): void;
   dispose(): void;
+}
+
+export interface BoatOptions {
+  /** The model will be drawn see-through, as the personal-best ghost is. */
+  seeThrough?: boolean;
 }
 
 // Textures shared by every boat are made once and kept for the life of the page.
 let plainAtlas: Texture | null = null;
 let sheetRope: Texture | null = null;
 let built = 0;
+
+/** Coloured sailcloth is toned down a little: lit from both sides it otherwise reads paler than the roster's colour. */
+const CLOTH_IN_SUN = 0.8;
 
 const RIVAL_KITS: Omit<SailorKit, "straps" | "shorts">[] = [
   { jacket: 0xc79408, cap: 0x162c52, sleeves: 0x202329, cuffs: 0x202329 },
@@ -62,7 +90,7 @@ const apex = new Vector3();
 const tail = new Vector3(...SHEET_TAIL);
 const aim = new Vector3();
 
-export function createBoatModel(livery: Livery, quality: Quality): BoatView {
+export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
   const tomtom = livery.kind === "tomtom";
   const high = quality === "high";
   const serial = built++;
@@ -73,14 +101,27 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   rig.rotation.order = "YXZ";
   group.add(rig);
 
+  // A roster boat's painted textures are shared by key: made once, kept while any model of that boat is
+  // alive and for a while after, so the next race with the same boat finds them ready.
+  const fleet = livery.kind === "rival" ? livery.fleet : undefined;
+  const key = fleet ? liveryKey(fleet) : "";
+  const owned: { dispose(): void }[] = [];
+  const shared = (part: string, make: () => Texture) => {
+    const texture = liveryTextures.acquire(key + part, make);
+    owned.push({ dispose: () => liveryTextures.release(key + part) });
+    return texture;
+  };
+
   // Materials.
-  const atlas = tomtom ? hullAtlas(true) : (plainAtlas ??= hullAtlas(false));
+  const atlas = tomtom ? hullAtlas(true)
+    : fleet ? shared(":hull", () => hullLiveryTexture(fleet))
+    : (plainAtlas ??= hullAtlas(false));
   const painted = new MeshStandardMaterial({
     map: atlas, vertexColors: true, roughness: 0.5, side: DoubleSide,
   });
   const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
-  const owned: { dispose(): void }[] = [painted, soft, metal];
+  owned.push(painted, soft, metal);
   if (tomtom) owned.push(atlas);
   const add = (parent: Group, geometry: BufferGeometry, material: MeshStandardMaterial, shadows = true) => {
     const mesh = new Mesh(geometry, material);
@@ -93,7 +134,10 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
 
   // Hull and fixed fittings.
   // Rival colours are darkened a little so that, lit by sun and sky, they read as the entry colours.
-  const hullColour = tomtom ? new Color(GRP) : new Color(livery.colour).multiplyScalar(0.7);
+  // A roster hull is gelcoat in its own colour, held below full brightness as Tom Tom's white is.
+  const hullColour = tomtom ? new Color(GRP)
+    : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
+    : new Color(livery.colour).multiplyScalar(0.7);
   const hull = buildHull(hullColour, high ? 22 : 10);
   add(rig, hull.painted, painted);
   add(rig, hull.soft, soft);
@@ -111,11 +155,16 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   const boomPivot = new Group();
   boomPivot.position.set(0, BOOM_Y, MAST_Z);
   rig.add(boomPivot);
-  const boom = buildBoom();
+  const cloth = fleet ? shadeHex(fleet.livery.sail, CLOTH_IN_SUN) : undefined;
+  const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined);
   add(boomPivot, boom.metal, metal);
   add(boomPivot, boom.soft, soft, false);
-  const sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom });
-  owned.push(sailArt);
+  let sailArt: Texture;
+  if (fleet) sailArt = shared(":sail", () => sailTexture({ number: fleet.sail, full: false, cloth }));
+  else {
+    sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom });
+    owned.push(sailArt);
+  }
   const sail = new Sail({
     texture: sailArt,
     columns: high ? (tomtom ? 14 : 10) : 6,
@@ -141,16 +190,28 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   );
   rig.add(ropes.mesh);
 
-  const kit: SailorKit = tomtom ? TOBY_KIT : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
-  // The rigged sailor loads after the boat is built, so it is given the boat's draw settings when it arrives.
+  const kit: SailorKit = tomtom ? TOBY_KIT
+    : fleet ? kitFor(fleet)
+    : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
+  const twoUp = fleet?.crew === 2;
+  // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
+  // asked for through style(), when it arrives.
+  const styles: ((mesh: Mesh) => void)[] = [];
+  const dress = (mesh: Mesh) => {
+    mesh.renderOrder = -2;
+    dimSkyLight(mesh);
+    for (const apply of styles) apply(mesh);
+  };
   const sailor = new Sailor(kit, {
-    phase: serial * 2.3,
-    dress(mesh) {
-      mesh.renderOrder = -2;
-      dimSkyLight(mesh);
-    },
+    phase: serial * 2.3, seeThrough: options.seeThrough, dress,
+    seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,
   });
   rig.add(sailor.group);
+  // A two-up boat carries a second child forward, who hikes and ducks with the helm.
+  const crew = fleet && twoUp
+    ? new Sailor(kitFor(fleet, 1), { phase: serial * 2.3 + 4.1, dress, seat: "crew", kitKey: key + ":crew" })
+    : null;
+  if (crew) rig.add(crew.group);
 
   // Draw order: boat first, then an invisible lid over the cockpit that marks the stencil
   // buffer (see COCKPIT_STENCIL in ./frame.ts). The water skips marked pixels, so the sea
@@ -185,6 +246,19 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
   return {
     group,
     sailor,
+    crew,
+    hullMap: atlas,
+    sailMap: sailArt,
+    style(apply) {
+      styles.push(apply);
+      group.traverse((child) => {
+        if (child instanceof Mesh) apply(child);
+      });
+    },
+    extensionRod(from, to) {
+      from.copy(extension.position);
+      to.set(0, extension.scale.y * EXTENSION_LEN, 0).applyQuaternion(extension.quaternion).add(from);
+    },
     update(boat, frame) {
       const { time, dt } = frame;
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
@@ -237,6 +311,7 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
       tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
 
       sailor.update(boat, time, dt, tillerTip, boomMid);
+      crew?.update(boat, time, dt, tillerTip, boomMid);
 
       // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
       aim.copy(sailor.tillerHand).sub(tillerTip);
@@ -245,7 +320,7 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
       else aim.copy(UP);
       extension.position.copy(tillerTip);
       extension.quaternion.setFromUnitVectors(UP, aim);
-      extension.scale.y = Math.min(EXTENSION_LEN, Math.max(0.12, reach + 0.05)) / EXTENSION_LEN;
+      extension.scale.y = extensionDrawn(reach) / EXTENSION_LEN;
 
       // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
       const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
@@ -269,6 +344,7 @@ export function createBoatModel(livery: Livery, quality: Quality): BoatView {
       sail.dispose();
       ropes.dispose();
       sailor.dispose();
+      crew?.dispose();
     },
   };
 }

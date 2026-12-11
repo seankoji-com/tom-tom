@@ -12,7 +12,7 @@ import type { Boat } from "../../sim/boat";
 import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
 import { beam, Bucket, floorAt, sheer, stationAt } from "./hull";
 import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
-import type { Cockpit } from "./sailor-pose";
+import { HELM_CROSSING, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
 
 export type { SailorKit } from "./sailor-asset";
@@ -38,11 +38,55 @@ export function cockpitAt(fore: number): Cockpit {
   };
 }
 
+/**
+ * Where a sailor sits. `helm` sails alone. In a two-up boat the `crew` sits forward of the thwart and the
+ * helm (`helm-two-up`) keeps to the after end of the cockpit, so the two have room to cross the boat.
+ */
+export type Seat = "helm" | "helm-two-up" | "crew";
+
+/** The crew's seat: between the thwart and the foredeck bulkhead. */
+const CREW_Z = -0.37;
+/** Share of the sim's fore-and-aft weight movement each sailor in a two-up boat makes. */
+const TWO_UP_TRAVEL = 0.3;
+
+/**
+ * Cockpit measures for a seat. seatPose puts the hips at `seatZ − fore × 0.24`; a seat that moves less than
+ * that carries the difference in `seatZ`.
+ */
+export function cockpitFor(seat: Seat): (fore: number) => Cockpit {
+  if (seat === "helm") return cockpitAt;
+  const crew = seat === "crew";
+  const home = crew ? CREW_Z : SEAT_Z + 0.1;
+  // Crossing, neither comes forward: the helm stays clear of the crew, and the crew of the mast. The crew
+  // sits low in the bottom of the boat and folds less far, with the foredeck just ahead.
+  const crossing = crew ? { ahead: 0, hip: 0.1, pitch: 0.8 } : { ...HELM_CROSSING, ahead: 0 };
+  return (fore) => {
+    const z = home - fore * 0.24 * TWO_UP_TRAVEL;
+    const station = stationAt(z);
+    return {
+      floorY: floorAt(z), sheerY: sheer(station), halfBeam: beam(station), seatZ: z + fore * 0.24,
+      boomUnderY: BOOM_Y - 0.085, mastZ: MAST_Z, boomLen: BOOM_LEN, crossing,
+    };
+  };
+}
+
 export interface SailorOptions {
+  /** Where this sailor sits; the helm of a single-hander when absent. */
+  seat?: Seat;
+  /**
+   * Names this sailor's kit texture in the cache shared between boats, so a boat that races again finds
+   * its sailors' textures already painted. One of its own when absent.
+   */
+  kitKey?: string;
   /** Called with the rigged mesh when it arrives, so the boat can give it the same draw settings as its other parts. */
   dress?: (mesh: Mesh) => void;
   /** Offsets this sailor's glances and breathing from the others'. */
   phase?: number;
+  /**
+   * The sailor will be drawn see-through (the ghost). Its texture then gets an opaque alpha channel: the
+   * model's own texture keeps kit region ids there, which would show as patchy transparency.
+   */
+  seeThrough?: boolean;
 }
 
 export class Sailor {
@@ -55,12 +99,17 @@ export class Sailor {
   private disposed = false;
 
   constructor(kit: SailorKit, options: SailorOptions = {}) {
-    this.standIn = new ProceduralSailor(kit);
+    const seat = options.seat ?? "helm";
+    const seatAt = cockpitFor(seat);
+    this.standIn = new ProceduralSailor(kit, seatAt(0).seatZ - SEAT_Z);
     this.group.add(this.standIn.group);
     if (!sailorModel.url) return;
     loadSailorAsset(sailorModel.url).then((asset) => {
       if (this.disposed) return;
-      this.rigged = new RiggedSailor(asset, kit, cockpitAt, options.phase ?? 0);
+      this.rigged = new RiggedSailor(asset, kit, seatAt, options.phase ?? 0, {
+        opaque: options.seeThrough, crew: seat === "crew", key: options.kitKey,
+      });
+      // The model arrives after the boat was built and styled, so the boat styles it here, every time.
       options.dress?.(this.rigged.mesh);
       this.group.add(this.rigged.group);
       if (this.standIn) {
@@ -77,6 +126,16 @@ export class Sailor {
   /** True once the rigged model is the one being drawn. */
   get isRigged() {
     return this.rigged !== null;
+  }
+
+  /** The rigged model's mesh, once it is the one being drawn. */
+  get mesh(): Mesh | null {
+    return this.rigged?.mesh ?? null;
+  }
+
+  /** The steering hand's grip point in the boat's frame, from the skeleton as last drawn; null while the stand-in is shown. */
+  steeringGrip(out: Vector3) {
+    return this.rigged?.steeringGrip(out) ?? null;
   }
 
   /** What the rigged sailor is doing this frame, with the top of the cap; null while the stand-in is shown. */
@@ -216,7 +275,8 @@ export class ProceduralSailor {
   private hauling = 0;
   private started = false;
 
-  constructor(kit: SailorKit) {
+  /** @param seatShift how far aft of the single-hander's seat this sailor sits, metres (negative: forward) */
+  constructor(kit: SailorKit, private readonly seatShift = 0) {
     this.parts = buildParts(kit);
     const mesh = (geometry: BufferGeometry) => {
       const m = new Mesh(geometry, this.material);
@@ -241,7 +301,7 @@ export class ProceduralSailor {
     const out = Math.abs(weight);
     const sideSign = weight < 0 ? -1 : 1;
     const hike = smoothstep(0.48, 0.9, out);
-    const z = SEAT_Z - boat.fore * 0.24;
+    const z = SEAT_Z + this.seatShift - boat.fore * 0.24 * (this.seatShift ? TWO_UP_TRAVEL : 1);
     const floor = floorAt(z);
     const x = sideSign * (out < 0.5 ? 0.68 * out : 0.34 + 0.44 * (out - 0.5));
     pelvis.set(x, lerp(floor + 0.1, sheer(stationAt(z)) + 0.05, hike), z);

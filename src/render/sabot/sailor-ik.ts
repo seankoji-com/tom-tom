@@ -17,10 +17,12 @@ const bz = new Vector3();
  * @param pole rough direction the middle joint bends toward; need not be unit or perpendicular
  * @param mid receives the middle joint
  * @param end receives the end joint: the target, or the nearest point the limb can reach
+ * @param normal receives the axis the limb bends about. It comes from the pole, not from the solved joints,
+ *   so it stays defined, and keeps the limb from twisting, when the limb is straight
  * @returns true when the target was within reach
  */
 export function solveTwoBone(
-  root: Vector3, target: Vector3, pole: Vector3, l1: number, l2: number, mid: Vector3, end: Vector3,
+  root: Vector3, target: Vector3, pole: Vector3, l1: number, l2: number, mid: Vector3, end: Vector3, normal?: Vector3,
 ) {
   along.copy(target).sub(root);
   const wanted = along.length();
@@ -40,6 +42,8 @@ export function solveTwoBone(
   side.normalize();
   mid.copy(root).addScaledVector(along, a).addScaledVector(side, h);
   end.copy(root).addScaledVector(along, d);
+  // The way (mid − root) × (end − mid) points when the limb is bent.
+  normal?.crossVectors(side, along);
   return wanted <= longest && wanted >= shortest;
 }
 

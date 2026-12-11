@@ -118,8 +118,11 @@ export function syncHud(
   setText(byId("place-label"), challenge ? "Collected" : "Place");
   setText(byId("race-stage"), challenge ? challenge.challenge.skill : boat.finished ? "Finished" : club && state.countdown > 0
     ? "Pre-start" : ["Start line", "Round mark", "Finish line"][boat.phase]);
-  setText(byId("race-place"), challenge ? challenge.index + "/" + challenge.course.targets.length : state.countdown > 0 ? "4 boats" : state.mode === "finished" && !boat.finished
-    ? "DNF" : racePlace(state) + "/4");
+  // Four boats in a learn race, six in a club race.
+  const fleet = state.rivals.length + 1;
+  setText(byId("race-place"), challenge ? challenge.index + "/" + challenge.course.targets.length
+    : state.countdown > 0 ? fleet + " boats" : state.mode === "finished" && !boat.finished
+      ? "DNF" : racePlace(state) + "/" + fleet);
   setText(byId("clock"), fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
     club && state.countdown > 0 ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
   setText(byId("race-mode"), club ? "Learn start" : clubLocked ? "Club series 🔒" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
@@ -165,7 +168,8 @@ export function syncHud(
   const result = byId("result");
   if (state.mode === "finished" && !challenge) {
     const place = racePlace(state);
-    setText(byId("result-title"), boat.finished ? ["Race won!", "Second place", "Third place", "Fourth place"][place - 1]
+    setText(byId("result-title"), boat.finished
+      ? ["Race won!", "Second place", "Third place", "Fourth place", "Fifth place", "Sixth place"][place - 1] ?? place + "th place"
       : "Did not finish");
     const time = boat.finishTime ?? boat.time;
     if (state.series) {

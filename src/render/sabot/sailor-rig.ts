@@ -11,7 +11,8 @@ import { bearingTo, difference, radians, wrap } from "../../sim/math";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
 import {
-  boomSideSoon, boomSweepThreat, boomThreat, boomThreatAhead, capsizeProgress, capsizeRoll, DUCK_PITCH, glance, inWater, rightHandSteers, seatPose, SEATED_WEIGHT,
+  boomDistance, boomSideSoon, boomSweepThreat, boomThreatAhead, capsizeProgress, capsizeRoll, glance, headCeiling, HELM_CROSSING,
+  inWater, rightHandSteers, seatPose, SEATED_WEIGHT,
   type Cockpit, type SeatPose,
 } from "./sailor-pose";
 
@@ -50,6 +51,18 @@ export interface SailorState {
 const SIDES = ["_l", "_r"] as const;
 const Y = new Vector3(0, 1, 0);
 const WRIST_LIMIT = 0.95;
+/** Furthest and nearest the steering hand holds the extension from its hinge: a short grip shows past the hand. */
+const HOLD_FAR = EXTENSION_LEN - 0.04;
+const HOLD_NEAR = 0.22;
+/** How quickly the elbow swings round the arm, and the hand turns on the wrist, toward where they want to be, per second. */
+const ELBOW_RATE = 12;
+const WRIST_RATE = 16;
+/** Shoulder travel per radian the back leans, metres: how far a lean toward the tiller moves the steering arm. */
+const LEAN_ARM = 0.33;
+/** The boom counts as over the head, seen from above, within this distance of it. */
+const BOOM_OVERHEAD = 0.2;
+/** Nearest a hand's hold comes to its own shoulder. */
+const SHOULDER_CLEAR = 0.17;
 /** Height of the hiking strap above the cockpit floor at the sailor's feet. */
 export const STRAP_ABOVE_FLOOR = 0.085;
 
@@ -83,8 +96,18 @@ const footUp = new Vector3();
 const gripOffset = new Vector3();
 const pelvisLeft = new Vector3();
 const headAt = new Vector3();
+const holdAt = new Vector3();
+const tillerHold = new Vector3();
+const nearest = new Vector3();
+const alongArm = new Vector3();
+const elbowWanted = new Vector3();
+const elbowNow = new Vector3();
+const reachLean = new Vector3();
+const missBy = new Vector3();
 const q1 = new Quaternion();
+const q2 = new Quaternion();
 const qIdeal = new Quaternion();
+const handRotation = new Quaternion();
 const palms = [new Vector3(), new Vector3()];
 
 class Limb {
@@ -123,7 +146,15 @@ export class SailorRig {
   private readonly grip: Vector3[];
   private readonly handFinger: Vector3[];
   private readonly handAcross: Vector3[];
-  private readonly handQ = [new Quaternion(), new Quaternion()];
+  // What carries each arm from one frame to the next: which way the elbow points (in the chest's frame), how the
+  // hand is turned on the wrist (in the forearm's frame) and which way round it wraps what it holds. Each is
+  // kept twice, as it was last frame and as solved this frame, so the arms can be solved again within a frame.
+  private readonly elbowWas = [new Vector3(), new Vector3()];
+  private readonly elbow = [new Vector3(), new Vector3()];
+  private readonly wristWas = [new Quaternion(), new Quaternion()];
+  private readonly wristTurn = [new Quaternion(), new Quaternion()];
+  private readonly wrapWas = [1, 1];
+  private readonly wrap = [1, 1];
   private readonly capTop = new Vector3();
   private readonly look = new Vector3(0, 0, -1);
   private weight = 0;
@@ -144,9 +175,12 @@ export class SailorRig {
    * @param root an object whose descendants are the rig's joints, found by name
    * @param cockpitAt cockpit measures where the sailor sits for a fore-and-aft weight (−1 aft … 1 forward)
    * @param phase offsets this sailor's glances and breathing from the others'
+   * @param crew true for the second child in a two-up boat, who sits, hikes and ducks with the boat but
+   *   holds neither the tiller extension nor the mainsheet
    */
   constructor(
     root: Object3D, measures: RigMeasures, private readonly cockpitAt: (fore: number) => Cockpit, private readonly phase = 0,
+    private readonly crew = false,
   ) {
     const visit = (object: Object3D, parent: number) => {
       let me = parent;
@@ -209,11 +243,9 @@ export class SailorRig {
   /** Solves a limb to `target`, sets its two bones and returns where its end joint landed (in `end`). */
   private reach(limb: Limb, target: Vector3) {
     const root = this.p[limb.root];
-    const reached = solveTwoBone(root, target, pole, limb.upperLen, limb.lowerLen, mid, end);
+    const reached = solveTwoBone(root, target, pole, limb.upperLen, limb.lowerLen, mid, end, normal);
     v1.copy(mid).sub(root);
     v2.copy(end).sub(mid);
-    normal.crossVectors(v1, v2);
-    if (normal.lengthSq() < 1e-10) normal.crossVectors(pole, v3.copy(end).sub(root));
     aimRotation(limb.upperRest, limb.hinge, v1, normal, this.q[limb.root]);
     aimRotation(limb.lowerRest, limb.hinge, v2, normal, this.q[limb.middle]);
     this.p[limb.middle].copy(mid);
@@ -237,7 +269,8 @@ export class SailorRig {
     const swim = this.swim;
     const breath = 0.012 * Math.sin(time * 1.75 + this.phase);
     const turn = seat.facing * (1 - 0.3 * duck);
-    const leanForward = lerp(seat.leanForward, DUCK_PITCH, duck) + breath + tuck;
+    const crossing = cockpit.crossing ?? HELM_CROSSING;
+    const leanForward = lerp(seat.leanForward, crossing.pitch, duck) + breath + tuck;
     const leanOut = seat.leanOut * (1 - duck);
     facing.set(-side * Math.sin(turn), 0, -Math.cos(turn));
     outboard.set(side, 0, 0);
@@ -245,10 +278,12 @@ export class SailorRig {
       .addScaledVector(facing, Math.sin(leanForward))
       .addScaledVector(outboard, Math.sin(leanOut) * Math.cos(leanForward))
       .normalize();
+    // Leaning toward the tiller, when the steering arm cannot otherwise reach its extension (see update).
+    up.add(reachLean).normalize();
     const hips = this.p[this.joint("pelvis")];
     hips.set(
       seat.x * (1 - 0.42 * duck * seat.seat),
-      lerp(seat.y, cockpit.floorY + 0.19, duck) - sink,
+      lerp(seat.y, cockpit.floorY + crossing.hip, duck) - sink,
       seat.z - 0.08 * duck * seat.seat,
     );
 
@@ -299,6 +334,239 @@ export class SailorRig {
     this.place("neck", q1.copy(this.q[chest]).slerp(qIdeal, 0.45));
     const head = this.place("head", qIdeal);
     this.headTop.copy(this.capTop).applyQuaternion(this.q[head]).add(this.p[head]);
+  }
+
+  /**
+   * Moves a hold on the tiller extension (in `holdAt`) to where an arm can reach it without the extension
+   * leaving its travel: along the straight line toward the reachable end of that travel nearest the shoulder.
+   * The hand's grip point is past the wrist, so the arm's own length is a safe measure of reach.
+   */
+  private holdWithinReach(shoulder: Vector3, tillerTip: Vector3, arm: Limb) {
+    const reach = arm.upperLen + arm.lowerLen - 0.006;
+    v1.copy(holdAt).sub(shoulder);
+    const c = v1.lengthSq() - reach * reach;
+    if (c <= 0) return;
+    nearest.copy(shoulder).sub(tillerTip);
+    const away = nearest.length();
+    if (away < 1e-4) return;
+    nearest.multiplyScalar(Math.min(HOLD_FAR, Math.max(HOLD_NEAR, away)) / away).add(tillerTip);
+    // First point of the line from the hold to `nearest` that is within reach of the shoulder.
+    v2.copy(nearest).sub(holdAt);
+    const a = v2.lengthSq();
+    const b = 2 * v1.dot(v2);
+    const inside = b * b - 4 * a * c;
+    const t = a > 1e-10 && inside >= 0 ? Math.min(1, Math.max(0, (-b - Math.sqrt(inside)) / (2 * a))) : 1;
+    holdAt.addScaledVector(v2, t);
+  }
+
+  /**
+   * Which way an arm's elbow points this frame, left in `pole`. It heads for the wanted direction (`pole` on
+   * the way in) by turning about the line from shoulder to hand at a limited rate from where it pointed last
+   * frame, so the elbow never jumps: not when the wanted direction swings past the arm's own line, where a
+   * pole on its own picks an arbitrary side.
+   */
+  private swingElbow(i: number, shoulder: Vector3, target: Vector3, step: number) {
+    const chest = this.q[this.joint("chest")];
+    this.elbow[i].copy(this.elbowWas[i]);
+    alongArm.copy(target).sub(shoulder);
+    if (alongArm.lengthSq() < 1e-8) return;
+    alongArm.normalize();
+    elbowWanted.copy(pole).addScaledVector(alongArm, -pole.dot(alongArm));
+    const sure = elbowWanted.length() / pole.length();
+    elbowNow.copy(this.elbowWas[i]).applyQuaternion(chest);
+    elbowNow.addScaledVector(alongArm, -elbowNow.dot(alongArm));
+    if (!this.started || elbowNow.lengthSq() < 1e-6) {
+      if (sure < 1e-3) return;
+      elbowNow.copy(elbowWanted).normalize();
+    } else {
+      elbowNow.normalize();
+      if (sure > 1e-3) {
+        elbowWanted.normalize();
+        const angle = Math.atan2(v1.crossVectors(elbowNow, elbowWanted).dot(alongArm), elbowNow.dot(elbowWanted));
+        // The nearer the wanted direction is to the arm's line, the less it says about where the elbow belongs.
+        elbowNow.applyAxisAngle(alongArm, angle * (1 - Math.exp(-ELBOW_RATE * step)) * smoothstep(0.02, 0.35, sure));
+      }
+    }
+    pole.copy(elbowNow);
+    this.elbow[i].copy(elbowNow).applyQuaternion(q1.copy(chest).invert());
+  }
+
+  /**
+   * Solves one arm so that its hand's grip is on `handTarget`, wrapped round `barAxis`, and leaves the grip's
+   * place in `palms`.
+   * @param held 0 … 1: how much of the hold is the tiller extension, which is not to be moved off its place
+   */
+  private solveArm(i: number, held: number, step: number) {
+    const sign = i === 0 ? 1 : -1; // 0 = left arm (the rig's +X), 1 = right
+    const arm = this.arms[i];
+    const shoulder = this.p[arm.root];
+    // A hold passing through the shoulder (as between the thwart and the tiller, climbing back aboard)
+    // leaves a folded arm no direction to lie in. Keep it a forearm's length off, in front and below.
+    // The hold on the extension is left where it is: the rod is drawn to it.
+    const clear = SHOULDER_CLEAR * (1 - held);
+    v1.copy(handTarget).sub(shoulder);
+    const tight = clear * clear - v1.lengthSq();
+    if (tight > 0) {
+      v2.copy(chestForward).addScaledVector(up, -0.7).normalize();
+      const b = v1.dot(v2);
+      handTarget.addScaledVector(v2, -b + Math.sqrt(b * b + tight));
+    }
+    // Elbow down, out and a little back.
+    pole.copy(up).multiplyScalar(-0.7).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45);
+    this.swingElbow(i, shoulder, handTarget, step);
+
+    // The wrist goes where it puts the grip on the hold, which depends on how the hand is turned, and the
+    // hand's turn is measured from the forearm. Settle the three together, starting from the hold itself.
+    const forearm = this.q[arm.middle];
+    this.reach(arm, handTarget);
+    for (let pass = 0; pass < 2; pass++) {
+      handRotation.copy(forearm).multiply(this.wristWas[i]);
+      wrist.copy(this.grip[i]).applyQuaternion(handRotation).negate().add(handTarget);
+      this.reach(arm, wrist);
+    }
+    // Turn the hand to wrap what it holds, as far as the wrist bends. The hand keeps the way round it had,
+    // unless that is clearly the wrong way for where the forearm now lies.
+    fingerDir.copy(this.p[arm.tip]).sub(this.p[arm.middle]).normalize();
+    const lie = v1.copy(this.handAcross[i]).applyQuaternion(forearm).dot(barAxis);
+    let wrap = this.wrapWas[i];
+    if (!this.started || lie * wrap < -0.35) wrap = lie < 0 ? -1 : 1;
+    this.wrap[i] = wrap;
+    if (wrap < 0) barAxis.negate();
+    v2.copy(fingerDir).addScaledVector(barAxis, -fingerDir.dot(barAxis));
+    if (v2.lengthSq() < 1e-6) v2.copy(fingerDir);
+    aimRotation(this.handFinger[i], this.handAcross[i], v2, barAxis, qIdeal);
+    const bend = forearm.angleTo(qIdeal);
+    q1.copy(forearm).slerp(qIdeal, bend > WRIST_LIMIT ? WRIST_LIMIT / bend : 1);
+    q1.premultiply(q2.copy(forearm).invert());
+    const turn = this.wristTurn[i].copy(this.wristWas[i]);
+    if (this.started) turn.slerp(q1, 1 - Math.exp(-WRIST_RATE * step));
+    else turn.copy(q1);
+    // Last pass: the wrist goes exactly where this hand puts its grip on the hold.
+    handRotation.copy(forearm).multiply(turn);
+    gripOffset.copy(this.grip[i]).applyQuaternion(handRotation);
+    wrist.copy(handTarget).sub(gripOffset);
+    this.reach(arm, wrist);
+    this.q[this.joint("hand" + SIDES[i])].copy(handRotation);
+    palms[i].copy(this.p[arm.tip]).add(gripOffset);
+  }
+
+  /**
+   * The crew's arms: neither steers nor trims, so each hand rests on its knee, and holds the boat when the
+   * sailor is in the water.
+   */
+  private poseCrewArms(step: number, cockpit: Cockpit, lee: number) {
+    const hips = this.p[this.joint("pelvis")];
+    const chest = this.joint("chest");
+    const swim = this.swim;
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? 1 : -1;
+      const arm = this.arms[i];
+      const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
+      this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
+      handTarget.copy(hips).addScaledVector(facing, 0.27).addScaledVector(left, sign * 0.115).addScaledVector(Y, 0.11);
+      barAxis.copy(left);
+      if (swim > 0.001) {
+        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.seatZ - 0.42), swim);
+        barAxis.lerp(v1.set(1, 0, 0), swim).normalize();
+      }
+      this.solveArm(i, 0, step);
+    }
+    this.tillerHand.copy(palms[1]);
+    this.sheetHand.copy(palms[0]);
+    return 0;
+  }
+
+  /**
+   * Solves both arms for the trunk as it is posed: the steering hand to the tiller extension, the other to
+   * the mainsheet. Nothing here feeds one frame's solved joints into the next. Only the elbow's direction and
+   * the hand's turn on the wrist are carried over, each eased toward where this frame wants it; they are worked
+   * out from last frame's values every time, so this can be run again in the same frame.
+   * @returns how far the hand on the extension is from its hold, metres, with the offset left in `missBy`
+   */
+  private poseArms(
+    boat: Boat, step: number, seat: SeatPose, cockpit: Cockpit, lee: number, tillerTip: Vector3, sheetBlock: Vector3,
+    stroke: number,
+  ) {
+    if (this.crew) return this.poseCrewArms(step, cockpit, lee);
+    const hips = this.p[this.joint("pelvis")];
+    const chest = this.joint("chest");
+    const duck = this.duck;
+    const swim = this.swim;
+    const inboard = -seat.side * seat.seat;
+    tillerGrip.copy(hips)
+      .addScaledVector(Y, 0.25 - 0.1 * (1 - seat.seat) - 0.08 * duck)
+      .addScaledVector(v1.set(inboard, 0, 0), 0.25);
+    tillerGrip.z += 0.1 + 0.16 * (1 - seat.seat);
+    v1.copy(tillerGrip).sub(tillerTip);
+    const span = v1.length();
+    if (span > HOLD_FAR) tillerGrip.copy(tillerTip).addScaledVector(v1, HOLD_FAR / span);
+    else if (span < HOLD_NEAR) {
+      tillerGrip.copy(tillerTip).addScaledVector(span > 1e-4 ? v1.divideScalar(span) : v1.set(0, 0.5, -0.86), HOLD_NEAR);
+    }
+
+    sheetHold.copy(hips)
+      .addScaledVector(facing, 0.27 + 0.04 * boat.sheetLoad - 0.12 * stroke)
+      .addScaledVector(Y, 0.27 + 0.05 * stroke - 0.16 * Math.max(duck, 1 - seat.seat));
+    sheetHold.z -= 0.13 * seat.seat;
+    sheetAxis.copy(sheetBlock).sub(sheetHold).normalize();
+    // Under load the sheet pulls the hand toward its block.
+    sheetHold.addScaledVector(sheetAxis, 0.04 * boat.sheetLoad);
+
+    // Where the extension is held: the comfortable place by the hip, or as near it as the steering arm
+    // reaches. Halfway through a change of hands both hands are on it, so the hold passes from the one arm's
+    // place to the other's and both hands go to the same point of the one rod.
+    const toRight = smoothstep(0.42, 0.58, this.swap);
+    for (let i = 0; i < 2; i++) {
+      const arm = this.arms[i];
+      const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
+      const shoulder = this.p[arm.root];
+      shoulder.copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
+      if (i === 0 ? toRight < 1 : toRight > 0) {
+        holdAt.copy(tillerGrip);
+        this.holdWithinReach(shoulder, tillerTip, arm);
+        if (i === 0) tillerHold.copy(holdAt);
+        else tillerHold.lerp(holdAt, toRight);
+      }
+    }
+    if (toRight > 0 && toRight < 1) {
+      // Midway, the shared hold is where both arms reach.
+      holdAt.copy(tillerHold);
+      for (let round = 0; round < 2; round++) {
+        for (const arm of this.arms) this.holdWithinReach(this.p[arm.root], tillerTip, arm);
+      }
+      tillerHold.lerp(holdAt, 4 * toRight * (1 - toRight));
+    }
+    tillerAxis.copy(tillerHold).sub(tillerTip).normalize();
+
+    let short = 0;
+    missBy.set(0, 0, 0);
+    for (let i = 0; i < 2; i++) {
+      const steers = i === 1 ? this.swap : 1 - this.swap;
+      // Changing hands: the hand taking the tiller arrives before the other lets go, and both are fully on
+      // it for as long as the hold is passing from one to the other.
+      const onTiller = smoothstep(0, 0.4, steers);
+      handTarget.copy(sheetHold).lerp(tillerHold, onTiller);
+      barAxis.copy(sheetAxis).lerp(tillerAxis, onTiller).normalize();
+      if (swim > 0.001) {
+        // Holding on to the thwart while in the water.
+        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.seatZ - 0.5), swim);
+        barAxis.lerp(v1.set(1, 0, 0), swim).normalize();
+      }
+      const held = onTiller * (1 - swim);
+      this.solveArm(i, held, step);
+
+      v1.copy(handTarget).sub(palms[i]);
+      const miss = v1.length() * held;
+      if (miss > short) {
+        short = miss;
+        missBy.copy(v1).multiplyScalar(held);
+      }
+    }
+    // Both hands are on the extension halfway through the change, so each line passes between them there.
+    // Let go of both in the water: the extension drops along the tiller and the sheet hangs from the boom.
+    this.tillerHand.copy(palms[0]).lerp(palms[1], toRight).lerp(v1.copy(tillerTip).add(v2.set(0, -0.12, -0.5)), swim);
+    this.sheetHand.copy(palms[1]).lerp(palms[0], toRight).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.45, 0.1)), swim);
+    return short;
   }
 
   /**
@@ -361,20 +629,9 @@ export class SailorRig {
     const lee = Math.sign(roll) || 1;
     const hips = this.p[this.joint("pelvis")];
     const pelvis = this.joint("pelvis");
-    const chest = this.joint("chest");
+    reachLean.set(0, 0, 0);
     this.poseTrunk(boat, time, step, seat, cockpit, lee, this.sink, this.tuck, true);
-    // Whatever the timing, the head is never left where the boom is: if the boom is over it now,
-    // sink the hips and fold further until the cap clears the boom's underside.
-    for (let pass = 0; pass < 3 && swim < 0.5; pass++) {
-      const over = this.headTop.y - (cockpit.boomUnderY - 0.035);
-      if (over <= 0 || boomThreat(this.headTop.x, this.headTop.z, 99, boat.boom, cockpit) < 0.6) break;
-      const room = Math.max(0, hips.y - (cockpit.floorY + 0.15));
-      this.sink += Math.min(over, room) + 0.004;
-      this.tuck += Math.max(0, over - room) * 2.5 + 0.03;
-      this.poseTrunk(boat, time, step, seat, cockpit, lee, this.sink, this.tuck, false);
-    }
 
-    // ── Hands ──
     // The aft hand steers with the tiller extension; the forward hand holds the mainsheet.
     this.rightSteers = swim > 0.3 ? this.rightSteers : rightHandSteers(this.rightSteers, hips.x);
     const swapWanted = this.rightSteers ? 1 : 0;
@@ -382,73 +639,53 @@ export class SailorRig {
     if (duck < 0.3 && seat.seat > 0.9) {
       this.swap += Math.sign(swapWanted - this.swap) * Math.min(Math.abs(swapWanted - this.swap), step / 0.75);
     }
-    const inboard = -side * seat.seat;
-    tillerGrip.copy(hips)
-      .addScaledVector(Y, 0.25 - 0.1 * (1 - seat.seat) - 0.08 * duck)
-      .addScaledVector(v1.set(inboard, 0, 0), 0.25);
-    tillerGrip.z += 0.1 + 0.16 * (1 - seat.seat);
-    v1.copy(tillerGrip).sub(tillerTip);
-    const span = v1.length();
-    const longest = EXTENSION_LEN - 0.04;
-    if (span > longest) tillerGrip.copy(tillerTip).addScaledVector(v1, longest / span);
-    else if (span < 0.22) tillerGrip.copy(tillerTip).addScaledVector(span > 1e-4 ? v1.divideScalar(span) : v1.set(0, 0.5, -0.86), 0.22);
-    tillerAxis.copy(tillerGrip).sub(tillerTip).normalize();
-
     // Hauling in shows as the sheet hand pulling back toward the chest.
     const rate = step > 0 ? (boat.sheet - this.lastSheet) / step : 0;
     this.lastSheet = boat.sheet;
     this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, step);
     const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
-    sheetHold.copy(hips)
-      .addScaledVector(facing, 0.27 + 0.04 * boat.sheetLoad - 0.12 * stroke)
-      .addScaledVector(Y, 0.27 + 0.05 * stroke - 0.16 * Math.max(duck, 1 - seat.seat));
-    sheetHold.z -= 0.13 * seat.seat;
-    sheetAxis.copy(sheetBlock).sub(sheetHold).normalize();
-    // Under load the sheet pulls the hand toward its block.
-    sheetHold.addScaledVector(sheetAxis, 0.04 * boat.sheetLoad);
 
-    for (let i = 0; i < 2; i++) {
-      const sign = i === 0 ? 1 : -1; // 0 = left arm (the rig's +X), 1 = right
-      const steers = i === 1 ? this.swap : 1 - this.swap;
-      // Changing hands: the hand taking the tiller arrives before the other lets go.
-      const onTiller = smoothstep(0, 0.5, steers);
-      handTarget.copy(sheetHold).lerp(tillerGrip, onTiller);
-      barAxis.copy(sheetAxis).lerp(tillerAxis, onTiller).normalize();
-      if (swim > 0.001) {
-        // Holding on to the thwart while in the water.
-        handTarget.lerp(v1.set(-lee * (0.1 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.seatZ - 0.5), swim);
-        barAxis.lerp(v1.set(1, 0, 0), swim).normalize();
+    // The trunk and the arms are settled together, a few passes at most.
+    // How far the head may be pressed down this frame ahead of the boom: a quick movement, not a jump.
+    let sinkLeft = this.started ? 3 * step : Infinity;
+    let tuckLeft = this.started ? 9 * step : Infinity;
+    for (let ducks = 0, leans = 0; ;) {
+      // Whatever the timing, the head is never left where the boom is. As the boom closes in it brings a
+      // ceiling down over the head; under it the hips sink and the back folds further, at no more than that
+      // pace. With the boom over the head now, they go all the way at once.
+      const away = boomDistance(this.headTop.x, this.headTop.z, boat.boom, cockpit);
+      const overhead = away < BOOM_OVERHEAD;
+      const over = this.headTop.y - (overhead ? cockpit.boomUnderY - 0.035 : headCeiling(away, cockpit));
+      const room = Math.max(0, hips.y - (cockpit.floorY + (cockpit.crossing ?? HELM_CROSSING).hip - 0.04));
+      let down = Math.min(over, room) + 0.002;
+      let fold = Math.max(0, over - room) * 2.6;
+      if (!overhead) {
+        down = Math.min(down, sinkLeft);
+        fold = Math.min(fold, tuckLeft);
       }
-      const arm = this.arms[i];
-      const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
-      this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
-      // Elbow down, out and a little back.
-      pole.copy(up).multiplyScalar(-0.7).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45);
-      const hand = this.joint("hand" + SIDES[i]);
-      const handRotation = this.handQ[i];
-      // First pass with last frame's hand to find the forearm, then turn the hand to wrap the bar.
-      wrist.copy(this.grip[i]).applyQuaternion(handRotation).negate().add(handTarget);
-      this.reach(arm, wrist);
-      fingerDir.copy(this.p[arm.tip]).sub(this.p[arm.middle]).normalize();
-      v1.copy(this.handAcross[i]).applyQuaternion(this.q[arm.middle]);
-      if (v1.dot(barAxis) < 0) barAxis.negate();
-      v2.copy(fingerDir).addScaledVector(barAxis, -fingerDir.dot(barAxis));
-      if (v2.lengthSq() < 1e-6) v2.copy(fingerDir);
-      aimRotation(this.handFinger[i], this.handAcross[i], v2, barAxis, qIdeal);
-      const bend = this.q[arm.middle].angleTo(qIdeal);
-      handRotation.copy(this.q[arm.middle]).slerp(qIdeal, bend > WRIST_LIMIT ? WRIST_LIMIT / bend : 1);
-      // Second pass: the wrist goes where it puts the grip on the target.
-      gripOffset.copy(this.grip[i]).applyQuaternion(handRotation);
-      wrist.copy(handTarget).sub(gripOffset);
-      this.reach(arm, wrist);
-      this.q[hand].copy(handRotation);
-      palms[i].copy(this.p[arm.tip]).add(gripOffset);
+      if (ducks < 3 && swim < 0.5 && over > 0.001 && down + fold > 1e-4) {
+        ducks++;
+        sinkLeft -= down;
+        tuckLeft -= fold;
+        this.sink += down;
+        this.tuck += fold;
+        this.poseTrunk(boat, time, step, seat, cockpit, lee, this.sink, this.tuck, false);
+        continue;
+      }
+      // Hiked out or sitting forward with the helm hard over, the tiller's end can be further off than the arm
+      // and the extension reach between them. Then the back leans toward it, bringing the shoulder with it,
+      // until the hand is on the extension. Measured on the solved arm, so it is exact, not estimated.
+      const short = this.poseArms(boat, step, seat, cockpit, lee, tillerTip, sheetBlock, stroke);
+      if (short < 0.001 || leans >= 5) break;
+      leans++;
+      reachLean.addScaledVector(missBy.addScaledVector(up, -missBy.dot(up)), 1 / LEAN_ARM);
+      this.poseTrunk(boat, time, step, seat, cockpit, lee, this.sink, this.tuck, false);
     }
-    // Both hands are on the extension halfway through the change, so each line passes between them there.
-    const toRight = smoothstep(0.42, 0.58, this.swap);
-    // Let go of both in the water: the extension drops along the tiller and the sheet hangs from the boom.
-    this.tillerHand.copy(palms[0]).lerp(palms[1], toRight).lerp(v1.copy(tillerTip).add(v2.set(0, -0.12, -0.5)), swim);
-    this.sheetHand.copy(palms[1]).lerp(palms[0], toRight).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.45, 0.1)), swim);
+    for (let i = 0; i < 2; i++) {
+      this.elbowWas[i].copy(this.elbow[i]);
+      this.wristWas[i].copy(this.wristTurn[i]);
+      this.wrapWas[i] = this.wrap[i];
+    }
 
     // ── Legs ──
     pelvisLeft.set(1, 0, 0).applyQuaternion(this.q[pelvis]);
