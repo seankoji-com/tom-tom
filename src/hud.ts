@@ -1,4 +1,5 @@
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
+import { dirtyAirLine } from "./coach/rules";
 import { coursePosition, raceTarget, startLine } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
 import { clubTarget } from "./sim/pilot";
@@ -63,6 +64,7 @@ export function coachingTip(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
   if (boat.finished) return "You finished! Waiting for the fleet.";
+  if (state.announcementTime > 0 && state.announcement.startsWith("Crash gybe!")) return state.announcement;
   if (state.startMode === "club") {
     const { penalty, recalled } = state.sailors[0];
     if (recalled) return "Over early! Get your whole boat behind the line, then cross between the marks.";
@@ -77,13 +79,13 @@ export function coachingTip(state: RaceState, coachLine = "") {
     if (state.announcementTime > 0) return state.announcement;
     if (state.countdown > 0) return lineSides(boat).mostForward > 0
       ? "You're over the line. Come back before the start horn."
-      : "Sail behind the line until the start horn.";
+      : dirtyAirLine(state) || "Sail behind the line until the start horn.";
     if (boat.phase === 2 && coursePosition(boat).along <= startLine.along)
       return "Sail back to the mark side of the line, then finish between the marks.";
   }
   if (state.countdown > 0) return "Start in " + Math.ceil(state.countdown);
   if (state.announcementTime > 0) return state.announcement;
-  return coachLine;
+  return coachLine || dirtyAirLine(state);
 }
 
 export interface HudExtras {

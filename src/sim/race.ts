@@ -5,6 +5,7 @@ import {
   checkRaceProgress, coursePosition, makeBoat, raceProgress, rivalEntries, steadyWind,
   updateBoat, type Boat, type BoatInput, type Wind,
 } from "./boat";
+import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
 import { difference } from "./math";
 import { fleetInput } from "./pilot";
 import {
@@ -12,6 +13,7 @@ import {
   markRoom, PENALTY_CLEARANCE, ruleWords, separate, velocity, type Penalty, type Rule,
 } from "./rules";
 import { createSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
+import { windShadowAt } from "./wind-shadow";
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -35,12 +37,21 @@ export type StartSignal = "warning" | "preparatory" | "one-minute" | "start" | "
 export interface RaceEvent {
   tick: number;
   text: string;
-  signal?: StartSignal;
+  signal?: StartSignal | GybeSignal;
+  /** Fleet index for a gybe signal. */
+  gybeBoat?: number;
   protest?: { boat: number; rule: Rule };
 }
 export interface RaceOptions { startMode?: StartMode; series?: SeriesState }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
+export interface RaceBoat extends Boat {
+  /** Club-mode shadow from the strongest upwind sail, 0 (clear) to 1. */
+  windShadow: number;
+  shadowedBy: number | null;
+  gybeRoll: number;
+  boomSide: number;
+}
 interface Encounter {
   a: number;
   b: number;
@@ -59,8 +70,8 @@ export interface RaceState {
   /** Number of fixed steps taken since the race was created. Tick 0 is the first countdown step. */
   tick: number;
   countdown: number;
-  boat: Boat;
-  rivals: Boat[];
+  boat: RaceBoat;
+  rivals: RaceBoat[];
   /** Indexed by fleet position: Tom Tom, then rivals in entry order. */
   sailors: SailorRules[];
   encounters: Encounter[];
@@ -76,11 +87,10 @@ export function createRace({ startMode = "learn", series: saved }: RaceOptions =
   const activeSeries = saved && saved.results.length < SERIES_WINDS.length ? saved : createSeries();
   const series = club ? activeSeries : null;
   const wind = series ? seriesWind(series) : steadyWind;
-  const boats = [makeBoat(), ...rivalEntries.map(makeBoat)];
-  for (const boat of boats) {
-    boat.wind = wind.speed;
-    boat.from = wind.from;
-  }
+  const boats: RaceBoat[] = [makeBoat(), ...rivalEntries.map(makeBoat)].map(boat => ({
+    ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
+    gybeRoll: 0, boomSide: Math.sign(boat.boom),
+  }));
   const encounters: Encounter[] = [];
   for (let a = 0; a < boats.length; a++) {
     for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
@@ -130,8 +140,48 @@ function playerInput(state: RaceState): BoatInput {
   };
 }
 
-function boatFrame({ x, z, heading, speed, leeway, from, tack, phase, recover, finished }: Boat): BoatFrame {
-  return { x, z, heading, speed, leeway, from, tack, phase, recover, finished };
+function boatFrame({ x, z, heading, speed, leeway, from, tack, phase, recover, finished, boom }: Boat) {
+  return { x, z, heading, speed, leeway, from, tack, phase, recover, finished, boom };
+}
+
+function measureShadows(boats: RaceBoat[], from: number, club: boolean) {
+  boats.forEach((boat, index) => {
+    boat.windShadow = 0;
+    boat.shadowedBy = null;
+    if (!club || boat.finished || boat.recover > 0) return;
+    boats.forEach((other, source) => {
+      if (index === source || other.finished || other.recover > 0) return;
+      const strength = windShadowAt(boat, other, from);
+      if (strength <= boat.windShadow) return;
+      boat.windShadow = strength;
+      boat.shadowedBy = source;
+    });
+  });
+}
+
+function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: ReturnType<typeof boatFrame>,
+  input: BoatInput, dt: number, club: boolean) {
+  const shadow = boat.windShadow;
+  const wind = shadow ? { ...state.wind, speed: state.wind.speed * (1 - 0.55 * shadow) } : state.wind;
+  const event = updateBoat(boat, input, dt, wind, !club);
+  const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
+    ? classifyGybe(before, boat, boat.boomSide)
+    : null;
+  boat.boomSide = Math.sign(boat.boom) || boat.boomSide;
+  if (boat.finished || boat.recover > 0 || before.recover > 0 || event.startsWith("Back")) {
+    boat.gybeRoll = 0;
+    return event;
+  }
+  // The prototype uses wind speed for sail loading and leeway. Add the lost drive here.
+  if (shadow) boat.speed -= Math.max(0, boat.speed - 0.16) * shadow * 0.48 * dt;
+  if (gybe) {
+    boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club) : 0;
+    announce(state, gybe === "gybe" ? "Gybe!" : "Crash gybe! Duck and get your weight across.",
+      2.4, { signal: gybe, gybeBoat: index }, index === 0);
+  } else if (boat.gybeRoll) {
+    boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
+  }
+  return event;
 }
 
 /** One fixed simulation step. */
@@ -148,10 +198,11 @@ export function stepRace(state: RaceState, dt = TICK) {
   const { boat } = state;
   const boats = [boat, ...state.rivals];
   const before = boats.map(boatFrame);
+  measureShadows(boats, state.wind.from, club);
   const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
-  const events = boats.map((sailing, i) => updateBoat(sailing, inputs[i], dt, state.wind, !club));
+  const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
   const event = events[0];
-  if (!before[0].finished && before[0].tack !== boat.tack)
+  if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
     announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
   if (event) announce(state, event, event.startsWith("Tom Tom capsized") ? 1.9 : 2.4);
   boats.forEach((sailing, i) => {

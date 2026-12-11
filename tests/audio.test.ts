@@ -61,6 +61,20 @@ describe("sailing sound", () => {
     expect(frame().cues.map(c => c.name)).toEqual(["boom-crack"]);
     expect(frame().cues).toEqual([]);
   });
+  it("plays one louder crack at the crash tick even when a frame spans both gybes", () => {
+    const { race, b, frame } = rig();
+    race.tick = 50;
+    race.log.push(
+      { tick: 47, text: "Gybe!", signal: "gybe", gybeBoat: 0 },
+      { tick: 48, text: "Gybe!", signal: "gybe", gybeBoat: 1 },
+      { tick: 50, text: "Crash gybe!", signal: "crash-gybe", gybeBoat: 0 },
+    );
+    b.boom *= -1;
+    const cracks = frame().cues.filter(cue => cue.name === "boom-crack");
+    expect(cracks.map(cue => cue.tick)).toEqual([47, 50]);
+    expect(cracks[1].strength).toBeGreaterThan(cracks[0].strength);
+    expect(frame().cues).toEqual([]);
+  });
   it("uses sheet travel for ratchet clicks, easing for rope run, and load for creak", () => {
     const { b, race, frame } = rig();
     b.sheet -= 0.02;

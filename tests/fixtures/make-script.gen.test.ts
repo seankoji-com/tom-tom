@@ -2,7 +2,7 @@
 // (arrow-key helm and sheet, WASD weight, two centreboard toggles) recorded from
 // a simple autopilot driving the player boat.
 // Run: GEN_SCRIPT=1 npx vitest run tests/fixtures/make-script.gen.test.ts
-// The output is frozen; regenerate only when the race course itself changes.
+// The output is frozen. Regenerate when an intentional race change affects the replay.
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { it } from "vitest";

@@ -105,8 +105,13 @@ The owner shared research on how beginner sailing games teach. How it shapes the
 | Escalating constraints | Ladder order: steady wind → traffic and rules → stronger steady wind → optional wind shifts last |
 | Kids love stealing a rival's wind | M5c: dirty air behind rival sails, club mode only |
 
-### M5c — Gybes and dirty air (after M5a lands)
-Crash-gybe consequence and dirty air, both in the sim. Gated by mode so learn mode stays forgiving. Changes the race fixture; boat-physics parity tests must stay unchanged.
+### M5c — Gybes and dirty air
+
+Sheet in and move across before the boom comes over on a run. A crash gybe heels the boat to leeward and costs speed. In Club, move across quickly to stop the roll before you capsize. Learn gives the same warning with a smaller heel and speed penalty.
+
+In Club, boats within about 4.5 hull lengths downwind of another sail lose wind and speed. Rivals steer out of dirty air and sometimes try to cover a boat behind.
+
+The original Learn replay crashed at tick 1759 with its sheet 94% eased. The regenerated replay finishes in 39.496660 s, up from 39.462902 s. The Club replay clears recall and Tom Tom finishes in 61.012886 s, up from 58.988219 s. The boat-state and 90-step physics parity tests still use the original prototype.
 
 ### M6 — Skills ladder (after M5 lands)
 Short challenges with stars, each in the 3D river:
