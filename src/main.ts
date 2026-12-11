@@ -3,7 +3,7 @@ import { WebGLRenderer } from "three";
 import { bindKeyboard } from "./input";
 import { syncHud } from "./hud";
 import { createBoatModel, type BoatView } from "./render/boat";
-import { ChaseCamera } from "./render/camera";
+import { ChaseCamera, debugView } from "./render/camera";
 import type { Quality } from "./render/frame";
 import { createWater } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
@@ -12,6 +12,8 @@ import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceState
 
 const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
+/** Art-check views such as `?debugCam=abeam`; changes the camera only. */
+const debugCam = params.get("debugCam");
 
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 const renderer = new WebGLRenderer({ canvas, antialias: quality === "high", powerPreference: "high-performance" });
@@ -89,6 +91,8 @@ let accumulator = 0;
 let elapsed = 0;
 let hudClock = 0;
 let frames = 0;
+/** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
+let boatMs = 0;
 function frame(now: number) {
   const dt = Math.min((now - previous) / 1000, 0.25);
   previous = now;
@@ -104,12 +108,15 @@ function frame(now: number) {
 
   const boats = [race.boat, ...race.rivals];
   water.update({ time: elapsed, dt, wind: { speed: race.boat.wind, from: race.boat.from }, boats, camera: chase.camera });
+  const boatsFrom = performance.now();
   boats.forEach((boat, i) => views[i].update(boat, { time: elapsed, dt }));
+  boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   for (const bob of world.markBobs) {
     bob.mesh.position.y = Math.sin(elapsed * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(elapsed * 1.3 + bob.phase) * 0.05;
   }
   chase.update(race.boat, dt);
+  debugView(debugCam, chase.camera, race.boat);
   world.follow(race.boat.x, race.boat.z);
   renderer.render(world.scene, chase.camera);
   frames++;
@@ -134,6 +141,8 @@ declare global {
       replay: (events: InputEvent[]) => void;
       recorded: () => InputEvent[];
       frames: () => number;
+      /** Rolling average CPU milliseconds per frame spent in BoatView.update for all boats. */
+      boatMs: () => number;
     };
   }
 }
@@ -143,4 +152,5 @@ window.__tomtom = {
   replay: (events) => restart(events),
   recorded: () => [...recorded],
   frames: () => frames,
+  boatMs: () => boatMs,
 };

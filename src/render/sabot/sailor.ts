@@ -1,0 +1,260 @@
+// Sailor placeholder, to be replaced by the rigged MakeHuman Toby in M3.
+// A stylised ten-year-old (about 1.38 m) built from capsules. There is no skeleton:
+// each frame the joints are solved in the boat's frame and the limb meshes are laid between them.
+import {
+  BoxGeometry, CapsuleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
+  SphereGeometry, Vector3, type BufferGeometry,
+} from "three";
+import type { Boat } from "../../sim/boat";
+import { BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
+import { Bucket, floorAt, sheer, stationAt } from "./hull";
+
+export interface SailorKit {
+  jacket: number;
+  straps: number;
+  cap: number;
+  sleeves: number;
+  cuffs: number;
+  shorts: number;
+}
+
+/** Toby: grey cap, red life jacket with black straps, navy long sleeves, orange cuffs. */
+export const TOBY_KIT: SailorKit = {
+  jacket: 0xb00d16, straps: 0x0c0c0e, cap: 0x6a7078, sleeves: 0x14213f, cuffs: 0xd95a08, shorts: 0x151b29,
+};
+
+const SKIN = 0xb47855;
+const TORSO = 0.4;
+const UPPER_ARM = 0.22;
+const FOREARM = 0.2;
+const THIGH = 0.34;
+const SHIN = 0.34;
+
+const move = (x: number, y: number, z: number) => new Matrix4().makeTranslation(x, y, z);
+/** Capsule running from the origin up +Y, so it can be laid from one joint toward the next. */
+const limb = (radius: number, length: number) => new CapsuleGeometry(radius, length, 3, 8).translate(0, length / 2, 0);
+
+interface Parts {
+  torso: BufferGeometry;
+  head: BufferGeometry;
+  upperArm: BufferGeometry;
+  forearm: BufferGeometry;
+  thigh: BufferGeometry;
+  shin: BufferGeometry;
+}
+
+function buildParts(kit: SailorKit): Parts {
+  // Torso: origin at the hips, +Y up the spine, +Z out of the chest.
+  const torso = new Bucket();
+  torso.add(new SphereGeometry(0.105, 12, 8).scale(1.12, 0.78, 0.92), kit.shorts);
+  torso.add(new CapsuleGeometry(0.09, 0.2, 3, 10).scale(1.12, 1, 0.8), kit.sleeves, move(0, 0.21, 0));
+  torso.add(new CylinderGeometry(0.118, 0.106, 0.26, 14).scale(1, 1, 0.84), kit.jacket, move(0, 0.21, 0.004));
+  for (const x of [-0.078, 0.078]) torso.add(new BoxGeometry(0.058, 0.075, 0.19), kit.jacket, move(x, 0.355, 0));
+  for (const y of [0.15, 0.255]) torso.add(new CylinderGeometry(0.121, 0.119, 0.022, 14).scale(1, 1, 0.85), kit.straps, move(0, y, 0.004));
+  torso.add(new BoxGeometry(0.014, 0.24, 0.012), kit.straps, move(0, 0.21, 0.1));
+  torso.add(new CylinderGeometry(0.036, 0.04, 0.08, 8), SKIN, move(0, 0.4, 0));
+
+  // Head: origin at its centre, +Z is the way the face looks.
+  const head = new Bucket();
+  head.add(new SphereGeometry(0.094, 16, 12).scale(1, 1.08, 1), SKIN);
+  head.add(new SphereGeometry(0.097, 12, 10).scale(1, 1.02, 1), 0x2a1c14, move(0, 0.006, -0.016));
+  head.add(new SphereGeometry(0.101, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), kit.cap, move(0, 0.022, 0));
+  head.add(new BoxGeometry(0.14, 0.012, 0.1), kit.cap, move(0, 0.03, 0.125).multiply(new Matrix4().makeRotationX(0.12)));
+  for (const x of [-0.034, 0.034]) head.add(new SphereGeometry(0.011, 6, 5), 0x1c1512, move(x, -0.012, 0.087));
+
+  const upperArm = new Bucket().add(limb(0.037, UPPER_ARM), kit.sleeves);
+  const forearm = new Bucket()
+    .add(limb(0.032, FOREARM), kit.sleeves)
+    .add(new CylinderGeometry(0.036, 0.036, 0.034, 8), kit.cuffs, move(0, FOREARM - 0.03, 0))
+    .add(new SphereGeometry(0.036, 8, 6).scale(1, 1.2, 0.85), SKIN, move(0, FOREARM + 0.025, 0));
+  const thigh = new Bucket().add(limb(0.049, THIGH), SKIN).add(limb(0.06, 0.2), kit.shorts);
+  const shin = new Bucket()
+    .add(limb(0.041, SHIN), SKIN)
+    .add(new SphereGeometry(0.05, 8, 6).scale(1, 1.25, 1.1), 0x22252b, move(0, SHIN + 0.02, 0.012));
+  return {
+    torso: torso.build(), head: head.build(), upperArm: upperArm.build(), forearm: forearm.build(),
+    thigh: thigh.build(), shin: shin.build(),
+  };
+}
+
+// Scratch vectors: the pose is solved without allocating.
+const UP = new Vector3(0, 1, 0);
+const pelvis = new Vector3();
+const facing = new Vector3();
+const right = new Vector3();
+const spine = new Vector3();
+const neck = new Vector3();
+const look = new Vector3();
+const root = new Vector3();
+const target = new Vector3();
+const pole = new Vector3();
+const joint = new Vector3();
+const end = new Vector3();
+const dir = new Vector3();
+const tmp = new Vector3();
+const grip = new Vector3();
+const basisX = new Vector3();
+const basisZ = new Vector3();
+const matrix = new Matrix4();
+
+/** Two-bone reach from `root` toward `target`; writes the middle joint and the reachable end. */
+function reach(l1: number, l2: number) {
+  dir.copy(target).sub(root);
+  const wanted = dir.length() || 1e-6;
+  const d = Math.min(l1 + l2 - 1e-3, Math.max(Math.abs(l1 - l2) + 1e-3, wanted));
+  dir.multiplyScalar(1 / wanted);
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  // Bend toward the pole direction, squared off against the reach direction.
+  tmp.copy(pole).addScaledVector(dir, -pole.dot(dir));
+  if (tmp.lengthSq() < 1e-8) tmp.set(0, 1, 0);
+  tmp.normalize();
+  joint.copy(root).addScaledVector(dir, along).addScaledVector(tmp, off);
+  end.copy(root).addScaledVector(dir, d);
+}
+
+function lay(mesh: Mesh, from: Vector3, to: Vector3) {
+  mesh.position.copy(from);
+  dir.copy(to).sub(from).normalize();
+  mesh.quaternion.setFromUnitVectors(UP, dir);
+}
+
+export class Sailor {
+  readonly group = new Group();
+  /** Where the hands ended up this frame, in the boat's frame. */
+  readonly sheetHand = new Vector3();
+  readonly tillerHand = new Vector3();
+  private readonly parts: Parts;
+  private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  private readonly torso: Mesh;
+  private readonly head: Mesh;
+  private readonly arms: { upper: Mesh; fore: Mesh }[];
+  private readonly legs: { thigh: Mesh; shin: Mesh }[];
+  private lastSheet = 0;
+  private hauling = 0;
+  private started = false;
+
+  constructor(kit: SailorKit) {
+    this.parts = buildParts(kit);
+    const mesh = (geometry: BufferGeometry) => {
+      const m = new Mesh(geometry, this.material);
+      m.castShadow = true;
+      this.group.add(m);
+      return m;
+    };
+    this.torso = mesh(this.parts.torso);
+    this.head = mesh(this.parts.head);
+    this.arms = [0, 1].map(() => ({ upper: mesh(this.parts.upperArm), fore: mesh(this.parts.forearm) }));
+    this.legs = [0, 1].map(() => ({ thigh: mesh(this.parts.thigh), shin: mesh(this.parts.shin) }));
+  }
+
+  /**
+   * Poses the sailor from the sim state.
+   * @param tillerTip end of the tiller, where the extension is hinged
+   * @param sheetBlock the boom block the mainsheet comes down from
+   */
+  update(boat: Boat, time: number, dt: number, tillerTip: Vector3, sheetBlock: Vector3) {
+    // Athwartships: in the bottom of the boat near the middle, up on the gunwale and leaning out when hiking.
+    const weight = boat.weight;
+    const out = Math.abs(weight);
+    const sideSign = weight < 0 ? -1 : 1;
+    const hike = smoothstep(0.48, 0.9, out);
+    const z = SEAT_Z - boat.fore * 0.24;
+    const floor = floorAt(z);
+    const x = sideSign * (out < 0.5 ? 0.68 * out : 0.34 + 0.44 * (out - 0.5));
+    pelvis.set(x, lerp(floor + 0.1, sheer(stationAt(z)) + 0.05, hike), z);
+
+    // Faces across the boat toward the sail, turning to face the bow while crossing the middle.
+    const yaw = Math.min(1, Math.max(-1, x / 0.22)) * 0.85 * (Math.PI / 2);
+    facing.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    right.set(-facing.z, 0, facing.x);
+
+    // Duck when the boom is close overhead, as in a tack or gybe.
+    const boomX = Math.tan(Math.max(-1.4, Math.min(1.4, boat.boom))) * (z - MAST_Z);
+    const duck = (1 - smoothstep(0.16, 0.4, Math.abs(x - boomX))) * (pelvis.y + 0.62 > BOOM_Y ? 1 : 0);
+    const lean = hike * 0.62;
+    spine.set(sideSign * Math.sin(lean), Math.cos(lean), 0).addScaledVector(facing, 0.14 + 1.15 * duck).normalize();
+    neck.copy(pelvis).addScaledVector(spine, TORSO);
+
+    // Torso frame: spine up, chest toward the facing direction.
+    basisZ.copy(facing).addScaledVector(spine, -facing.dot(spine)).normalize();
+    basisX.crossVectors(spine, basisZ);
+    matrix.makeBasis(basisX, spine, basisZ);
+    this.torso.position.copy(pelvis);
+    this.torso.quaternion.setFromRotationMatrix(matrix);
+
+    // Head: looks up the sail and a little toward the bow.
+    look.copy(facing).multiplyScalar(0.8).add(tmp.set(0, 0.22 - 0.5 * duck, -0.55)).normalize();
+    basisX.crossVectors(UP, look).normalize();
+    tmp.crossVectors(look, basisX);
+    matrix.makeBasis(basisX, tmp, look);
+    this.head.position.copy(neck).addScaledVector(spine, 0.085).addScaledVector(UP, 0.05);
+    this.head.quaternion.setFromRotationMatrix(matrix);
+
+    // Hands. The aft hand steers with the tiller extension; the forward hand holds the mainsheet.
+    grip.copy(pelvis).addScaledVector(facing, 0.26).addScaledVector(UP, 0.2);
+    grip.z += 0.14;
+    tmp.copy(grip).sub(tillerTip);
+    const span = tmp.length();
+    if (span > EXTENSION_LEN) grip.copy(tillerTip).addScaledVector(tmp, EXTENSION_LEN / span);
+
+    // Hauling in shows as the sheet hand pulling back toward the chest, hand over hand.
+    if (!this.started) {
+      this.lastSheet = boat.sheet;
+      this.started = true;
+    }
+    const rate = dt > 0 ? (boat.sheet - this.lastSheet) / dt : 0;
+    this.lastSheet = boat.sheet;
+    this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, dt);
+    const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
+    const hold = tmp
+      .copy(pelvis)
+      .addScaledVector(facing, 0.3 + 0.07 * boat.sheetLoad - 0.14 * stroke)
+      .addScaledVector(UP, 0.27 + 0.05 * stroke);
+    hold.z -= 0.17;
+    // Under load the sheet pulls the hand toward its block.
+    look.copy(sheetBlock).sub(hold).normalize();
+    hold.addScaledVector(look, 0.05 * boat.sheetLoad);
+
+    // On the port side the sailor's right hand is the aft one; swap smoothly while crossing.
+    const rightIsAft = smoothstep(-0.5, 0.5, facing.x);
+    const holdX = hold.x;
+    const holdY = hold.y;
+    const holdZ = hold.z;
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? 1 : -1; // 0 = right arm, 1 = left arm
+      const steers = i === 0 ? rightIsAft : 1 - rightIsAft;
+      root.copy(neck).addScaledVector(spine, -0.045).addScaledVector(right, sign * 0.16);
+      target.set(
+        lerp(holdX, grip.x, steers),
+        lerp(holdY, grip.y, steers),
+        lerp(holdZ, grip.z, steers),
+      );
+      pole.set(0, -1, 0).addScaledVector(right, sign * 0.5).addScaledVector(facing, -0.4);
+      reach(UPPER_ARM, FOREARM + 0.02);
+      lay(this.arms[i].upper, root, joint);
+      lay(this.arms[i].fore, joint, end);
+      // The palm sits just beyond the wrist the reach solved for.
+      const hand = steers > 0.5 ? this.tillerHand : this.sheetHand;
+      hand.copy(end);
+    }
+
+    // Legs: knees up with feet braced on the floor toward the middle of the boat.
+    const stride = lerp(0.4, 0.36, hike);
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? 1 : -1;
+      root.copy(pelvis).addScaledVector(right, sign * 0.085);
+      target.copy(pelvis).addScaledVector(facing, stride).addScaledVector(right, sign * 0.12);
+      target.y = floorAt(target.z) + 0.07;
+      pole.set(0, 1, 0).addScaledVector(facing, 0.35);
+      reach(THIGH, SHIN);
+      lay(this.legs[i].thigh, root, joint);
+      lay(this.legs[i].shin, joint, end);
+    }
+  }
+
+  dispose() {
+    for (const geometry of Object.values(this.parts)) geometry.dispose();
+    this.material.dispose();
+  }
+}
