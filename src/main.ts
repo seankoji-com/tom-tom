@@ -10,7 +10,8 @@ import { createSpray } from "./render/spray";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import { rivalEntries } from "./sim/boat";
-import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceState } from "./sim/race";
+import { applyEvent, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState } from "./sim/race";
+import { createSeries, restoreSeries } from "./sim/series";
 
 const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ? "low" : "high";
@@ -41,19 +42,24 @@ let pending: InputEvent[] = [];
 let replaying = false;
 
 const bestKey = "tom-tom-3d-best";
+const seriesKey = "tom-tom-club-series-v1";
 let best: number | null = null;
+let clubSeries = createSeries();
 try {
   const saved = Number(localStorage.getItem(bestKey));
   if (Number.isFinite(saved) && saved > 0) best = saved;
+  clubSeries = restoreSeries(JSON.parse(localStorage.getItem(seriesKey) ?? "null"), rivalEntries.length + 1);
 } catch {
   /* storage unavailable */
 }
 
-function restart(script: InputEvent[] = []) {
-  race = createRace();
+function restart(script?: InputEvent[], options?: RaceOptions) {
+  const startMode = options?.startMode ?? race.startMode;
+  const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
+  race = createRace({ startMode, series: options?.series ?? series });
   sound.reset();
-  pending = [...script].sort((a, b) => a.tick - b.tick);
-  replaying = script.length > 0;
+  pending = [...(script ?? [])].sort((a, b) => a.tick - b.tick);
+  replaying = script !== undefined;
   chase.reset(race.boat);
   recorded = [];
 }
@@ -73,7 +79,15 @@ function step() {
   while (pending.length && pending[0].tick <= race.tick) applyEvent(race, pending.shift()!);
   const wasSailing = race.mode === "sailing";
   stepRace(race, TICK);
-  if (wasSailing && race.mode === "finished" && race.boat.finishTime !== null && !replaying) {
+  if (!wasSailing || race.mode !== "finished" || replaying) return;
+  if (race.series) {
+    clubSeries = race.series;
+    try {
+      localStorage.setItem(seriesKey, JSON.stringify(clubSeries));
+    } catch {
+      /* Series still works for this session. */
+    }
+  } else if (race.boat.finishTime !== null) {
     if (best === null || race.boat.finishTime < best) {
       best = race.boat.finishTime;
       try {
@@ -139,7 +153,7 @@ function frame(now: number) {
 
   hudClock += dt;
   if (hudClock > 0.075) {
-    syncHud(race, chase.heading, best);
+    syncHud(race, chase.heading, best, clubSeries.results.length);
     hudClock = 0;
   }
   requestAnimationFrame(frame);
@@ -147,6 +161,10 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 document.getElementById("again")!.addEventListener("click", () => restart());
+document.getElementById("race-mode")!.addEventListener("click", (event) => {
+  (event.currentTarget as HTMLButtonElement).blur();
+  restart(undefined, { startMode: race.startMode === "learn" ? "club" : "learn" });
+});
 
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {
@@ -154,7 +172,7 @@ declare global {
     __tomtom: {
       quality: Quality;
       state: () => RaceState;
-      replay: (events: InputEvent[]) => void;
+      replay: (events: InputEvent[], options?: RaceOptions) => void;
       recorded: () => InputEvent[];
       frames: () => number;
       audio: () => { state: AudioContextState; levels: Record<string, number>; cues: { tick: number; name: string }[] };
@@ -171,7 +189,7 @@ const mastUp = new Vector3();
 window.__tomtom = {
   quality,
   state: () => race,
-  replay: (events) => restart(events),
+  replay: (events, options) => restart(events, options),
   recorded: () => [...recorded],
   frames: () => frames,
   audio: sound.status,

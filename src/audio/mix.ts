@@ -4,6 +4,7 @@ import { radians } from "../sim/math";
 import { TICK_RATE, type RaceState } from "../sim/race";
 
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
+  "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
   "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
   "tiller-creak" | "capsize-splash" | "afloat-splash";
 export interface Cue { tick: number; name: CueName; strength: number }
@@ -37,21 +38,25 @@ export function mixRace(race: RaceState, prev: Snapshot, positions: readonly Riv
   const angle = radians(b.heading - b.from);
   const apparent = Math.hypot(trueWind + b.speed * Math.cos(angle), b.speed * Math.sin(angle));
   const wind = unit(apparent / 7.5);
-  const sailing = race.countdown === 0 && !b.finished && b.recover <= 0;
+  const fleetUnderway = race.startMode === "club" || race.countdown === 0;
+  const sailing = fleetUnderway && race.mode === "sailing" && !b.finished && b.recover <= 0;
   const speed = sailing ? unit(b.speed / 2.6) : 0;
   const luff = sailing ? flutter(b) : 0;
   const sheetDelta = sailing && !prev.recovering ? b.sheet - prev.sheet : 0;
   next.ropeRun = dt > 0 ? unit(sheetDelta / dt / 0.65) : prev.ropeRun;
 
-  for (const seconds of [2, 1]) {
-    if (prev.countdown > seconds && race.countdown <= seconds) {
-      cue("countdown-pip", 1, prev.tick + Math.ceil((prev.countdown - seconds) * TICK_RATE));
+  if (race.startMode === "learn") {
+    for (const seconds of [2, 1]) {
+      if (prev.countdown > seconds && race.countdown <= seconds) {
+        cue("countdown-pip", 1, prev.tick + Math.ceil((prev.countdown - seconds) * TICK_RATE));
+      }
     }
   }
   // Announcements retain the exact tick even when a frame spans several steps.
   for (let i = prev.log; i < race.log.length; i++) {
     const entry = race.log[i];
-    if (entry.text.startsWith("Go!")) cue("start-horn", 1, entry.tick);
+    if (entry.signal && entry.signal !== "start") cue(`${entry.signal}-horn`, 1, entry.tick);
+    if (entry.signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, entry.tick);
     if (entry.text === "Finished!") cue("finish-horn", 1, entry.tick);
   }
   race.rivals.forEach((rival, i) => {
@@ -87,7 +92,7 @@ export function mixRace(race: RaceState, prev: Snapshot, positions: readonly Riv
   };
   const rivals = race.rivals.map((rival, i) => {
     const { pan, distance } = positions[i];
-    const attenuation = race.countdown === 0 && !rival.finished && !b.finished ? 0.35 / (1 + (distance / 7) ** 2) : 0;
+    const attenuation = fleetUnderway && race.mode === "sailing" && !rival.finished && !b.finished ? 0.35 / (1 + (distance / 7) ** 2) : 0;
     return { pan, distance, wash: 0.48 * unit(rival.speed / 2.6) * attenuation, luff: 0.58 * flutter(rival) * attenuation };
   });
   return {

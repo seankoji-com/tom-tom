@@ -3,6 +3,7 @@
 // the verbatim prototype copy. Change numbers here only with a matching parity update.
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
+export interface Wind { speed: number; from: number }
 export const steadyWind = { speed: 9, from: 30 } as const;
 export const courseHeading = 85;
 const courseForward = unit(courseHeading);
@@ -237,7 +238,9 @@ export function resetToCourse(boat: Boat) {
 }
 
 /** Advances one boat by dt seconds. Returns an announcement, or "" when nothing happened. */
-export function updateBoat(boat: Boat, input: BoatInput, dt: number): string {
+export function updateBoat(
+  boat: Boat, input: BoatInput, dt: number, wind: Wind = steadyWind, trackProgress = true,
+): string {
   if (boat.finished) return "";
   boat.time += dt;
   if (boat.recover > 0) {
@@ -250,7 +253,6 @@ export function updateBoat(boat: Boat, input: BoatInput, dt: number): string {
     }
     return "";
   }
-  const wind = steadyWind;
   boat.wind = wind.speed;
   boat.from = wind.from;
   if (input.center) boat.steer = 0;
@@ -296,7 +298,7 @@ export function updateBoat(boat: Boat, input: BoatInput, dt: number): string {
     });
   }
   while (boat.wake.length && boat.time - boat.wake[0].time > 4) boat.wake.shift();
-  const progress = checkRaceProgress(boat, before, dt);
+  const progress = trackProgress ? checkRaceProgress(boat, before, dt) : "";
   if (progress) return progress;
   boat.spill = Math.abs(boat.heel) > 48 ? boat.spill + dt : Math.max(0, boat.spill - dt * 2);
   if (boat.spill > 0.68) {
@@ -312,8 +314,11 @@ export function updateBoat(boat: Boat, input: BoatInput, dt: number): string {
 
 /** Simple autopilot for rival dinghies: steer to the next race target and trim to the wind. */
 export function rivalInput(boat: Boat): BoatInput {
-  const target = raceTarget(boat);
-  const error = difference(bearingTo(boat.x, boat.z, target), boat.heading);
+  return steerToHeading(boat, bearingTo(boat.x, boat.z, raceTarget(boat)));
+}
+
+export function steerToHeading(boat: Boat, heading: number): BoatInput {
+  const error = difference(heading, boat.heading);
   const desiredRudder = clamp(error * 0.082, -0.92, 0.92);
   const trim = sheetForWind(Math.abs(difference(boat.from, boat.heading))) - boat.sheet;
   return {
