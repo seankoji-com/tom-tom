@@ -11,18 +11,36 @@ export interface GpuTimer {
   measure(render: () => void): void;
   /** Rolling average in milliseconds, or null before the first result. */
   average(): number | null;
-  /** Forgets earlier samples, e.g. after switching scenery on or off. */
+  /**
+   * Forgets earlier samples, e.g. after switching scenery on or off. A frame still being timed is
+   * dropped too, so the next average holds only frames drawn after the reset.
+   */
   reset(): void;
 }
 
 export function createGpuTimer(renderer: WebGLRenderer): GpuTimer | null {
   const gl = renderer.getContext() as WebGL2RenderingContext;
-  if (typeof gl.createQuery !== "function" || !gl.getExtension("EXT_disjoint_timer_query_webgl2")) return null;
+  const extension = "EXT_disjoint_timer_query_webgl2";
+  if (typeof gl.createQuery !== "function" || !gl.getExtension(extension)) return null;
   let pending: WebGLQuery | null = null;
   let total = 0;
   let samples = 0;
+  // A lost context takes its queries with it: forget the one in flight and the samples so far.
+  // The extension has to be asked for again once the context is back.
+  renderer.domElement.addEventListener("webglcontextlost", () => {
+    pending = null;
+    total = 0;
+    samples = 0;
+  });
+  renderer.domElement.addEventListener("webglcontextrestored", () => {
+    gl.getExtension(extension);
+  });
   return {
     measure(render) {
+      if (gl.isContextLost()) {
+        render();
+        return;
+      }
       if (pending) {
         // Still waiting on the last query: draw without timing this frame.
         if (gl.getQueryParameter(pending, gl.QUERY_RESULT_AVAILABLE)) {
@@ -43,6 +61,11 @@ export function createGpuTimer(renderer: WebGLRenderer): GpuTimer | null {
     },
     average: () => (samples ? total / samples : null),
     reset() {
+      // The query in flight timed a frame from before the reset; its result must not be counted.
+      if (pending) {
+        if (!gl.isContextLost()) gl.deleteQuery(pending);
+        pending = null;
+      }
       total = 0;
       samples = 0;
     },

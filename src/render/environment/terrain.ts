@@ -2,11 +2,12 @@
 // hills so the horizon is land where it really is, and a flat sheet of far water beyond the
 // reach of the animated water grid.
 import {
-  BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, Float32BufferAttribute, Group, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, RepeatWrapping, RGBAFormat,
+  BufferAttribute, BufferGeometry, CircleGeometry, Color, DataTexture, Float32BufferAttribute, Group, KeepStencilOp,
+  LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, NotEqualStencilFunc,
+  RepeatWrapping, RGBAFormat,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Quality } from "../frame";
+import { COCKPIT_STENCIL, type Quality } from "../frame";
 import { sceneryShader } from "./build";
 import { hash, type EnvironmentData, type HeightGrid } from "./data";
 import type { Lighting } from "./sun";
@@ -149,7 +150,17 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
   group.add(land);
 
   // The animated water grid reaches about 1.2 km and has already faded to this colour by then.
-  const sheet = new Mesh(new CircleGeometry(4700, 48), new MeshBasicMaterial({ color: lighting.waterHorizon }));
+  // It lies under every boat, so like the animated water it skips pixels marked by a cockpit lid.
+  // Without that it paints over the inside of a heeled hull, whose floor dips below the sheet.
+  const sheet = new Mesh(new CircleGeometry(4700, 48), new MeshBasicMaterial({
+    color: lighting.waterHorizon,
+    stencilWrite: true,
+    stencilRef: COCKPIT_STENCIL,
+    stencilFunc: NotEqualStencilFunc,
+    stencilFail: KeepStencilOp,
+    stencilZFail: KeepStencilOp,
+    stencilZPass: KeepStencilOp,
+  }));
   sheet.rotation.x = -Math.PI / 2;
   sheet.position.y = -0.2;
   sheet.name = "far-water";

@@ -83,7 +83,7 @@ const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; loo
 
 /**
  * Fixed views of the river scenery, in sim metres (x east, z north) with heights above the water:
- * `?debugCam=club`, `aerial` and `across`. Camera only.
+ * `?debugCam=club`, `aerial`, `across` and `maskedge`. Camera only.
  */
 const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [number, number, number] }> = {
   // Looking back at the clubhouse and Longueville Wharf from the water off the point.
@@ -92,6 +92,8 @@ const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [numbe
   aerial: { from: [300, 430, -520], at: [-40, 0, 70] },
   // From the club's deck across the river to the Hunters Hill bank, as in the owner's photos.
   across: { from: [-92, 6.5, 132], at: [-380, 6, -120] },
+  // Over the water where the shore mask's west edge (x = −512 m) meets the sheltered north bank.
+  maskedge: { from: [-436, 34, 296], at: [-540, 0, 344] },
 };
 
 export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat) {

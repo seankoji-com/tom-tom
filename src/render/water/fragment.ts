@@ -56,13 +56,15 @@ export const waterFragment = /* glsl */ `
     vec3 view = toEye / distanceToEye;
 
     // Sim north is Three −Z. Outside the mask the water is open: far from any bank, full breeze.
+    // The mask's outermost texels already hold those open-water values (featherShoreMask blends a
+    // border band toward them) and the texture clamps to its edge, so there is no step where the
+    // mask ends and no seam along its four sides.
     vec2 shoreUV = (vec2(p.x, -p.y) - shoreRect.xy) * shoreRect.zw;
     vec2 shore = texture2D(shoreMap, shoreUV).rg;
-    float inMask = step(0.0, min(shoreUV.x, shoreUV.y)) * step(max(shoreUV.x, shoreUV.y), 1.0);
-    float offshore = mix(shoreRange, shore.r * shoreRange, inMask);
+    float offshore = shore.r * shoreRange;
     // Wind shadow: calmer, glassier water in the lee of the windward bank. Looks only; the sim's
     // breeze is steady everywhere.
-    float shelter = shore.g * inMask;
+    float shelter = shore.g;
     float breeze = windStrength * (1.0 - 0.74 * shelter);
 
     vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(0.76, 1.11));

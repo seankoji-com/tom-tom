@@ -1,15 +1,25 @@
-// Step 1 of the environment bake: download the pinned source data into .artifacts/environment-raw/.
+// Step 1 of the environment bake: get the source data the bake is pinned to.
 //
 //   NODE_USE_ENV_PROXY=1 node tools/environment/fetch.mjs      (add --force to refetch)
 //
-// Sources (credited in docs/CREDITS-environment.md):
-//   - OpenStreetMap via the Overpass API, as at OSM_DATE (ODbL 1.0).
-//   - AWS Terrain Tiles, terrarium encoding (Mapzen/Tilezen "joerd" open elevation mosaic).
+// Sources (credited in docs/CREDITS-environment.md and public/credits.html):
+//   - OpenStreetMap via the Overpass API (ODbL 1.0). The exact responses the shipped assets were
+//     baked from are archived in tools/environment/inputs/, so nothing is asked of Overpass here.
+//   - AWS Terrain Tiles, terrarium encoding (Mapzen/Tilezen "joerd" open elevation mosaic),
+//     downloaded into .artifacts/environment-raw/ and checked against their pinned checksums.
 // The game never fetches these at runtime; bake.mjs turns them into public/environment/*.
+//
+// Taking a new OpenStreetMap snapshot is a deliberate change to the shipped river:
+//   node tools/environment/fetch.mjs --new-snapshot --force    queries Overpass as at OSM_DATE,
+//                                                              then archives and re-pins the result
+//   node tools/environment/fetch.mjs --repin                   re-pins what is already downloaded
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { bboxOf, DEM_URL, FAR, FAR_ZOOM, NEAR, NEAR_ZOOM, OSM_DATE, OVERPASS_URL, RAW_DIR, tilesFor } from "./config.mjs";
+import { demTile, repin } from "./inputs.mjs";
 
 const force = process.argv.includes("--force");
+const newSnapshot = process.argv.includes("--new-snapshot");
+const repinInputs = newSnapshot || process.argv.includes("--repin");
 const headers = { "User-Agent": "environment-bake/1.0" };
 
 /**
@@ -92,20 +102,29 @@ async function download(url, file, init) {
 
 if (import.meta.url === new URL(process.argv[1], "file:").href) {
   mkdirSync(RAW_DIR, { recursive: true });
-  for (const [name, query] of Object.entries(overpassQueries())) {
-    const file = `osm-${name}.json`;
-    const cached = existsSync(new URL(file, RAW_DIR)) && !force;
-    await download(OVERPASS_URL, file, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "data=" + encodeURIComponent(query),
-    });
-    // Where each extract came from; bake.mjs copies this into the manifest.
-    if (!cached) {
-      writeFileSync(new URL(`osm-${name}.meta.json`, RAW_DIR), JSON.stringify({ endpoint: OVERPASS_URL, snapshot: OSM_DATE, query }, null, 2));
+  if (newSnapshot) {
+    for (const [name, query] of Object.entries(overpassQueries())) {
+      const file = `osm-${name}.json`;
+      const cached = existsSync(new URL(file, RAW_DIR)) && !force;
+      await download(OVERPASS_URL, file, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "data=" + encodeURIComponent(query),
+      });
+      // Where each extract came from; bake.mjs copies this into the manifest.
+      if (!cached) {
+        writeFileSync(new URL(`osm-${name}.meta.json`, RAW_DIR), JSON.stringify({ endpoint: OVERPASS_URL, snapshot: OSM_DATE, query }, null, 2));
+      }
     }
   }
-  for (const { zoom, x, y } of [...tilesFor(NEAR, NEAR_ZOOM), ...tilesFor(FAR, FAR_ZOOM)]) {
-    await download(`${DEM_URL}/${zoom}/${x}/${y}.png`, `dem-${zoom}-${x}-${y}.png`);
+  const tiles = [...tilesFor(NEAR, NEAR_ZOOM), ...tilesFor(FAR, FAR_ZOOM)].map(({ zoom, x, y }) => ({ url: `${DEM_URL}/${zoom}/${x}/${y}.png`, file: `dem-${zoom}-${x}-${y}.png` }));
+  for (const { url, file } of tiles) await download(url, file);
+  if (repinInputs) {
+    const { osm, dem } = repin(tiles.map((tile) => tile.file));
+    console.log(`pinned   ${osm.size} OpenStreetMap files and ${dem.size} elevation tiles in tools/environment/inputs/`);
+  } else {
+    // A tile that differs from its pinned checksum stops here, before the bake reads it.
+    for (const { file } of tiles) demTile(file);
+    console.log(`verified ${tiles.length} elevation tiles against tools/environment/inputs/DEM-SHA256SUMS`);
   }
 }
