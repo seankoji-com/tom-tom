@@ -172,6 +172,18 @@ Status (2026-12-12): sim, HUD and art built. Art (Fable 5.2, not yet reviewed by
 
 ## Open items
 
-- M3 and M4 in flight; each gets a cross-family review, then a merge and full re-check here.
-- Owner play and listening check for M1/M2 still pending.
-- M5c and M6 wait for M5 to land, to avoid two agents editing the race loop.
+Status 2026-12-12: M1–M7 built, merged on `t3/c52fb5fe` and cross-family reviewed; every review's important findings closed. Not pushed.
+
+**Waiting on the owner**
+- Play, listen and feel check with Toby (handling, sound, sailor, river, ladder, club series). Nothing has been judged by a person yet.
+- Whether SwordFish's sail number really is 7000 (same as Tom Tom on the club list).
+
+**Deferred (from the last GPT-6.2 Sol re-check of `58b8054`; edge cases, not crashes)**
+1. Scrubbing a paused replay through a capsize can keep the previous hull roll and pitch; restore them on seek (`src/render/boat.ts`).
+2. Returning from a river challenge resets the suspended race's sailor pose; save and restore it across challenge entry and exit (`src/render/pose-track.ts`).
+3. Pose checkpoints in long learn races grow without bound; thin older marks (`src/render/pose-track.ts`).
+4. Changing fore/aft trim still allocates cockpit data per frame.
+5. Hull bob and capsize roll still ease per rendered frame rather than per sim tick.
+6. Sailor hands briefly leave the gear during a capsize and very fast A/D switching (motion limiter); rival sailors never hike fully.
+7. Club races close 50 s after Tom Tom finishes; against a fast autopilot 12 of 30 line-ups had a rival not finished. Revisit if Toby sees many DNFs.
+8. Boat names such as Need for Speed and Luigi are trade marks as words; fine for a family game, check before publishing.
