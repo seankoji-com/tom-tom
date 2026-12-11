@@ -74,10 +74,17 @@ export const demTile = (file) => pinned(DEM_SUMS, RAW_DIR, file, "Run node tools
 export function repin(demFiles) {
   const osm = new Map();
   for (const name of OSM_EXTRACTS) {
-    for (const [raw, archived] of [[`osm-${name}.json`, `osm-${name}.json.gz`], [`osm-${name}.meta.json`, `osm-${name}.meta.json`]]) {
+    const pair = [[`osm-${name}.json`, `osm-${name}.json.gz`], [`osm-${name}.meta.json`, `osm-${name}.meta.json`]];
+    // An extract and its provenance must come from the same fetch: both fresh, or both archived.
+    const fresh = pair.map(([raw]) => existsSync(new URL(raw, RAW_DIR)));
+    if (fresh[0] !== fresh[1]) {
+      throw new Error(`osm-${name}: found ${fresh[0] ? "the extract" : "the metadata"} in ${RAW_DIR.pathname} ` +
+        `without its ${fresh[0] ? "metadata" : "extract"}. Fetch both again or remove both before repinning.`);
+    }
+    for (const [raw, archived] of pair) {
       const source = new URL(raw, RAW_DIR);
       // Extracts that were not fetched again keep their archived copy.
-      const bytes = existsSync(source)
+      const bytes = fresh[0]
         ? (archived.endsWith(".gz") ? gzipSync(readFileSync(source), { level: 9 }) : readFileSync(source))
         : readFileSync(new URL(archived, INPUT_DIR));
       writeFileSync(new URL(archived, INPUT_DIR), bytes);
