@@ -5,15 +5,23 @@ import { coursePoint, markAcross, markAlong, raceTarget, type Boat } from "../si
 import { bearingTo, clamp, difference, wrap } from "../sim/math";
 import { toWorld, yawFor } from "./frame";
 
-const BACK = 7.2;
-const UP = 3.1;
-const LOOK_AHEAD = 6;
+const BACK = 8.4;
+const UP = 3.6;
+/** Aim point ahead of the boat. Low and close, so Tom Tom sits above the control panel, not under it. */
+const LOOK_AHEAD = 4.5;
+const LOOK_UP = 0.55;
+/** A rival this close to the sight line (m) lifts the camera so we look over its sail. */
+const CLEAR_RADIUS = 1.8;
+const MAX_LIFT = 2.6;
 
 export class ChaseCamera {
   readonly camera: PerspectiveCamera;
   heading = 96;
+  /** Current extra height used to see over a rival between the camera and Tom Tom. */
+  lift = 0;
   private readonly target = new Vector3();
   private readonly offset = new Vector3();
+  private readonly look = new Vector3();
 
   constructor(aspect: number) {
     this.camera = new PerspectiveCamera(58, aspect, 0.1, 5000);
@@ -21,10 +29,11 @@ export class ChaseCamera {
 
   reset(boat: Boat) {
     this.heading = 96;
+    this.lift = 0;
     this.update(boat, 10);
   }
 
-  update(boat: Boat, dt: number) {
+  update(boat: Boat, dt: number, others: readonly Boat[] = []) {
     const goal = boat.finished ? null : raceTarget(boat);
     const bias = goal ? clamp(difference(bearingTo(boat.x, boat.z, goal), boat.heading), -7, 7) : 0;
     const viewHeading = wrap(boat.heading + bias * 0.66);
@@ -32,11 +41,34 @@ export class ChaseCamera {
     const yaw = yawFor(this.heading);
     toWorld(boat.x, boat.z, 0, this.target);
     // Bow is local −Z, so "behind" is +Z rotated by yaw.
-    this.offset.set(Math.sin(yaw) * BACK, UP, Math.cos(yaw) * BACK);
+    const backX = Math.sin(yaw) * BACK;
+    const backZ = Math.cos(yaw) * BACK;
+    this.lift += (sightLineLift(this.target.x, this.target.z, backX, backZ, others) - this.lift) * (1 - Math.exp(-3 * dt));
+    this.offset.set(backX, UP + this.lift, backZ);
     this.camera.position.copy(this.target).add(this.offset);
-    const ahead = new Vector3(-Math.sin(yaw) * LOOK_AHEAD, 0.9, -Math.cos(yaw) * LOOK_AHEAD);
-    this.camera.lookAt(this.target.clone().add(ahead));
+    this.look.set(-Math.sin(yaw) * LOOK_AHEAD, LOOK_UP, -Math.cos(yaw) * LOOK_AHEAD).add(this.target);
+    this.camera.lookAt(this.look);
   }
+}
+
+/**
+ * How much to raise the camera so no rival sits on the sight line from the camera to Tom Tom.
+ * Works in the horizontal plane (Three x/z); `backX/backZ` is the camera offset behind the boat.
+ */
+export function sightLineLift(tx: number, tz: number, backX: number, backZ: number, others: readonly Boat[]) {
+  const length2 = backX * backX + backZ * backZ;
+  let lift = 0;
+  for (const other of others) {
+    // Rival in Three space, relative to Tom Tom: sim z is north, Three −Z is north.
+    const rx = other.x - tx;
+    const rz = -other.z - tz;
+    const t = (rx * backX + rz * backZ) / length2;
+    if (t <= 0.08 || t >= 1) continue; // not between the camera and Tom Tom
+    const across = Math.hypot(rx - backX * t, rz - backZ * t);
+    if (across >= CLEAR_RADIUS) continue;
+    lift = Math.max(lift, MAX_LIFT * (1 - across / CLEAR_RADIUS) * Math.min(1, t / 0.25));
+  }
+  return lift;
 }
 
 /** Fixed views of the player's boat for art checks: `?debugCam=abeam` and friends. Camera only. */

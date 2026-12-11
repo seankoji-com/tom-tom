@@ -112,7 +112,7 @@ function frame(now: number) {
   if (steps === 8) accumulator = 0; // drop time rather than spiral after a long stall
 
   // Camera first: the water grid and wake mask are positioned around it.
-  chase.update(race.boat, dt);
+  chase.update(race.boat, dt, race.rivals);
   debugView(debugCam, chase.camera, race.boat);
   world.follow(race.boat.x, race.boat.z);
   const boats = [race.boat, ...race.rivals];
