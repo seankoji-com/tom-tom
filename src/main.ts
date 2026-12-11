@@ -1,6 +1,9 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
 import { Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindAudio } from "./audio/control";
+import { bindLadder } from "./challenges/ladder";
+import { releaseHelm } from "./challenges/runner";
+import { createChallengeProps } from "./render/challenge-props";
 import { CoachMemory, updateCoach } from "./coach/rules";
 import { bindVoice } from "./coach/voice";
 import { bindGhost } from "./ghost/ghost";
@@ -33,13 +36,15 @@ const world = createWorld(renderer, quality);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality);
 const spray = createSpray(world.scene, quality, water.heightAt);
+const drawTargets = createChallengeProps(world.scene, water.heightAt);
+let ladder: ReturnType<typeof bindLadder>;
 
 let race: RaceState = createRace();
 const review = bindReview(canvas, chase, () => restart(), () => {
   hudClock = Infinity;
   sound.reset();
 });
-const displayedRace = (): RaceState => review.state ?? race;
+const displayedRace = (): RaceState => ladder?.run?.state ?? review.state ?? race;
 const sound = bindAudio(quality, displayedRace);
 const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
@@ -71,6 +76,7 @@ try {
 let raceOptions: RaceOptions = {};
 
 function restart(script?: InputEvent[], options?: RaceOptions) {
+  if (ladder?.run || ladder?.menu) ladder.exit();
   hudClock = Infinity;
   review.close();
   const startMode = options?.startMode ?? race.startMode;
@@ -90,18 +96,32 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
 
 let recorded: InputEvent[] = [];
 const inputSink: InputSink = {
-  tick: () => race.tick,
+  tick: () => ladder?.run?.state.tick ?? race.tick,
   push(event) {
+    if (ladder.menu) return;
+    if (ladder.run) { ladder.run.input(event); return; }
     if (replaying || review.state || race.mode !== "sailing") return;
     pending.push(event);
   },
-  restart: () => restart(),
+  restart: () => { if (ladder.run) ladder.retry(); else if (!ladder.menu) restart(); },
 };
 bindKeyboard(inputSink);
 bindTouch(inputSink, params.get("touch") === "1");
-bindFeelMode();
+ladder = bindLadder({
+  instruments: bindFeelMode(), voice: voice.say,
+  launched() {
+    review.close(); voice.clear(); sound.reset(); chase.reset(displayedRace().boat); hudClock = Infinity;
+  },
+  changed() {
+    if (ladder.run) ladder.run.pause();
+    else if (!replaying && !review.state) pending.push(...releaseHelm(race.held, pending, race.tick));
+    voice.clear();
+  },
+  leave() { sound.reset(); voice.clear(); chase.reset(race.boat); hudClock = Infinity; },
+}, params.get("unlockClub") === "1");
 
 function step() {
+  if (ladder.menu || ladder.run) { ladder.step(); return; }
   if (race.mode === "finished") return;
   while (pending.length && pending[0].tick <= race.tick) {
     const event = pending.shift()!;
@@ -160,7 +180,7 @@ function frame(now: number) {
   const dt = Math.min((now - previous) / 1000, 0.25);
   previous = now;
   elapsed += dt;
-  if (review.state) review.advance(dt);
+  if (review.state) { if (!ladder.menu) review.advance(dt); }
   else accumulator += dt;
   let steps = 0;
   while (accumulator >= TICK && steps < 8) {
@@ -172,20 +192,25 @@ function frame(now: number) {
 
   // Camera first: the water grid and wake mask are positioned around it.
   const shown = displayedRace();
+  const rivals = ladder.run?.rivals ?? shown.rivals;
   const sceneTime = review.state ? shown.tick * TICK : elapsed;
   const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
   lastShownTick = shown.tick;
   const heading = review.orbitHeading();
   if (heading === undefined) {
-    chase.update(shown.boat, dt, shown.rivals);
+    chase.update(shown.boat, dt, rivals);
+    // Look past the sail so Toby can see a small pickup directly ahead of the bow.
+    if (ladder.run) chase.camera.translateX(-1.65);
     debugView(debugCam, chase.camera, shown.boat);
   }
   sound.update(chase.camera);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
-  const ghostVisible = !review.state && race.mode === "sailing" && race.startMode === "learn";
+  const ghostVisible = !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt);
   world.follow(shown.boat.x, shown.boat.z);
-  const boats = [shown.boat, ...shown.rivals];
+  const boats = [shown.boat, ...rivals];
+  views.forEach((view, i) => { view.group.visible = i < boats.length; });
+  drawTargets(ladder.run, sceneTime);
   const waterFrame: WaterFrame = {
     time: sceneTime, dt: sceneDt, wind: { speed: shown.boat.wind, from: shown.boat.from }, boats, camera: chase.camera,
   };
@@ -197,6 +222,7 @@ function frame(now: number) {
   });
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   for (const bob of world.markBobs) {
+    bob.mesh.visible = !ladder.run;
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
   }
@@ -206,7 +232,7 @@ function frame(now: number) {
   hudClock += dt;
   if (hudClock > 0.075) {
     syncHud(shown, heading ?? chase.heading, best, {
-      coachLine: coach.active?.say, savedRaces: clubSeries.results.length,
+      coachLine: coach.active?.say, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
     });
     hudClock = 0;
   }
@@ -232,6 +258,7 @@ for (const control of document.querySelectorAll("#review, #voice, #ghost, #resul
 }
 document.getElementById("race-mode")!.addEventListener("click", (event) => {
   (event.currentTarget as HTMLButtonElement).blur();
+  if (race.startMode === "learn" && !ladder.club) { ladder.showMenu(); return; }
   restart(undefined, { startMode: race.startMode === "learn" ? "club" : "learn" });
 });
 
@@ -242,6 +269,7 @@ declare global {
       quality: Quality;
       state: () => RaceState;
       replay: (events: InputEvent[], options?: RaceOptions) => void;
+      replayChallenge: (events: InputEvent[]) => void;
       ghost: typeof ghost.status;
       recorded: () => InputEvent[];
       frames: () => number;
@@ -260,6 +288,7 @@ window.__tomtom = {
   quality,
   state: displayedRace,
   replay: (events, options) => restart(events, options),
+  replayChallenge: events => ladder.retry(events),
   ghost: ghost.status,
   recorded: () => [...recorded],
   frames: () => frames,
