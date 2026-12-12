@@ -1,4 +1,5 @@
-import { difference } from "../sim/math";
+import { capitalised, courseMark, lineCentre, markPoint } from "../sim/boat";
+import { bearingTo, difference } from "../sim/math";
 import { TICK_RATE, type RaceState } from "../sim/race";
 
 export interface Moment { tick: number; label: string; note: string }
@@ -57,11 +58,16 @@ export class MomentLog {
       const { marks } = boat.course;
       const rounded = marks[(boat.leg - 1) % marks.length];
       const home = boat.phase === 2;
-      const label = marks.length > 1 ? (rounded.facing === 1 ? "Top mark" : "Bottom mark") : "Mark rounding";
+      const label = marks.length > 1 ? capitalised(rounded.name) : "Mark rounding";
       // The turn's own tack or gybe comes a moment later and is a moment of its own; this one is the rounding.
-      const note = rounded.facing === 1
-        ? `You kept the mark on your right. Turning onto the ${home ? "run home" : "run back"} brings a gybe: watch where you straighten the rudder.`
-        : "You kept the mark on your right. Turning back out brings a tack: keep your speed up as the bow comes through the wind.";
+      const from = markPoint(rounded);
+      const next = home ? lineCentre() : markPoint(courseMark(boat));
+      const offWind = Math.abs(difference(bearingTo(from.x, from.z, next), boat.from));
+      const note = offWind < 60
+        ? "You kept the mark on your right. Turning up onto the beat brings a tack: keep your speed up as the bow comes through the wind."
+        : offWind > 125
+          ? `You kept the mark on your right. Turning onto the ${home ? "run home" : "run"} can bring a gybe: watch where you straighten the rudder.`
+          : "You kept the mark on your right. Ease the sheet as you bear away onto the reach.";
       this.events.push({ tick, label, note });
     }
     if (boat.recover > 0 && !this.recovering)

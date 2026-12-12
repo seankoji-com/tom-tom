@@ -20,10 +20,10 @@ Turn the 2D canvas prototype (`.tom-tom-sim-94ed8d92.log/Tom-Tom-Harbour.html`, 
 | Assets | Free only: CC0 (Poly Haven HDRIs/textures, CC0 audio) plus procedural geometry and synthesised WebAudio | User |
 | Device | Laptop browser first; a Low quality toggle for tablets | Agent |
 | Look | Realistic water, light, sail cloth and rope; Toby detailed but slightly stylised (avoids uncanny valley) | Agent |
-| Wind | Steady breeze, no gusts | User (earlier) |
+| Wind | One race wind direction and strength, with seeded gust and lull patches (±30%) drifting downwind, shown as darker and lighter water. Lessons stay steady | User (2026-12-13; before that a steady breeze, no gusts) |
 | Controls | WASD = body weight; ←/→ = rudder (holds angle, C centres); ↑/↓ = sheet in/ease; Space = centreboard; no hand-swapping | User (earlier) |
 | Terms | Australian sailing terminology (port, starboard, sheet in, ease, luff, bear away) | User (earlier) |
-| Course | Laps round two orange buoys, both kept to starboard: start through the line, round the top mark out past it and the bottom mark behind it, and finish back through the line after the last lap's top mark. 2 laps in a learn race, 3 in a club race. The prototype's one-buoy course is kept for the parity tests | User (2026-12-12; before that one buoy, out and back) |
+| Course | Laps round four orange buoys along the river's bend, all kept to starboard: top, reach, bottom and wing marks. No leg lies within 15° of dead upwind or downwind. Finish back through the line after the last lap's top mark. 2 laps in both learn and club races. The prototype's one-buoy course is kept for the parity tests | User (2026-12-13; 2026-12-12 two marks; before that one buoy, out and back) |
 | Models | Opus 5.5 lead/integrator and physics/race; Sol 6.2 water shader, spray, performance and cross-family code review; Fable 5.2 art, character, sail, rope, environment, coach lines, visual judging; Astra 6.2 to be enabled by user (sound or rival AI once available) | User + agent |
 
 Rejected: keeping 2D canvas (can't meet the water/rope/lighting goals); photoreal human Toby (uncanny, costly); paid model/sound packs (user chose free only).
@@ -202,6 +202,18 @@ The owner asked for a longer course and a few laps round the buoys.
 - Match the ten rigs to the owner’s photos by sail number. Preserve the race roster, including Kekipi for 7043, where the partly obscured hull lettering looks different. The two boats named Need for Speed have different sails. Only 7081 has the photographed yellow numbers.
 - Use cropped photos without faces or embedded thumbnails for **River ladder → Spot the sail**. Show each sail once, let the sailor retry without penalty, and leave the race clock and stars alone. Check this in `tests/e2e/launch.spec.ts`.
 - Keep the existing rival texture sizes. Check the coloured numbers against the sailcloth in `tests/livery.test.ts`, inspect 7116 from both sides and check the walkway from the water with `?debugCam=club`.
+
+### M9 — River course, gusts and wind arrows (2026-12-13)
+The owner asked for marks that are not straight up or down wind, a much longer course that follows the river's curve, windier and lighter patches shown as darker water, and no arrows on the sail: only faint wind arrows moving over the water.
+
+- **Course.** `RACE_MARKS` in `src/sim/boat.ts`: the top mark upwind of the line, the reach mark across the river, the bottom mark down the bend and the wing mark back towards the start. Each mark has an `approach` bearing, and rounding is measured in that frame. Leg bearings in the 030° race wind: beat 075° (45° off), reach 150° (120°), run 228° (162°), reach 317° (73°), beat 075°, and home on a broad reach at 255° (135°). Every mark and leg stays at least 80 m from the bank (`tests/environment.test.ts`), and every leg is at least 15° off the wind for each race wind (`tests/river-course.test.ts`). Two laps round five marks from start to finish is about 400 m of rhumb lines, 2.1 times the old learn course.
+- **Laps.** 2 in both races. On the autopilot a learn race takes about 330 s and club races 380 to 460 s, against 138 s and 250 to 340 s before. Three club laps took about 600 s, and rivals ran out of time. The club race is called off 900 s after the start and closes 150 s after Tom Tom finishes.
+- **Gusts.** `src/sim/gusts.ts`: 12 Gaussian patches on a 170 m repeating tile, seeded per race, each a gust or a lull of up to ±30%, drifting downwind at 0.08 m/s per knot and breathing slowly. `stepSailor` multiplies the local wind by it, as it does the wind shadow, and adds the speed change on top of the prototype's speed model. `updateBoat` is unchanged. The prototype course and the lessons sail without gusts. The water shader evaluates the same patches from uniforms: gusts are darker cat's-paws and lulls are lighter, glassier water.
+- **Arrows.** The airflow, drive, boom-target and chevron arrows round the rig are gone. `src/render/wind-arrows.ts` draws 240 small arrows just above the water round where the camera looks, in one instanced draw call. They point downwind, and drift, grow and brighten with the local wind, gusts included. Reduced motion holds them still. Lessons show them too. The speed under the boat and the coach's sheet words beside the boom stay.
+- **Pilot and rules.** The upwind-entrance rule only applies within 15 m of a mark, so rivals no longer zigzag up a long beat. A boat doing a penalty turn just upwind of a mark gets clear of it first.
+- **Stored data.** New best-time, ghost and club-series keys, so results from the two-mark course do not carry over.
+- **Tests.** `?timeScale=` (1 to 8) runs more fixed ticks per frame, so the browser tests replay whole races faster with the same result.
+- **Not checked by a person.** Whether a 5 to 6 minute race is right for Toby, and whether the gust patches are easy to read on a laptop screen.
 
 ## Coach lessons, 12 December 2026 AEDT (issues #1 to #4)
 

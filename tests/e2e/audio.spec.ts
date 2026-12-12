@@ -5,13 +5,13 @@ import type { InputEvent } from "../../src/sim/race";
 const script = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) as InputEvent[];
 
 test("a learn race's sounds follow the boat and the race clock", async ({ page }, info) => {
-  // Two laps of the course, sailed in real time.
+  // Two laps round the bend, about 330 s of race at four sim ticks per real tick.
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", e => errors.push(e.message));
   const quality = info.project.name;
-  await page.goto("/?quality=" + quality);
+  await page.goto("/?timeScale=4&quality=" + quality);
   await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 2);
   await page.keyboard.press("Shift");

@@ -14,7 +14,7 @@ it.runIf(process.env.GEN_CLUB_SCRIPT)("records a keyboard-only Club replay", () 
     events.push(event);
     applyEvent(race, event);
   }
-  while (race.mode === "sailing" && race.tick < TICK_RATE * 600) {
+  while (race.mode === "sailing" && race.tick < TICK_RATE * 900) {
     if (!race.boat.finished) {
       const input = fleetInput(race, 0);
       set("ArrowRight", input.turn > 0.2);

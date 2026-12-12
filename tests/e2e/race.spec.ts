@@ -18,7 +18,8 @@ test("missed gate stays actionable, then a clean approach shows the finish and s
     window.__tomtom.replay([]);
     const race = window.__tomtom.state();
     race.countdown = 0;
-    Object.assign(race.boat, position, { phase: 2, leg: 3, heading: 265, sheet: 0.8, tack: "starboard" });
+    // Two laps of four marks: five roundings, then the run home.
+    Object.assign(race.boat, position, { phase: 2, leg: 5, heading: 265, sheet: 0.8, tack: "starboard" });
   }, coursePoint(startLine.along + along, across));
   await approach(1, startLine.halfWidth + 2);
   await page.waitForFunction(() => window.__tomtom.state().boat.time > 4);
@@ -41,8 +42,8 @@ async function waitForLog(page: Page, pattern: string, timeout = 90_000) {
 }
 
 test("replays a learn race round the laps end to end", async ({ page }, testInfo) => {
-  // Two laps, sailed in real time.
-  test.setTimeout(240_000);
+  // Two laps round the bend, about 330 s of race at four sim ticks per real tick.
+  test.setTimeout(300_000);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -50,21 +51,25 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
   page.on("pageerror", (error) => errors.push(error.message));
 
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
-  await page.goto("/?quality=" + quality);
+  await page.goto("/?timeScale=4&quality=" + quality);
   await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), learnScript);
 
   await waitForLog(page, "^Go!");
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(300);
   await page.screenshot({ path: shots + quality + "-1-start.png" });
   await waitForLog(page, "^Started!");
   await expect(page.locator("#race-stage")).toHaveText("Top mark · lap 1/2");
   await waitForLog(page, "^Top mark rounded");
   await page.screenshot({ path: shots + quality + "-2-top-mark.png" });
+  await expect(page.locator("#race-stage")).toHaveText("Reach mark · lap 1/2");
+  await waitForLog(page, "^Reach mark rounded");
   await expect(page.locator("#race-stage")).toHaveText("Bottom mark · lap 1/2");
   await waitForLog(page, "^Bottom mark rounded");
   await page.screenshot({ path: shots + quality + "-3-bottom-mark.png" });
+  await expect(page.locator("#race-stage")).toHaveText("Wing mark · lap 1/2");
+  await waitForLog(page, "^Wing mark rounded");
   await expect(page.locator("#race-stage")).toHaveText("Top mark · lap 2/2");
   await waitForLog(page, "^Mark rounded", 120_000);
   await expect(page.locator("#race-stage")).toHaveText("Finish line");
@@ -77,33 +82,36 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
     return {
       mode: state.mode,
       finishTime: state.boat.finishTime,
-      order: state.log.map((entry) => entry.text).filter((text) => /^(Go!|Started!|Top mark|Bottom mark|Mark rounded|Finished!)/.test(text)),
+      order: state.log.map((entry) => entry.text).filter((text) => /^(Go!|Started!|\w+ mark rounded|Mark rounded|Finished!)/.test(text)),
     };
   });
   expect(result.mode).toBe("finished");
   expect(result.order).toEqual([
     "Go! Cross between the two line marks.",
     "Started! Keep every orange mark to starboard.",
-    "Top mark rounded. Back past the line to the bottom mark, and keep it to starboard.",
-    "Bottom mark rounded. Lap 2 of 2: out to the top mark again.",
+    "Top mark rounded. On to the reach mark, and keep it to starboard.",
+    "Reach mark rounded. On to the bottom mark, and keep it to starboard.",
+    "Bottom mark rounded. On to the wing mark, and keep it to starboard.",
+    "Wing mark rounded. Lap 2 of 2: up to the top mark again.",
     "Mark rounded. Finish through the start line.",
     "Finished!",
   ]);
-  // Same script, same fixed-step sim: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(137.569538, 5);
+  // Same script, same fixed-step sim, gusts included: the browser must match the headless run exactly.
+  expect(result.finishTime).toBeCloseTo(327.416577, 5);
   await expect(page.locator("#result")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("sails a Club start, clears recall and scores the fleet", async ({ page }, testInfo) => {
-  // This replay includes the real 60-second Club countdown and three laps, until the last boat is home.
-  test.setTimeout(480_000);
+  // This replay includes the 60-second Club countdown and two laps round the bend until the last boat is home:
+  // about 490 s of race at three sim ticks per real tick.
+  test.setTimeout(360_000);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/?unlockClub=1&quality=" + testInfo.project.name);
+  await page.goto("/?unlockClub=1&timeScale=3&quality=" + testInfo.project.name);
   await expect(page.getByRole("button", { name: "Start club series" })).toBeVisible();
   await page.getByRole("button", { name: "Start club series" }).click();
   await page.evaluate((script) => window.__tomtom.replay(script, { startMode: "club" }), clubScript);
@@ -112,19 +120,20 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   await expect(page.locator("#p-flag")).toBeHidden({ timeout: 60_000 });
   await expect(page.locator("#x-flag")).toBeVisible({ timeout: 45_000 });
   await expect(page.locator("#x-flag")).toBeHidden({ timeout: 40_000 });
-  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible({ timeout: 360_000 });
+  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible({ timeout: 240_000 });
   const result = await page.evaluate(() => {
     const { boat, mode, log, series } = window.__tomtom.state();
     return {
       mode, finishTime: boat.finishTime, results: series?.results,
-      order: log.map(({ text }) => text).filter((text) => /^(Go!|Over early!|You're back|Started!|Mark rounded|Finished!)/.test(text)),
+      order: log.map(({ text }) => text).filter((text) => /^(Go!|Over early!|You're back|Started!|\w+ mark rounded|Mark rounded|Finished!)/.test(text)),
     };
   });
   expect(result.mode).toBe("finished");
   expect(result.order.map((text) => text.split(/[!.]/)[0])).toEqual([
-    "Go", "Over early", "You're back behind the line", "Started", "Mark rounded", "Finished",
+    "Go", "Over early", "You're back behind the line", "Started",
+    "Top mark rounded", "Reach mark rounded", "Bottom mark rounded", "Wing mark rounded", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(249.003257, 5);
+  expect(result.finishTime).toBeCloseTo(379.005490, 5);
   expect(result.results?.[0]).toHaveLength(6);
   expect(result.results?.[0].every(time => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();

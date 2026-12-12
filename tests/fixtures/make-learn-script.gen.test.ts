@@ -1,5 +1,5 @@
-// Generates tests/fixtures/learn-script.json: a keyboard-only learn race round the lap course (the top and
-// bottom marks, LEARN_LAPS laps), recorded from the club autopilot driving Tom Tom.
+// Generates tests/fixtures/learn-script.json: a keyboard-only learn race round the river course (four marks,
+// LEARN_LAPS laps), recorded from the club autopilot driving Tom Tom.
 // GEN_LEARN_SCRIPT=1 npx vitest run tests/fixtures/make-learn-script.gen.test.ts
 // The output is frozen. Regenerate when an intentional race change affects the replay.
 // (tests/fixtures/reference-script.json is the 2D prototype's one-mark race, kept for the parity tests.)
@@ -17,7 +17,7 @@ it.runIf(process.env.GEN_LEARN_SCRIPT)("records a keyboard-only learn race round
     events.push(event);
     applyEvent(race, event);
   }
-  while (race.mode === "sailing" && race.tick < TICK_RATE * 300) {
+  while (race.mode === "sailing" && race.tick < TICK_RATE * 600) {
     if (race.countdown <= 0) {
       const input = fleetInput(race, 0);
       set("ArrowRight", input.turn > 0.2);

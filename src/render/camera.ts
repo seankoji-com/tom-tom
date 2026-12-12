@@ -127,6 +127,10 @@ const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [numbe
   across: { from: [-92, 6.5, 132], at: [-380, 6, -120] },
   // Over the water where the shore mask's west edge (x = −512 m) meets the sheltered north bank.
   maskedge: { from: [-436, 34, 296], at: [-540, 0, 344] },
+  // High over the race course, looking north: all four marks, the start line and the bend of the river.
+  course: { from: [28, 150, -95], at: [28, 0, -24] },
+  // Low over the start, looking up the beat: gust and lull patches on the water near and far.
+  breeze: { from: [-12, 24, -62], at: [30, 0, 4] },
 };
 
 export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat) {

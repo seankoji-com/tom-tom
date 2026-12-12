@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Quaternion, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -22,7 +22,7 @@ import { cockpitAt, sailorModel } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures } from "./render/sabot/sailor-asset";
 import { createSpray } from "./render/spray";
-import { createWisps } from "./render/wisps";
+import { createWindArrows } from "./render/wind-arrows";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import {
@@ -48,6 +48,11 @@ const timeOfDay = parseTime(params.get("time"));
 
 /** `?liveries=off` draws the rivals as plain hulls under white sails, one sailor each: the baseline the liveries' cost is measured against. */
 const liveries = params.get("liveries") !== "off";
+/**
+ * Test-only `?timeScale=4`: runs that many fixed sim ticks per real tick (1 to 8), so the end-to-end tests can replay
+ * a whole race quickly. Every tick is still the same fixed step, so a replay ends exactly as it would in real time.
+ */
+const timeScale = Math.min(8, Math.max(1, Math.round(Number(params.get("timeScale")) || 1)));
 
 /** `?sailor=standin` keeps the procedural sailor, as when the rigged model fails to load. */
 if (params.get("sailor") === "standin") sailorModel.url = null;
@@ -175,10 +180,11 @@ poseSailed();
 let pending: InputEvent[] = [];
 let replaying = false;
 
-// Keys name the course: times and part-sailed series from the old one-mark course do not carry over to laps.
-const bestKey = "tom-tom-3d-best-laps";
-// Results refer to rival slots, which depend on the player's boat. Keep old Tom Tom saves.
-const seriesKey = () => "tom-tom-club-series-laps" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected));
+// Keys name the course: times and part-sailed series from an older course (one mark, then two-mark laps) do not
+// carry over to the river course round four marks.
+const bestKey = "tom-tom-3d-best-river";
+// Results refer to rival slots, which depend on the player's boat.
+const seriesKey = () => "tom-tom-club-series-river" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected));
 function loadSeries() {
   try {
     return restoreSeries(JSON.parse(localStorage.getItem(seriesKey()) ?? "null"), CLUB_RIVALS + 1);
@@ -399,7 +405,8 @@ let renderMs = 0;
 let lastShownTick = 0;
 const guide = document.querySelector<HTMLElement>("#guide")!;
 const sailGuide = createSailGuide();
-const wisps = createWisps(world.scene);
+const windArrows = createWindArrows(world.scene);
+world.environment.ready.then((data) => windArrows.setLand((x, z) => data.ground(x, z) > -0.3), () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const projected = new Vector3();
 function frame(now: number) {
@@ -432,7 +439,7 @@ function frame(now: number) {
     // Club controls lock at the horn. Run out the fleet in a few seconds,
     // preserving every fixed step, placing and replay pose.
     const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished;
-    accumulator += waiting ? Math.min(dt * 15, 0.25) : dt;
+    accumulator += waiting ? Math.min(dt * 15, 0.25) : dt * timeScale;
   }
   // Even in fast-forward, cap work at 250 ms (15 ticks). Keep the fractional tick
   // so slower screens don't lose race time or fall behind the sail animation.
@@ -511,7 +518,9 @@ function frame(now: number) {
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
   drawTargets(ladder.run, sceneTime);
   const waterFrame: WaterFrame = {
-    time: sceneTime, dt: sceneDt, wind: { speed: shown.boat.wind, from: shown.boat.from }, boats, camera: chase.camera,
+    // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
+    time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
+    gusts: preview ? null : shown.gusts, raceSeconds: shown.tick * TICK,
   };
   water.update(waterFrame);
   spray.update(waterFrame);
@@ -523,9 +532,10 @@ function frame(now: number) {
   jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
-  wisps(waterFrame, showWind && !reducedMotion.matches && !document.body.classList.contains("feel"));
+  // The wind arrows on the water hold still for reduced motion: they still show the breeze's direction and strength.
+  windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0, showWind,
-    !review.state && (!ladder.run?.lesson || ladder.run.index === 2), guide.hidden ? null : projected);
+    !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   for (const bob of world.markBobs) {
     bob.mesh.visible = !preview && !ladder.run;
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
@@ -619,6 +629,11 @@ declare global {
       environment: () => { ready: boolean; time: string; sunAzimuth: number; sunElevation: number } & Record<string, number | string | boolean>;
       /** Draw calls and triangles in the last rendered frame (shadow pass included). */
       renderInfo: () => { calls: number; triangles: number };
+      /**
+       * The wind arrows over the water as last drawn: whether shown, how many, the first arrow's direction
+       * (compass degrees it points toward), the longest arrow in metres, and how far the steady breeze has carried them.
+       */
+      windArrows: () => { visible: boolean; count: number; toward: number | null; length: number | null; travelled: number };
       /** Hides or shows the river scenery, to measure what it costs. */
       showEnvironment: (visible: boolean) => void;
       /** Average GPU milliseconds per frame since the last reset; null without `?gpuTimer=1` or browser support. */
@@ -679,6 +694,22 @@ window.__tomtom = {
     ...world.environment.stats,
   }),
   renderInfo: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
+  windArrows: () => {
+    const { mesh, travelled } = windArrows;
+    if (!mesh.visible || mesh.count === 0) return { visible: mesh.visible, count: mesh.count, toward: null, length: null, travelled };
+    const matrix = new Matrix4();
+    mesh.getMatrixAt(0, matrix);
+    const axis = new Vector3().setFromMatrixColumn(matrix, 0);
+    // Sim north is Three −Z.
+    const toward = (Math.atan2(axis.x, -axis.z) * 180 / Math.PI + 360) % 360;
+    // Arrows shrink toward the edge of the patch they cover, so report the longest.
+    let length = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      length = Math.max(length, axis.setFromMatrixColumn(matrix, 0).length());
+    }
+    return { visible: true, count: mesh.count, toward, length, travelled };
+  },
   showEnvironment: (visible) => {
     world.environment.group.visible = visible;
   },

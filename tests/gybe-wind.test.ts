@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
 import { coachingTip } from "../src/hud";
-import { coursePoint, makeBoat } from "../src/sim/boat";
+import { coursePoint, makeBoat, type Course } from "../src/sim/boat";
 import { classifyGybe, crashGybe } from "../src/sim/gybe";
 import { unit } from "../src/sim/math";
 import { fleetInput } from "../src/sim/pilot";
@@ -102,7 +102,7 @@ describe("dirty air", () => {
   });
 
   function fleet(startMode: StartMode, inShadow: boolean) {
-    const race = createRace({ startMode });
+    const race = createRace({ startMode, gusts: false });
     race.countdown = 0;
     race.tick = 3600;
     Object.assign(race.boat, origin);
@@ -140,7 +140,10 @@ describe("dirty air", () => {
   });
 
   it("makes a Club rival steer out of a shadow and sometimes cover a boat behind", () => {
-    const race = createRace({ startMode: "club" });
+    // On a fetch to a mark 55° off the wind (the old lap course's top mark), where the rival sails its course
+    // rather than close-hauled: covering only changes the heading of a boat that can still point higher.
+    const fetch: Course = { marks: [{ name: "top mark", along: 48, across: 6.5, facing: 1 }], laps: 1 };
+    const race = createRace({ startMode: "club", course: fetch, gusts: false });
     race.countdown = 0;
     race.rivals.forEach((other, i) => { if (i !== 0) other.finished = true; });
     const rival = race.rivals[0];

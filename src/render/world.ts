@@ -110,7 +110,7 @@ function addMarks(scene: Scene, quality: Quality) {
   const segments = quality === "high" ? 32 : 16;
   place(startBuoy(segments), pin.x, pin.z, 0);
   place(startBuoy(segments), boat.x, boat.z, 1.7);
-  // The orange turning marks the laps go round: the top mark out past the line and the bottom mark behind it.
+  // The orange turning marks the laps go round, laid round the river's bend (RACE_MARKS).
   RACE_MARKS.forEach((course, i) => {
     const mark = markPoint(course);
     place(turningMark(segments), mark.x, mark.z, 3.1 + 2.3 * i);

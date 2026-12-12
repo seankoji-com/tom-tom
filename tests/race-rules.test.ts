@@ -276,7 +276,7 @@ describe("club starts and series", () => {
     for (let seed = 1; seed <= (startMode === "club" ? 30 : 1); seed++) {
       const race = createRace({ startMode, series: createSeries(seed) });
       const fleet = [race.boat, ...race.rivals];
-      // Let the fleet race up front. Tom Tom's finish ends Learn and starts the 90 s Club cutoff.
+      // Let the fleet race up front. Tom Tom's finish ends Learn and starts the 150 s Club cutoff.
       const club = startMode === "club";
       place(race.boat, -8, club ? 16.5 : 2.2, race.wind.from);
       race.boat.speed = 0.16;
@@ -365,7 +365,7 @@ describe("club starts and series", () => {
     expect(race.log.some(({ signal }) => signal === "recall")).toBe(true);
     expect(race.log.some(({ protest }) => protest && protest.boat > 0)).toBe(true);
     expect(race.sailors.every(({ penalty }) => penalty === null)).toBe(true);
-    expect(race.boat.finishTime).toBeCloseTo(249.003257, 5);
+    expect(race.boat.finishTime).toBeCloseTo(379.005490, 5);
     expect(race.rivals).toHaveLength(CLUB_RIVALS);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
     expect(runScript(clubScript as InputEvent[], 60 * 600, options)).toEqual(race);

@@ -28,7 +28,8 @@ export const windLab: Challenge = {
     const rel = () => difference(boat.from, boat.heading);
     const steps: LessonStep[] = [
       { name: "Wind on the bow", key: "q", view: "overhead",
-        line: "The boat holds her heading. Turn the wind with Q or E until it blows straight at the bow.",
+        line: "The boat holds her heading. Turn the wind with Q or E until it blows straight at the bow. " +
+          "The little arrows on the water show where it blows.",
         predict: { question: "If the wind blows straight at the bow, will the sail fill or flap?", options: ["Fill and pull", "Flap"], answer: 1 } },
       { name: "Wind from port", key: "q", view: "overhead",
         line: "Keep turning the wind with Q or E until it comes from the left: the port side." },
@@ -37,7 +38,7 @@ export const windLab: Challenge = {
       { name: "Wind from the stern", key: "e", view: "overhead",
         line: "Turn the wind until it blows from behind the boat, over the stern." },
       { name: "Stronger wind", key: "x", view: "close",
-        line: "The wind's direction is locked. Hold X for a stronger breeze and watch the boat speed.",
+        line: "The wind's direction is locked. Hold X for a stronger breeze: the arrows on the water race along. Watch the boat speed.",
         predict: { question: "Same wind direction, but stronger. Will the boat go faster or slower?", options: ["Faster", "Slower"], answer: 0 } },
       { name: "Lighter wind", key: "z", view: "close",
         line: "Hold Z to make the breeze light. The wind number and the boat number are different things." },

@@ -119,7 +119,8 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);
       for (const { tick, name } of mix.cues) cues.push({ tick, name });
-      if (cues.length > 512) cues.splice(0, cues.length - 512);
+      // Enough for a whole race round the river course, start horn included.
+      if (cues.length > 2048) cues.splice(0, cues.length - 2048);
       cpuMs += performance.now() - start;
       frames++;
     },

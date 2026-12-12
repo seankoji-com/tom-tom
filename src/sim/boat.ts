@@ -18,13 +18,21 @@ export const startLine = { along: 12, halfWidth: 7.5 } as const;
 export const markAlong = 36;
 export const markAcross = 6.5;
 
-/** A turning mark: where it is on the course, and which way boats are sailing when they reach it. */
+/**
+ * A turning mark: where it is on the course, and which way boats are sailing when they reach it. Every mark is
+ * kept to starboard. The rounding is measured in the frame of that approach heading (fromMark).
+ */
 export interface CourseMark {
   name: string;
   along: number;
   across: number;
-  /** 1 when boats reach it sailing out from the line (along the course), −1 when sailing back toward the line. */
-  facing: 1 | -1;
+  /**
+   * The prototype's marks: 1 when boats reach it sailing out from the line (along the course), −1 when sailing
+   * back toward the line. Ignored when `approach` is given.
+   */
+  facing?: 1 | -1;
+  /** The compass heading boats reach the mark on, for a mark off the course axis. */
+  approach?: number;
 }
 /**
  * The marks of one lap in order, every one kept to starboard, and how many laps. A race starts through the
@@ -36,12 +44,28 @@ export interface Course {
 }
 /** The 2D prototype's course: out round the one orange mark and back. Its rounding is the prototype's, unchanged. */
 export const PROTOTYPE_COURSE: Course = { marks: [{ name: "orange mark", along: markAlong, across: markAcross, facing: 1 }], laps: 1 };
-/** The race course's two orange marks: the top mark out past the line, and the bottom mark behind it. */
-export const TOP_MARK: CourseMark = { name: "top mark", along: 48, across: 6.5, facing: 1 };
-export const BOTTOM_MARK: CourseMark = { name: "bottom mark", along: -10, across: -1.5, facing: -1 };
-export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, BOTTOM_MARK];
-/** Laps round the top and bottom marks: 2 in a learn race, 3 in a club race. */
+
+/** A mark placed by its sim position (metres east and north of the start), reached on `approach`. */
+function riverMark(name: string, x: number, z: number, approach: number): CourseMark {
+  return { name, ...coursePosition({ x, z }), approach };
+}
+/**
+ * The river course, laid round the bend of the Lane Cove River off the club, where the channel dips south between
+ * the reach running east-north-east and the reach running west-north-west. A lap goes clockwise: a beat up to the top mark east-north-east of the line, a
+ * reach across to the reach mark, a run back past the line to the bottom mark in the bend, a reach out to the wing
+ * mark, and a long beat back up to the top mark; the last lap ends with a reach home from the top mark. No leg
+ * points within 15° of the breeze from 030° or of straight down it (tests/river-course.test.ts), and every mark
+ * and leg keeps 80 m of open water to the banks (tests/environment.test.ts).
+ */
+export const TOP_MARK = riverMark("top mark", 65.1, 15.2, 75);
+export const REACH_MARK = riverMark("reach mark", 85.1, -19.4, 150);
+export const BOTTOM_MARK = riverMark("bottom mark", 29.4, -69.6, 228);
+export const WING_MARK = riverMark("wing mark", -26.7, -9.4, 317);
+export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, REACH_MARK, BOTTOM_MARK, WING_MARK];
+/** Laps of the river course. */
 export const lapCourse = (laps: number): Course => ({ marks: RACE_MARKS, laps });
+/** The middle of the start and finish line. */
+export const lineCentre = (): Point => coursePoint(startLine.along, 0);
 
 /** How many roundings a race has: every mark of every lap, except the marks after the first on the last lap. */
 export const roundings = (course: Course) => course.laps * course.marks.length - (course.marks.length - 1);
@@ -62,16 +86,48 @@ export const markPoint = (mark: CourseMark): Point => coursePoint(mark.along, ma
  * sailing, `abeam` to their starboard. A mark kept to starboard is passed with the boat at negative `abeam`.
  */
 export function fromMark(mark: CourseMark, along: number, across: number) {
-  return { ahead: mark.facing * (along - mark.along), abeam: mark.facing * (across - mark.across) };
+  const dAlong = along - mark.along, dAcross = across - mark.across;
+  if (mark.approach === undefined) {
+    // The prototype's arithmetic, exactly: tests/parity.test.ts replays its race to 1e-6.
+    const facing = mark.facing ?? 1;
+    return { ahead: facing * dAlong, abeam: facing * dAcross };
+  }
+  const { cos, sin } = markFrame(mark);
+  return { ahead: cos * dAlong + sin * dAcross, abeam: cos * dAcross - sin * dAlong };
 }
 
 /** The course point `ahead` and `abeam` of a mark, measured as in fromMark. */
-export const nearMark = (mark: CourseMark, ahead: number, abeam: number) =>
-  coursePoint(mark.along + mark.facing * ahead, mark.across + mark.facing * abeam);
+export function nearMark(mark: CourseMark, ahead: number, abeam: number) {
+  if (mark.approach === undefined) {
+    const facing = mark.facing ?? 1;
+    return coursePoint(mark.along + facing * ahead, mark.across + facing * abeam);
+  }
+  const { cos, sin } = markFrame(mark);
+  return coursePoint(mark.along + cos * ahead - sin * abeam, mark.across + sin * ahead + cos * abeam);
+}
 
-/** The bow heading boats sail to reach a mark, and after rounding it. */
-export const headingTo = (mark: CourseMark) => wrap(courseHeading + (mark.facing === 1 ? 0 : 180));
-export const headingFrom = (mark: CourseMark) => wrap(courseHeading + (mark.facing === 1 ? 180 : 0));
+/** The approach heading measured clockwise from the course axis, as a rotation of along/across. */
+function markFrame(mark: CourseMark) {
+  const turn = radians((mark.approach ?? courseHeading) - courseHeading);
+  return { cos: Math.cos(turn), sin: Math.sin(turn) };
+}
+
+/** True for a course of marks placed off the course axis (the river course), false for the prototype's. */
+export const offAxis = (course: Course) => course.marks.some((mark) => mark.approach !== undefined);
+
+/** The bow heading boats sail to reach a mark. */
+export const headingTo = (mark: CourseMark) =>
+  mark.approach ?? wrap(courseHeading + ((mark.facing ?? 1) === 1 ? 0 : 180));
+/** The bow heading boats sail home to the finish after rounding a mark. */
+export const headingFrom = (mark: CourseMark) =>
+  mark.approach === undefined ? wrap(courseHeading + ((mark.facing ?? 1) === 1 ? 180 : 0)) : bearingTo(...xz(markPoint(mark)), lineCentre());
+const xz = (point: Point) => [point.x, point.z] as const;
+
+/** A heading the boat can sail: one pointing closer than `closest` to the wind is turned out to close-hauled. */
+export function sailable(heading: number, from: number, closest = 50) {
+  const off = difference(heading, from);
+  return Math.abs(off) >= closest ? wrap(heading) : wrap(from + (off < 0 ? -closest : closest));
+}
 
 export interface RivalEntry {
   /** Sail number, as painted on the sail. */
@@ -219,10 +275,13 @@ export function raceTarget(boat: Boat): Point {
 function nextMarkCall(boat: Boat) {
   const { marks, laps } = boat.course;
   const next = courseMark(boat);
+  const rounded = capitalised(marks[(boat.leg - 1) % marks.length].name);
   const lap = Math.floor(boat.leg / marks.length) + 1;
-  if (next.facing === -1) return `Top mark rounded. Back past the line to the bottom mark, and keep it to starboard.`;
-  return `Bottom mark rounded. Lap ${lap} of ${laps}: out to the top mark again.`;
+  if (next === marks[0]) return `${rounded} rounded. Lap ${lap} of ${laps}: up to the ${next.name} again.`;
+  return `${rounded} rounded. On to the ${next.name}, and keep it to starboard.`;
 }
+
+export const capitalised = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 export function checkRaceProgress(boat: Boat, before: { along: number; across: number }, dt: number): string {
   const after = coursePosition(boat);
@@ -240,8 +299,8 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
         ? "Started! Keep every orange mark to starboard."
         : "Started! Keep the orange mark to starboard.";
     }
-    // Crossing back in on the way to the bottom mark is part of the lap; only the top mark must come first.
-    if (within && boat.phase === 1 && crossedIn && courseMark(boat).facing === 1) return "Round the orange mark before finishing.";
+    // Only the mark before the finish (the first of a lap) must come first; crossing on other legs is part of the lap.
+    if (within && boat.phase === 1 && crossedIn && courseMark(boat) === boat.course.marks[0]) return "Round the orange mark before finishing.";
     if (within && boat.phase === 2 && crossedIn) {
       boat.finished = true;
       boat.finishTime = boat.time - dt * (1 - fraction);
@@ -296,7 +355,31 @@ export function raceProgress(boat: Boat) {
     const covered = clamp(((boat.x - from.x) * (to.x - from.x) + (boat.z - from.z) * (to.z - from.z)) / (leg * leg), 0, 1);
     return 1 + boat.leg + 0.34 * covered;
   }
+  if (offAxis(boat.course)) {
+    // Home from the last mark: how far along the line from the mark to the middle of the finish.
+    const from = markPoint(mark), to = lineCentre();
+    const leg = Math.max(1, distance(from.x, from.z, to));
+    return 1 + total + 0.98 * clamp(((boat.x - from.x) * (to.x - from.x) + (boat.z - from.z) * (to.z - from.z)) / (leg * leg), 0, 1);
+  }
   return 1 + total + 0.98 * clamp((mark.along + 5 - along) / (mark.along + 5 - startLine.along), 0, 1);
+}
+
+/**
+ * How far a boat has strayed from where it should be sailing. On the prototype's course, its distance from its
+ * race target, as the prototype measured it. On the river course, whose legs are longer than the prototype's
+ * whole course, its distance from the leg it is sailing.
+ */
+export function strayDistance(boat: Boat) {
+  const target = raceTarget(boat);
+  if (boat.phase === 0 || !offAxis(boat.course)) return distance(boat.x, boat.z, target);
+  const { marks } = boat.course;
+  const mark = courseMark(boat);
+  const from = boat.phase === 2 ? markPoint(mark)
+    : boat.leg === 0 ? lineCentre() : markPoint(marks[(boat.leg - 1) % marks.length]);
+  const to = boat.phase === 2 ? lineCentre() : markPoint(mark);
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const t = clamp(((boat.x - from.x) * dx + (boat.z - from.z) * dz) / Math.max(1e-9, dx * dx + dz * dz), 0, 1);
+  return Math.min(distance(boat.x, boat.z, target), Math.hypot(boat.x - from.x - t * dx, boat.z - from.z - t * dz));
 }
 
 export function tackForWind(from: number, heading: number, current: Tack): Tack {
@@ -327,11 +410,13 @@ export function sailForWind(boat: Boat, offWind: number, wind: { speed: number }
  * The heading a boat is set on after a capsize or after straying too far (rightBoat, resetToCourse): along its
  * leg, or, if it went over part-way round a mark, the way it was pointing.
  */
-export function resetHeading(boat: Pick<Boat, "phase" | "course" | "leg" | "roundStep" | "heading">) {
+export function resetHeading(boat: Pick<Boat, "phase" | "course" | "leg" | "roundStep" | "heading"> & Partial<Pick<Boat, "from">>) {
   if (boat.phase === 0) return courseHeading;
   if (boat.phase === 1 && boat.roundStep > 0) return boat.heading;
   const mark = courseMark(boat);
-  return boat.phase === 2 ? headingFrom(mark) : headingTo(mark);
+  const heading = boat.phase === 2 ? headingFrom(mark) : headingTo(mark);
+  // A river leg can lead up into the wind: set the boat close-hauled toward it rather than in irons.
+  return offAxis(boat.course) && boat.from !== undefined ? sailable(heading, boat.from) : heading;
 }
 
 /** How far from a buoy a righted boat is put, so it comes up clear of it. */
@@ -358,11 +443,14 @@ export function rightBoat(boat: Boat) {
 export function resetToCourse(boat: Boat) {
   const mark = courseMark(boat);
   if (boat.phase === 1) boat.roundStep = 0;
+  const home = lineCentre(), at = markPoint(mark);
   const reset =
     boat.phase === 0
       ? coursePoint(0, boat.lane)
       : boat.phase === 2
-        ? nearMark(mark, -2, 4)
+        ? offAxis(boat.course)
+          ? { x: at.x + (home.x - at.x) * 0.1, z: at.z + (home.z - at.z) * 0.1 }
+          : nearMark(mark, -2, 4)
         : nearMark(mark, -12, -3.6);
   boat.x = reset.x;
   boat.z = reset.z;
@@ -464,7 +552,7 @@ export function updateBoat(
     boat.recover = 1.85;
     return `${boat.playerName ?? "Tom Tom"} capsized. Righting the dinghy…`;
   }
-  if (distance(boat.x, boat.z, raceTarget(boat)) > 100) {
+  if (strayDistance(boat) > 100) {
     resetToCourse(boat);
     return "Back on the course.";
   }

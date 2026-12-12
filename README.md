@@ -1,8 +1,8 @@
 # Tom Tom
 
-A 3D dinghy race in the browser. Sail one of 20 Australian Sabots on the Lane Cove River in Sydney against three other boats. Start between the two yellow buoys and sail laps round the two orange marks, keeping each to starboard: the top mark out past the line, then the bottom mark behind it. After the last lap's top mark, finish back through the start line. A learn race is 2 laps and a club race 3.
+A 3D dinghy race in the browser. Sail one of 20 Australian Sabots on the Lane Cove River in Sydney against three other boats. Start between the two yellow buoys and sail laps round four orange marks that follow the bend of the river, keeping each to starboard. Beat up to the top mark, reach across to the reach mark, run down to the bottom mark and reach back to the wing mark. After the last lap's top mark, finish back through the start line. Learn and club races are both 2 laps, about 5 to 6 minutes.
 
-The game is built for a 10-year-old who is learning to sail. The wind is a steady 9-knot north-easterly, the controls never swap hands, and coaching tips use Australian sailing terms.
+The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Darker, rippled patches of water are gusts and lighter, glassy patches are lulls, and they drift slowly downwind. Faint arrows drifting just above the water show which way the wind blows and how hard. The controls never swap hands, and coaching tips use Australian sailing terms.
 
 ## Play
 

@@ -156,11 +156,13 @@ export function inMarkZone(boat: MarkRuleBoat) {
 }
 
 /** Leave enough water for a full penalty turn without swinging back across the mark. */
-export function needsPenaltyMarkClearance(boat: Hull & Pick<Boat, "phase" | "course" | "leg">) {
+export function needsPenaltyMarkClearance(boat: Hull & Pick<Boat, "phase" | "course" | "leg"> & Partial<Pick<Boat, "from">>) {
   if (boat.phase === 0) return false;
   const distance = markDistance(boat);
-  return distance < MARK_ZONE || distance < MARK_ZONE + HULL_LENGTH &&
-    dot(between(boat, boatMark(boat)), unit(boat.heading)) > 0;
+  const toMark = between(boat, boatMark(boat));
+  if (distance < MARK_ZONE || distance < MARK_ZONE + HULL_LENGTH && dot(toMark, unit(boat.heading)) > 0) return true;
+  // A turning boat drifts downwind: with the mark downwind (a river course's run to the bottom mark), leave more.
+  return boat.from !== undefined && distance < MARK_ZONE + 2.5 * HULL_LENGTH && dot(toMark, unit(boat.from + 180)) > 0;
 }
 
 export function giveWay(
