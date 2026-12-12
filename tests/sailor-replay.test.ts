@@ -158,11 +158,10 @@ describe("the sailor at a sim tick", () => {
   // What a pose carries on from can outlast any run-up: after the second capsize the sailor stays folded under
   // the boom, and with the weight thrown about the steering hand is whichever it last was. So a replay picks
   // up from how the sailors stood in live play, kept every MARK_TICKS ticks, not from a guess.
-  it("is the sailor of live play wherever a replay is taken, however it gets there", () => {
+  for (const [name, script] of [["capsize", capsize], ["tack", tack], ["weight thrown about", thrown]] as const) {
     const end = T0 + 520;
-    let worst = 0;
-    for (const [name, script] of [["capsize", capsize], ["tack", tack], ["weight thrown about", thrown]] as const) {
-      for (const tick of [0, 1, MARK_TICKS, MARK_TICKS + 1, T0 + 40, T0 + 107, T0 + 250, T0 + 399, end - 1, end]) {
+    for (const tick of [0, 1, MARK_TICKS, MARK_TICKS + 1, T0 + 40, T0 + 107, T0 + 250, T0 + 399, end - 1, end]) {
+      it(`matches live play on all three replay paths for ${name} at tick ${tick}`, () => {
         const there = live(script, tick);
         for (const [how, pose] of [
           ["jumped to on opening", reviewed(script, end, 0, tick)],
@@ -170,14 +169,12 @@ describe("the sailor at a sim tick", () => {
           ["taken back to from the end", reviewed(script, end, end, tick, 240)],
         ] as const) {
           const off = apart(pose, there);
-          worst = Math.max(worst, off.cap, off.grip);
           expect(off.cap, `${name}, tick ${tick}, ${how}: cap`).toBeLessThanOrEqual(SAME);
           expect(off.grip, `${name}, tick ${tick}, ${how}: grip`).toBeLessThanOrEqual(SAME);
         }
-      }
+      });
     }
-    console.log(`replays of three races taken to ten ticks three ways: at most ${cm(worst)} from live play`);
-  });
+  }
 
   it("is posed from the start of the replay when nothing was kept of the sailors as they are now", () => {
     // As when the boat models were built again after the race: the marks are of sailors that are gone.
