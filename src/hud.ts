@@ -182,7 +182,10 @@ export function syncHud(
   band.style.width = (end - start) * 100 + "%";
   band.parentElement!.classList.toggle("into-wind", boat.trimState === "into wind");
   byId("sheet-mark").style.left = boat.sheet * 100 + "%";
-  const feel = { drawing: "Sail full", tight: "Too tight · Ease ↓", flapping: "Flapping · Pull in ↑", "into wind": "Turn out of the wind" }[boat.trimState];
+  // Coached steps give their own instructions (a tack sails into the wind on purpose), so say only what the sail is doing.
+  const feel = (coached
+    ? { drawing: "Sail full", tight: "Sail too tight", flapping: "Sail flapping", "into wind": "Sail luffing · no drive" }
+    : { drawing: "Sail full", tight: "Too tight · Ease ↓", flapping: "Flapping · Pull in ↑", "into wind": "Turn out of the wind" })[boat.trimState];
   setText(byId("sheet-feel"), feel);
   setText(byId("board"), boat.boardRaised ? "Board up" : "Board down");
   const boardPad = document.querySelector<HTMLElement>('[data-action="board"]');
@@ -214,6 +217,11 @@ export function syncHud(
   // Coached lessons: a recent checkpoint line, else a warning, else the coach's instruction (guided) or the step name.
   const coachTip = () => {
     const c = coached!, guided = c.options.guided;
+    // A waiting checkpoint freezes the tick, so show its instruction after the line that led to it.
+    if (c.waiting && c.stars === null) {
+      const instruction = c.course.hint(c.index) || c.stepInfo?.line || "";
+      return state.tick < c.lineUntil && c.line ? c.line + " " + instruction : instruction;
+    }
     if (state.tick < c.lineUntil || c.stars !== null) return c.line;
     if (c.question) return "";
     return c.course.hint(c.index) || (guided ? c.stepInfo?.line ?? "" : "Next: " + (c.stepInfo?.name ?? ""));

@@ -65,13 +65,14 @@ export const breezy: Challenge = {
         line: `She's heeling! Tap ${upName} to move your weight up to the high side.`,
         wait: ({ pressed }) => { movedUp ||= pressed.has(up); return Math.abs(boat.heel) >= 14 && !movedUp; } },
       { name: "Low side", key: down, view: "close",
-        line: `Now tap ${downName} to move to the low side, and watch what happens.` },
+        line: `Now keep tapping ${downName}, one seat at a time, until you're on the low side. Watch what happens.` },
       { name: "Flat again", key: up, view: "close",
-        line: `Tap ${upName} to get back up to the high side and flatten her.` },
+        line: `Keep tapping ${upName} until you're back up on the high side and she's flat.` },
     ];
     return {
       targets: [], steps, roam, overheadUp: "heading",
-      hint() {
+      hint(i) {
+        if (i === 1 && Math.abs(boat.weight) < 0.2) return `You're in the middle of the boat. Keep tapping ${downName} to reach the low side.`;
         if (side * boat.heel < -9) return `Too far! She's heeling toward you now. Tap ${downName} to come in a little.`;
         return "";
       },

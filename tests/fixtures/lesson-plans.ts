@@ -12,7 +12,8 @@ export const side = (run: ChallengeRun) => run.options.side;
 export const from = (run: ChallengeRun) => run.state.boat.from;
 
 /** A keyboard sailor who knows how to tack. `skip` leaves out one part of the skill. */
-export function tacker(skip?: "cross" | "tack"): LessonPlan {
+/** `gybe` reaches head to wind, then bears away and turns the stern through the wind instead of the bow. */
+export function tacker(skip?: "cross" | "tack" | "gybe"): LessonPlan {
   const tap = tapper();
   return { keys(run) {
     const s = side(run), boat = run.state.boat;
@@ -21,7 +22,8 @@ export function tacker(skip?: "cross" | "tack"): LessonPlan {
       case 0: return helm(run, from(run), false);
       case 1: return helm(run, wrap(from(run) + s * 58));
       case 2: return skip === "tack" ? helm(run, wrap(from(run) + s * 58)) : helm(run, wrap(from(run) - s * 58));
-      case 3: return [...helm(run, wrap(from(run) - s * 58)), ...(skip === "cross" ? [] : tap(newSide))];
+      case 3: if (skip === "gybe") return [...helm(run, wrap(boat.heading + s * 45), false), ...tap(newSide)];
+        return [...helm(run, wrap(from(run) - s * 58)), ...(skip === "cross" ? [] : tap(newSide))];
       default: {
         let course = toward(run);
         if (Math.abs(difference(course, boat.from)) < 52) course = wrap(boat.from - s * 55);
@@ -32,11 +34,13 @@ export function tacker(skip?: "cross" | "tack"): LessonPlan {
 }
 
 /** A keyboard sailor who knows how to gybe. `skip` leaves out one part of the skill. */
-export function gyber(skip?: "sheet" | "cross"): LessonPlan {
+/** `past` sheets in but never turns, sailing on past the buoy. */
+export function gyber(skip?: "sheet" | "cross" | "past"): LessonPlan {
   const tap = tapper();
   return { keys(run) {
     const s = side(run);
     const second = wrap(from(run) - s * 140);
+    if (skip === "past" && run.index >= 1) return [...helm(run, wrap(from(run) + s * 140), false), "ArrowUp"];
     switch (run.index) {
       case 0: return helm(run, toward(run));
       case 1: return [...helm(run, wrap(from(run) + s * 140), false), ...(skip === "sheet" ? [] : ["ArrowUp" as Key])];

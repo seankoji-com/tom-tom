@@ -4,8 +4,12 @@ import { heading, launch, offset, origin, type Challenge, type LessonStep } from
 
 /** Close-hauled for the lesson: far enough off the wind for the sail to drive well. */
 const CLOSE = 58;
-/** Legs either side of the tack: the buoy is one tack away from the start. */
-const LEG = 14;
+/**
+ * Legs either side of the tack: the buoy is one tack away from the start. The first leg is the longer, so the
+ * buoy sits about 19° off the wind rather than dead upwind of the start.
+ */
+const FIRST_LEG = 17;
+const SECOND_LEG = 11;
 
 /**
  * Issue #1: sail Tom Tom to an upwind buoy with one tack. First feel the sail luff and the boat slow with the
@@ -20,7 +24,7 @@ export const tackLesson: Challenge = {
   build(state, { side }) {
     const { boat } = state;
     const first = heading(side * CLOSE), second = heading(-side * CLOSE);
-    const buoy = offset(offset(origin, first, LEG), second, LEG);
+    const buoy = offset(offset(origin, first, FIRST_LEG), second, SECOND_LEG);
     const towardWind: Key = side > 0 ? "ArrowLeft" : "ArrowRight";
     const arrow = side > 0 ? "←" : "→";
     const newSide: Key = side > 0 ? "d" : "a";
@@ -28,7 +32,7 @@ export const tackLesson: Challenge = {
     const across = newSide.toUpperCase();
     launch(boat, origin, first, 1.9);
     let luffTurned = false, tackTurned = false, crossed = false;
-    let boomCrossTick = 0, moveTick = 0, lowSide = 0;
+    let boomCrossTick = 0, moveTick = 0, lowSide = 0, throughBow = false;
     const offWind = () => Math.abs(difference(boat.heading, boat.from));
     const steps: LessonStep[] = [
       { name: "Into the wind", key: towardWind, view: "close",
@@ -56,7 +60,13 @@ export const tackLesson: Challenge = {
           return `Other way! Hold ${arrow} to turn toward the wind.`;
         return "";
       },
-      check(i) {
+      check(i, { before }) {
+        // A tack turns the bow through the wind; a gybe turns the stern through it, which doesn't count here.
+        const was = difference(before.heading, boat.from), now = difference(boat.heading, boat.from);
+        if ((i === 2 || i === 3) && Math.sign(was) === side && Math.sign(now) === -side) {
+          if (Math.abs(now) > 90) return { fail: "That was a gybe: the stern went through the wind. A tack turns the bow through it. Press R to try again." };
+          throughBow = true;
+        }
         if (distance(boat.x, boat.z, buoy) > 45) return { fail: "You've sailed a long way from the buoy. Press R to try again." };
         if (i === 0 && offWind() < 20 && boat.speed < 1.1) {
           launch(boat, origin, first, 2);
@@ -70,7 +80,7 @@ export const tackLesson: Challenge = {
           if (!boomCrossTick && Math.sign(boat.boom) === -side) boomCrossTick = state.tick;
           if (!moveTick && boat.weight * side > 0) moveTick = state.tick;
           lowSide = boat.tack === newTack && boat.weight * side < 0 ? lowSide + 1 : 0;
-          if (boat.tack === newTack && boomCrossTick && boat.weight * side >= 0.2) {
+          if (throughBow && boat.tack === newTack && boomCrossTick && boat.weight * side >= 0.2) {
             return { collect: moveTick <= boomCrossTick + 20
               ? "Ducked and across! Now steer for the buoy."
               : "Across, but late. Move as the boom swings, not after. Now steer for the buoy." };

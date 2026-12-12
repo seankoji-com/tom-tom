@@ -301,18 +301,24 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .predict-row{display:flex;gap:10px;justify-content:center;margin-bottom:8px}
 .predict-row button{background:var(--gold);border:2px solid var(--ink);border-radius:14px;padding:8px 14px;font-weight:900;box-shadow:0 3px var(--ink)}
 #predict-skip{font-size:13px;text-decoration:underline}
-.touch.wind-lab #pads-wind{display:grid;grid-template-columns:repeat(2,var(--pad));grid-template-rows:repeat(2,calc(var(--pad) * .8));
-  right:10px;bottom:calc(3 * var(--pad) + 40px)}
+/* The wind lab trims and balances the boat itself, so its wind pads take the weight pads' place. */
+.touch.wind-lab #pads-weight{display:none}
+.touch.wind-lab #pads-wind{display:grid;grid-template-columns:repeat(2,var(--pad));grid-template-rows:repeat(2,var(--pad));
+  left:10px;bottom:calc(var(--pad) / 2 + 23px)}
+.touch.wind-lab #lab kbd{display:none}
 #pads-wind .pad{font-size:12px}
 /* Below 690 px the wind card drops under the top bar; keep the lesson panel clear of it. */
 @media(max-width:690px){#lab,#balance{top:124px}}
+/* Phones: panels and the view button go up top, under the wind readout and left of the wind clock, so the
+   middle stays clear for the boat and the bottom for the instruction and the pads. */
 @media(max-width:640px){
-  #lab,#balance{top:auto;bottom:calc(3 * clamp(44px,14vw,56px) + 100px);left:6px;width:min(250px,calc(100% - 12px))}
-  body:not(.touch) :is(#lab,#balance){bottom:150px}
-  .coached #view-toggle{top:auto;bottom:calc(3 * clamp(44px,14vw,56px) + 40px);right:auto;left:50%;transform:translateX(-50%)}
-  body:not(.touch).coached #view-toggle{bottom:96px}
+  #lab,#balance{top:136px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
+  .coached #view-toggle{top:96px;left:6px;right:auto;bottom:auto;transform:none;padding:6px 10px;font-size:13px}
 }
 @media(max-height:550px) and (orientation:landscape){
   #lab,#balance{top:60px;width:220px;padding:6px 10px}
   .coached #view-toggle{top:60px;right:180px}
 }
+
+/* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
+.coached #trim-pointer,.coached #trim-action{display:none}

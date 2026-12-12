@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { difference, wrap } from "../src/sim/math";
+import { bearingTo, difference, wrap } from "../src/sim/math";
 import { ChallengeRun, lessons } from "../src/challenges/runner";
 import { tackLesson } from "../src/challenges/tack-lesson";
 import { gybeLesson } from "../src/challenges/gybe-lesson";
@@ -7,7 +7,7 @@ import { windLab } from "../src/challenges/wind-lab";
 import { breezy, lightAir, wave, WAVE } from "../src/challenges/balance";
 import type { Key } from "../src/sim/race";
 import { helm, offWind, sailLesson, tapper, toward } from "./fixtures/lesson-sailor";
-import { careless, competent, from, gyber, side, windTurner, balancer } from "./fixtures/lesson-plans";
+import { careless, competent, from, gyber, side, tacker, windTurner, balancer } from "./fixtures/lesson-plans";
 
 const sides = [1, -1] as const;
 
@@ -45,6 +45,38 @@ describe("coached lessons", () => {
       expect(port.state.boat.tack).toBe("port");
       expect(starboard.state.boat.tack).toBe("starboard");
       expect(difference(port.state.boat.heading, port.state.boat.from)).toBeCloseTo(-difference(starboard.state.boat.heading, starboard.state.boat.from), 6);
+      // The mirror is drawn mirrored from the first frame: boom to leeward, sailor to windward.
+      expect(starboard.state.boat.boom).toBeCloseTo(-port.state.boat.boom, 6);
+      expect(starboard.state.boat.weight).toBeCloseTo(-port.state.boat.weight, 6);
+      expect(Math.sign(port.state.boat.weight)).toBe(-1);
+      expect(Math.sign(port.state.boat.boom)).toBe(1);
+    }
+  });
+
+  it("tack lesson: turning the stern through the wind is a gybe, not a tack, and never reaches the buoy", () => {
+    for (const s of sides) for (const guided of [true, false]) {
+      const { run } = sailLesson(tackLesson, tacker("gybe"), { side: s, guided }, 60 * 90);
+      expect(run.stars).toBe(0);
+      expect(run.line).toContain("That was a gybe");
+    }
+  });
+
+  it("gybe lesson: sailing on past the buoy without gybing fails", () => {
+    for (const s of sides) {
+      const { run } = sailLesson(gybeLesson, gyber("past"), { side: s, guided: false }, 60 * 90);
+      expect(run.stars).toBe(0);
+      expect(run.line).toContain("past the buoy");
+    }
+  });
+
+  it("tack lesson: the buoy sits off to one side of dead upwind, on the first tack's side", () => {
+    for (const s of sides) {
+      const run = new ChallengeRun(tackLesson, [], undefined, { side: s, guided: false });
+      const { boat } = run.state;
+      const off = difference(bearingTo(boat.x, boat.z, run.course.goal!(1)!), boat.from);
+      expect(Math.abs(off)).toBeGreaterThan(12);
+      expect(Math.abs(off)).toBeLessThan(30);
+      expect(Math.sign(off)).toBe(Math.sign(difference(boat.heading, boat.from)));
     }
   });
 

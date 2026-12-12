@@ -1,4 +1,4 @@
-import { makeBoat, sheetForWind, steadyWind, type Boat, type BoatInput } from "../sim/boat";
+import { boomAngle, makeBoat, sheetForWind, steadyWind, windwardSide, type Boat, type BoatInput } from "../sim/boat";
 import { difference, unit, wrap, type Point } from "../sim/math";
 import { between, dot } from "../sim/rules";
 import type { Key, RaceState } from "../sim/race";
@@ -96,6 +96,9 @@ export function launch(boat: Boat, at: Point, course: number, speed = 1.8) {
   const fresh = makeBoat(boat.entry);
   Object.assign(boat, fresh, at, { heading: course, speed, sheet: sheetForWind(Math.abs(difference(course, boat.from))),
     tack: difference(course, boat.from) >= 0 ? "port" : "starboard", wind: boat.wind });
+  // Seat the sailor and set the boom for this heading, so a mirrored start isn't drawn on the other tack's side.
+  boat.weight = windwardSide(boat) * 0.42;
+  boat.boom = Math.sign(difference(course, boat.from)) * boomAngle(boat.sheet);
 }
 export function gates(legs: readonly [number, number][], width = 2.8): Target[] {
   let p = origin;

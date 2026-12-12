@@ -141,3 +141,79 @@ test("the balance lessons draw the hull from the side and from behind", async ({
   await page.screenshot({ path: ".artifacts/screens/" + quality + "-lesson-balance-flat.png" });
   expect(errors).toEqual([]);
 });
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("lesson panels, pads and the view button fit the screen without overlapping", async ({ page }, info) => {
+    const errors = errorsOn(page);
+    const quality = info.project.name;
+    const shot = (id: string) => page.screenshot({ path: ".artifacts/screens/" + quality + "-phone-lesson-" + id + ".png" });
+    await page.goto("/?quality=" + quality + "&touch=1");
+    await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+    const layout = () => page.evaluate(() => {
+      const ids = ["#view-toggle", "#lab", "#balance", "#predict", "#pads-wind", "#pads-helm", "#pads-weight", "#windclock",
+        "#message", "#bearing"];
+      return ids.flatMap(id => {
+        const el = document.querySelector<HTMLElement>(id);
+        if (!el || el.hidden) return [];
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") return [];
+        const r = el.getBoundingClientRect();
+        return r.width && r.height ? [{ id, left: r.left, right: r.right, top: r.top, bottom: r.bottom }] : [];
+      });
+    });
+    const fits = async (name: string, expected: string[]) => {
+      const boxes = await layout();
+      expect(boxes.map(b => b.id)).toEqual(expect.arrayContaining(expected));
+      for (const b of boxes) {
+        expect(b.left, name + " " + b.id).toBeGreaterThanOrEqual(0);
+        expect(b.right, name + " " + b.id).toBeLessThanOrEqual(390);
+        expect(b.top, name + " " + b.id).toBeGreaterThanOrEqual(0);
+        expect(b.bottom, name + " " + b.id).toBeLessThanOrEqual(844);
+      }
+      // The middle of the screen, where the boat is drawn in both views, stays clear of panels.
+      for (const b of boxes.filter(b => b.id === "#lab" || b.id === "#balance")) expect(b.bottom, name + " " + b.id).toBeLessThan(844 * 0.42);
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
+        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        expect(overlap, name + ": " + a.id + " overlaps " + b.id).toBe(false);
+      }));
+    };
+    const home = async () => {
+      await page.locator("#pause").tap();
+      await page.locator("#home").tap();
+      await openLessons(page);
+    };
+
+    await openLessons(page);
+    await shot("menu");
+    await page.locator('[data-lesson="tack-lesson"]').click();
+    await page.getByRole("button", { name: "Guided" }).click();
+    await expect(page.locator("#race-stage")).toHaveText("Into the wind");
+    await fits("tack", ["#view-toggle", "#pads-helm", "#pads-weight", "#message"]);
+    await shot("tack-close");
+    await page.locator("#view-toggle").tap();
+    await expect(page.locator("#view-toggle")).toHaveAttribute("aria-pressed", "true");
+    await page.waitForTimeout(300);
+    await shot("tack-overhead");
+
+    await home();
+    await page.locator('[data-lesson="wind-lab"]').click();
+    await page.getByRole("button", { name: "Guided" }).click();
+    await expect(page.locator("#predict")).toBeVisible();
+    await shot("wind-lab-predict");
+    await page.locator("#predict-b").tap();
+    await expect(page.locator("#predict")).toBeHidden();
+    await expect(page.locator("#message")).toBeVisible();
+    await fits("wind lab", ["#lab", "#pads-wind", "#view-toggle", "#message"]);
+    await shot("wind-lab");
+
+    await home();
+    await page.locator('[data-lesson="balance-breeze"]').click();
+    await page.getByRole("button", { name: "On your own" }).click();
+    await expect(page.locator("#balance")).toBeVisible();
+    await fits("balance", ["#balance", "#pads-weight", "#view-toggle", "#message"]);
+    await shot("balance");
+    expect(errors).toEqual([]);
+  });
+});

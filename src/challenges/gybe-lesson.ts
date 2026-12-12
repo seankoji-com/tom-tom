@@ -5,6 +5,8 @@ import { heading, launch, offset, origin, type Challenge, type LessonStep } from
 
 /** The broad reach either side of the gybe, degrees off the wind. */
 const BROAD = 140;
+/** The gybe has to happen this close to the buoy (metres) to count as rounding it. */
+const ROUNDING = 6;
 
 /**
  * Issue #3: a solo gybe round a downwind buoy in steady light wind. Sheet in, turn the stern through the wind,
@@ -65,7 +67,14 @@ export const gybeLesson: Challenge = {
           : "Crash gybe! You were still on the old side when the boom came over. Press R to try again." };
         if (i === 0 && distance(boat.x, boat.z, buoy) <= 5.5) return { collect: "Nearly at the buoy. Time to gybe!" };
         if (i === 1 && boat.sheet <= 0.5) return { collect: "Sheet's in. Now turn your stern toward the wind." };
-        if (gybe === "gybe") gybed = true;
+        if (gybe === "gybe" && !gybed) {
+          // The gybe has to be the rounding: close to the buoy, not somewhere out on the reach.
+          if (distance(boat.x, boat.z, buoy) > ROUNDING)
+            return { fail: "You gybed, but away from the buoy. Gybe as you round it. Press R to try again." };
+          gybed = true;
+        }
+        if (i >= 1 && i <= 3 && !gybed && distance(boat.x, boat.z, buoy) > ROUNDING * 2)
+          return { fail: "You sailed past the buoy without gybing round it. Press R to try again." };
         if (i === 2 && (offWind() >= 165 || gybed)) return { collect: "Your stern is pointing at the wind. Here comes the boom!" };
         if (i === 3 && gybed) return { collect: "Controlled gybe! The boom crossed and you stayed low." };
         if (i === 4 && boat.tack === newTack && distance(boat.x, boat.z, mark) <= 2.6)

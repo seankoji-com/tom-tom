@@ -48,6 +48,8 @@ export class ChallengeRun {
   stars: number | null = null;
   line = "";
   lineUntil = 0;
+  /** True while a guided checkpoint holds the boat until its control is used. */
+  waiting = false;
   /** Coached lessons: which side the sailor sits (seat weight), or the seat notches (notched weight). */
   seat = 1;
   sideNotch = 2;
@@ -118,10 +120,13 @@ export class ChallengeRun {
       input = guided;
     }
     if (this.coached) {
-      if (frozen) return;
+      if (frozen) { this.waiting = false; return; }
       input = this.weigh(input, pressed);
       const controls = { input, pressed, held: s.held };
-      if (this.options.guided && this.stepInfo?.wait?.(controls)) return;
+      // A guided checkpoint holds the clock, so a recent line would never expire: the HUD shows the step's
+      // instruction while it waits (see `waiting`).
+      this.waiting = !!(this.options.guided && this.stepInfo?.wait?.(controls));
+      if (this.waiting) return;
       if (this.course.drive) input = this.course.drive(this.index, controls, TICK);
     }
     const before = { x: boat.x, z: boat.z, heading: boat.heading };
