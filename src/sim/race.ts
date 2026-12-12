@@ -265,9 +265,17 @@ export function stepRace(state: RaceState, dt = TICK) {
     rules.penalty = advancePenalty(rules.penalty, difference(sailing.heading, before[i].heading));
     if (i === 0 && !rules.penalty) announce(state, "Turn complete. Back to racing!", 2.4);
   });
+  // Learn scores the boat's own movement before checking for a capsize.
+  // Contact can then push a hull across the line, even while it is being
+  // righted. Check just this extra movement at the end of the same tick.
+  const home = club ? [] : boats.filter(b => b.phase === 2 && !b.finished);
+  const beforeContact = home.map(coursePosition);
   contacts(state, boats, before);
-
   if (!club) {
+    home.forEach((sailing, i) => {
+      const progress = checkRaceProgress(sailing, beforeContact[i], 0);
+      if (sailing === boat && progress) announce(state, progress, 2.4);
+    });
     if (boat.finished) finishRace(state, boats);
     return;
   }

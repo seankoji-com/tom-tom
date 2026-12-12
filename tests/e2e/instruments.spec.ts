@@ -4,6 +4,24 @@ import { expect, test } from "@playwright/test";
 
 const referenceScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
 
+test("wind travels towards the rig and the boom asks for the correct sheet input", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  await page.locator("#sail").click();
+  await expect(page.locator("#air-speed")).toHaveText("9 kn");
+  await expect(page.locator("#airflow")).toBeVisible();
+  const flow = await page.locator("#airflow").evaluate(node => (node as SVGGElement).getCTM()!.a);
+  expect(flow).toBeGreaterThan(0);
+  await expect(page.locator("#trim-cue")).toBeHidden();
+  await page.keyboard.down("ArrowDown");
+  await expect(page.locator("#trim-action")).toBeVisible({ timeout: 15000 });
+  await page.keyboard.up("ArrowDown");
+  await expect(page.locator("#trim-action")).toHaveText("Pull in ↑");
+  await page.keyboard.press("h");
+  await expect(page.locator("#sail-guide")).toBeHidden();
+  await page.keyboard.press("h");
+  await expect(page.locator("#sail-guide")).toBeVisible();
+});
+
 test("wind clock tracks the point of sail; feel mode hides instruments; wind is heard from its side", async ({ page }, info) => {
   test.setTimeout(240_000);
   const errors: string[] = [];

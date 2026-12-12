@@ -6,8 +6,67 @@ import {
   BOTTOM_MARK, courseMark, coursePoint, coursePosition, fromMark, lapCourse, makeBoat, nearMark, PROTOTYPE_COURSE, raceProgress, raceTarget,
   rivalInput, roundings, startLine, TOP_MARK, updateBoat, type Boat,
 } from "../src/sim/boat";
-import { legText } from "../src/hud";
-import { CLUB_LAPS, createRace, LEARN_LAPS, TICK } from "../src/sim/race";
+import { coachingTip, legText } from "../src/hud";
+import { raceGuide } from "../src/sim/pilot";
+import { CLUB_LAPS, createRace, LEARN_LAPS, stepRace, TICK } from "../src/sim/race";
+
+describe("the yellow gate", () => {
+  function home(across: number, along = startLine.along + 0.01) {
+    const race = createRace();
+    race.countdown = 0;
+    Object.assign(race.boat, coursePoint(along, across), { phase: 2, leg: 3, heading: 265, tack: "starboard", speed: 2 });
+    return race;
+  }
+
+  it.each([0, 0.5])("scores one finish pushed across by a touching boat with %i s recovery", recover => {
+    const race = home(0, startLine.along + 0.05);
+    race.boat.recover = recover;
+    Object.assign(race.rivals[0], coursePoint(startLine.along + 2.3, 0), { heading: 265 });
+    stepRace(race);
+    expect(coursePosition(race.boat).along).toBeLessThan(startLine.along);
+    expect(race.mode).toBe("finished");
+    expect(race.boat.finishTime).toBeGreaterThan(0);
+    expect(race.boat.finishTime).toBeLessThanOrEqual(TICK);
+    stepRace(race);
+    expect(race.log.filter(e => e.text === "Finished!")).toHaveLength(1);
+  });
+
+  it("finishes before a capsize on the very same tick", () => {
+    const race = home(0);
+    Object.assign(race.boat, { spill: 0.68, heel: 55 });
+    stepRace(race);
+    expect(race.mode).toBe("finished");
+    expect(race.boat.recover).toBe(0);
+    expect(race.log.at(-1)?.text).toBe("Finished!");
+  });
+
+  it.each([-1, 1])("explains a miss past pin %i until a fresh, inbound crossing", side => {
+    const race = home(side * (startLine.halfWidth + 0.1));
+    stepRace(race);
+    race.announcementTime = 0;
+    expect(raceGuide(race).line).toBe("Return");
+    expect(coachingTip(race)).toContain("Go back");
+    Object.assign(race.boat, coursePoint(startLine.along - 0.01), { heading: 85 });
+    stepRace(race);
+    expect(race.boat.finished).toBe(false);
+    expect(raceGuide(race).line).toBe("Return");
+    Object.assign(race.boat, coursePoint(startLine.along + 0.01, side * 6), { heading: 265 });
+    const aim = coursePosition(raceGuide(race).target);
+    expect(aim.along).toBeCloseTo(startLine.along);
+    expect(aim.across).toBeCloseTo(side * 6);
+    stepRace(race);
+    expect(race.mode).toBe("finished");
+  });
+
+  it("calls the next mark on a mid-lap crossing instead of offering a finish", () => {
+    const race = home(0);
+    Object.assign(race.boat, { phase: 1, leg: 1 });
+    stepRace(race);
+    expect(raceGuide(race).line).toBe("");
+    expect(coachingTip(race)).toContain("bottom mark");
+    expect(race.mode).toBe("sailing");
+  });
+});
 
 /** Sails a boat with the prototype's autopilot until `done`, collecting what it is told. */
 function sail(boat: Boat, done: (boat: Boat) => boolean, seconds = 120) {

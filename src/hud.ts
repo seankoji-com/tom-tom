@@ -3,7 +3,7 @@ import { controlNames } from "./input";
 import { dirtyAirLine } from "./coach/rules";
 import { courseMark, coursePosition, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
-import { clubTarget, sailingHeading } from "./sim/pilot";
+import { raceGuide, sailingHeading } from "./sim/pilot";
 import { boatName, racePlace, type RaceState } from "./sim/race";
 import { lineSides } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
@@ -77,7 +77,10 @@ export function fmtTime(time: number) {
 export function coachingTip(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
-  if (boat.finished) return "You finished! Waiting for the fleet.";
+  if (boat.finished) {
+    const left = state.rivals.filter(r => !r.finished).length;
+    return `Finished in ${fmtTime(boat.finishTime!)}! ${left} ${left === 1 ? "boat" : "boats"} still racing.`;
+  }
   if (state.announcementTime > 0 && state.announcement.startsWith("Crash gybe!")) return state.announcement;
   if (state.startMode === "club") {
     const { penalty, recalled } = state.sailors[0];
@@ -94,11 +97,24 @@ export function coachingTip(state: RaceState, coachLine = "") {
     if (state.countdown > 0) return lineSides(boat).mostForward > 0
       ? "You're over the line. Come back before the start horn."
       : dirtyAirLine(state) || "Sail behind the line until the start horn.";
-    if (boat.phase === 2 && coursePosition(boat).along <= startLine.along)
-      return "Sail back to the mark side of the line, then finish between the marks.";
   }
   if (state.countdown > 0) return "Start in " + Math.ceil(state.countdown);
+  if (boat.phase === 2 && !boat.recover) {
+    if (coursePosition(boat).along <= startLine.along)
+      return "Go back across the line. Turn round and finish between the yellow buoys.";
+    if (raceGuide(state).line === "Return") return "Keep going until you have room to turn round.";
+  }
   if (state.announcementTime > 0) return state.announcement;
+  if (boat.phase === 0 && raceGuide(state).line === "Return")
+    return "Come back behind the yellow buoys, then cross the start line.";
+  if (boat.phase === 1 && !boat.recover) {
+    const mark = courseMark(boat);
+    const { along } = coursePosition(boat);
+    if (mark.facing < 0 && Math.abs(along - startLine.along) < 6)
+      return "Keep going! Round the bottom mark before your next lap.";
+    if (mark.facing > 0 && along < startLine.along && boat.leg === 0)
+      return "Round the top mark first. Keep the orange buoy on your right.";
+  }
   return coachLine || dirtyAirLine(state);
 }
 
@@ -169,23 +185,24 @@ export function syncHud(
     boardPad.setAttribute("aria-pressed", String(boat.boardRaised));
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
   }
-  byId("wind-arrow").style.transform = "rotate(" + wrap(boat.from + 180 - cameraHeading) + "deg)";
+  // The artwork points down at 0°. Rotate it by the source bearing to show flow.
+  byId("wind-arrow").style.transform = "rotate(" + wrap(boat.from - cameraHeading) + "deg)";
   windClock ??= createWindClock(byId("windclock"));
   windClock(boat);
   if (challenge?.challenge.id === "points") windSector ??= bindWindSector(byId("windclock"));
   windSector?.(boat, challenge?.challenge.id === "points");
   const bearing = byId("bearing");
   if (lesson) setText(bearing, "");
-  else if (boat.finished) setText(bearing, "Race complete");
+  else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
   else if (challenge && !challenge.target) setText(bearing, "Hold your reach");
   else {
-    const point = challenge?.target ?? clubTarget(boat, state.sailors[0].recalled, state.countdown);
+    const point = challenge?.target ?? raceGuide(state).target;
     const target = bearingTo(boat.x, boat.z, point);
     const aim = challenge || club ? target : sailingHeading(boat, point);
     const delta = difference(aim, boat.heading);
     const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
       : delta < 0 ? "← Left · port" : "Right · starboard →";
-    const metres = Math.round(Math.hypot(boat.x - point.x, boat.z - point.z));
+    const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     setText(bearing, turn + " · " + (aim !== target ? "Sail upwind" : metres + " m") + (club ? " · " + bearingText(target) : ""));
   }
   const prompt = lesson ? lessonPrompt(challenge.index, boat) : undefined;
@@ -202,17 +219,17 @@ export function syncHud(
   if (!challenge && !club && state.mode === "sailing") {
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
     if (tip.startsWith("Started!")) tip = "Good start! Pass left of the orange buoy.";
-    if (tip.startsWith("Top mark rounded")) tip = "Top mark rounded! Head back past the yellow buoys.";
+    if (tip.startsWith("Top mark rounded")) tip = "Top mark rounded! Sail past the yellow buoys to the bottom mark.";
     if (tip.startsWith("Bottom mark rounded")) tip = "Lap 2! Back to the top mark.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {
-      if (boat.trimState === "tight") tip = "Ease the sheet ↓ until the sail fills.";
-      else if (boat.trimState === "flapping") tip = "Pull the sheet in ↑ to stop the flapping.";
+      if (boat.trimState === "tight") tip = "Let the sail out until both ribbons stream back.";
+      else if (boat.trimState === "flapping") tip = "Pull the sail in until it stops flapping.";
       else if (boat.trimState === "into wind") tip = "Turn out of the orange zone to catch the wind.";
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }
   }
-  message.classList.toggle("cheer", /^(Good start!|Top mark rounded!|Lap 2!|Last turn!|Nice |Nice!)/.test(tip));
+  message.classList.toggle("cheer", /^(Finished in |Good start!|Top mark rounded!|Lap 2!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
   setText(message, controlNames(tip));
 

@@ -89,7 +89,7 @@ button:enabled:active,.launch button:active{transform:translateY(3px) scale(.98)
 .label{font-size:13px;font-weight:900;color:#366183}
 .value{font:21px/1 var(--display);font-variant-numeric:tabular-nums}
 #top #wind-card{display:flex;align-items:center;gap:8px}
-#wind-arrow{width:26px;height:26px;transition:transform .18s linear}
+#wind-arrow{width:30px;height:30px}
 #wind-arrow path{stroke:var(--blue)}
 #wind{font-size:17px}
 #top #start-flags{position:absolute;top:calc(100% + 10px);left:0;background:white;padding:6px;border:0;border-radius:10px}
@@ -103,7 +103,7 @@ button:enabled:active,.launch button:active{transform:translateY(3px) scale(.98)
 .no-go .windclock-name{color:#b74011}
 #skills{top:245px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
 #skills svg{stroke:white}
-body.feel :is(#windclock,#wind-card,#bearing,#guide){display:none!important}
+body.feel :is(#windclock,#wind-card,#bearing,#guide,#sail-guide){display:none!important}
 .feel #skills{top:82px}
 #bearing,#message{left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);width:max-content;text-align:center}
 #bearing{top:93px;background:#032f5bee;color:white;padding:8px 17px;font-size:16px;font-weight:900;border-radius:25px}
@@ -169,7 +169,11 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-#guide{position:fixed;pointer-events:none;filter:drop-shadow(0 2px 1px #002548)}
+#guide{position:fixed;pointer-events:none;filter:drop-shadow(0 2px 1px #002548);text-align:center;
+  font:clamp(17px,2vw,34px)/1.1 var(--display);paint-order:stroke fill;-webkit-text-stroke:4px var(--ink)}
+#guide:not(:empty)::after{margin:0 auto 5px}
+#sail-guide{inset:0;width:100%;height:100%;text-anchor:middle;font:950 16px "Nunito Variable",sans-serif}
+#airflow,#trim-cue{filter:drop-shadow(0 1px 2px #002349)}
 #logbook{white-space:pre-line;line-height:1.6}
 .lesson #top .card:nth-child(3),.lesson #bearing,.lesson #controls .card:last-child,.lesson #pads-weight{display:none}
 #message{font-weight:850}
@@ -189,6 +193,24 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .touch #controls{display:none}
 .touch #message{bottom:50px;max-width:min(510px,calc(100% - 390px))}
 .touch #credit{left:50%;right:auto;transform:translateX(-50%);white-space:nowrap}
+/* Keep the dial and control groups in proportion to the river on a big screen. */
+@media(min-width:951px) and (min-height:650px){
+  :root{--gauge:clamp(1px,min(.09vw,.145vh),2.2px)}
+  #top,#controls{padding:calc(11 * var(--gauge)) calc(6 * var(--gauge))}
+  #top .value,#controls .value{font-size:calc(21 * var(--gauge))}
+  #top .label,#controls .label,#controls .keys,kbd,.windclock-name,#skills{font-size:calc(15 * var(--gauge))}
+  #top .card,#controls .card{padding-inline:calc(14 * var(--gauge))}
+  #controls .card{min-width:calc(174 * var(--gauge));gap:calc(5 * var(--gauge))}
+  #controls{bottom:calc(22 * var(--gauge))}
+  .trim,.rudder{height:calc(10 * var(--gauge))}
+  #sheet-mark,#rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
+  #wind-arrow{width:calc(36 * var(--gauge));height:calc(36 * var(--gauge))}
+  #windclock{width:calc(150 * var(--gauge));border-radius:50% 50% 16% 16%}
+  #skills,body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
+  body:not(.feel) #review-notes{max-height:calc(100% - 265px - 190 * var(--gauge))}
+  #bearing{top:calc(28px + 68 * var(--gauge));font-size:calc(17 * var(--gauge))}
+  #message{bottom:calc(132 * var(--gauge));font-size:calc(19 * var(--gauge));max-width:min(92%,calc(590 * var(--gauge)))}
+}
 @media(max-width:950px){
   #top{left:8px;top:8px;gap:0;padding:7px 0}
   #top .card{padding:0 9px}

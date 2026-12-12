@@ -5,6 +5,8 @@ import { Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { Ropes } from "../src/render/sabot/rope";
 import { Sail } from "../src/render/sabot/sail";
+import { mastRibbon } from "../src/render/sabot/ribbon";
+import { windToward } from "../src/render/frame";
 import { makeBoat, type Boat } from "../src/sim/boat";
 
 const COLUMNS = 8;
@@ -51,6 +53,33 @@ describe("rope tube winding", () => {
 });
 
 describe("sail cloth", () => {
+  it("streams the mast ribbon downwind through heel and turns, flying higher in stronger wind", () => {
+    const ribbon = mastRibbon();
+    const boat = makeBoat();
+    const tip = (wind: number) => {
+      ribbon.update({ ...boat, wind }, 0);
+      const point = new Vector3().fromBufferAttribute(ribbon.mesh.geometry.attributes.position, 16);
+      return point.applyQuaternion(ribbon.mesh.quaternion);
+    };
+    for (const yaw of [0, 1.4, -2.8]) {
+      ribbon.mesh.rotation.set(0.05, yaw, 0.48);
+      expect(tip(9).dot(windToward(boat.from))).toBeGreaterThan(1);
+      expect(tip(11).y).toBeGreaterThan(tip(4).y);
+    }
+  });
+
+  it("lifts the windward yarn when loose and drops the leeward yarn when tight", () => {
+    const drop = (trimState: Boat["trimState"], face: number) => {
+      const { sail } = settledSail({ boom: 0.5, trimState });
+      const yarns = sail.telltaleMesh!.geometry.attributes.position;
+      const start = face * 12;
+      return yarns.getY(start) - yarns.getY(start + 10);
+    };
+    expect(drop("flapping", 0)).toBeLessThan(-0.15);
+    expect(drop("tight", 1)).toBeGreaterThan(0.2);
+    for (const face of [0, 1]) expect(Math.abs(drop("drawing", face))).toBeLessThan(0.06);
+  });
+
   it("fills to leeward, on whichever side the boom is", () => {
     expect(belly(settledSail({ boom: 0.4 }).sail)).toBeGreaterThan(0.05);
     expect(belly(settledSail({ boom: -0.4 }).sail)).toBeLessThan(-0.05);
