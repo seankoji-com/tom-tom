@@ -1,0 +1,154 @@
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMaterial, Vector3, type Scene } from "three";
+import type { Boat } from "../sim/boat";
+import { radians } from "../sim/math";
+import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
+import type { WaterFrame, WaterView } from "./water";
+
+interface Droplet {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  age: number;
+  size: number;
+}
+
+export function createSpray(scene: Scene, quality: Quality, heightAt: WaterView["heightAt"]) {
+  const capacity = quality === "high" ? 480 : 180;
+  const position = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
+  const particle = new BufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", position);
+  geometry.setAttribute("particle", particle);
+  geometry.setDrawRange(0, 0);
+  const material = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { viewportHeight: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec2 particle;
+      uniform float viewportHeight;
+      varying float vOpacity;
+      void main() {
+        vec4 eye = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * eye;
+        float size = particle.x * projectionMatrix[1][1] * viewportHeight / max(0.2, -eye.z);
+        gl_PointSize = clamp(size, 1.0, 10.0);
+        vOpacity = particle.y * min(1.0, size);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vOpacity;
+      void main() {
+        float radius = length(gl_PointCoord * 2.0 - 1.0);
+        float alpha = (1.0 - smoothstep(0.12, 1.0, radius)) * vOpacity;
+        gl_FragColor = vec4(0.92, 1.0, 0.99, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const mesh = new Points(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = SPRAY_RENDER_ORDER;
+  scene.add(mesh);
+  const droplets: Droplet[] = [];
+  const emitters = new WeakMap<Boat, { carry: number; recovering: boolean; time: number }>();
+  const wind = new Vector3();
+  let previousPlayer: Boat | undefined;
+
+  function emit(boat: Boat, count: number, splash: boolean, time: number) {
+    if (count === 0) return;
+    const heading = radians(boat.heading);
+    const forwardX = Math.sin(heading);
+    const forwardZ = -Math.cos(heading);
+    const reach = splash ? 0.08 : 1.12;
+    const x = boat.x + forwardX * reach;
+    const z = -boat.z + forwardZ * reach;
+    const height = heightAt(x, -z, time);
+    const lowSide = Math.sign(boat.heel) || 1;
+    for (let i = 0; i < count && droplets.length < capacity; i++) {
+      const side = splash || Math.random() < 0.63 ? lowSide : -lowSide;
+      const across = side * (0.28 + Math.random() * (splash ? 1.35 : 0.75));
+      const fore = splash ? Math.random() * 1.9 - 0.95 : boat.speed * (0.20 + Math.random() * 0.27);
+      const launch = splash ? 1.9 : 0.65 + boat.speed * 0.36;
+      const sourceOffset = side * (0.035 + Math.random() * (splash ? 0.38 : 0.12));
+      droplets.push({
+        x: x - forwardZ * sourceOffset,
+        y: height + 0.035 + Math.random() * 0.045,
+        z: z + forwardX * sourceOffset,
+        vx: forwardX * fore - forwardZ * across,
+        vy: launch * (0.48 + Math.random() * 0.80),
+        vz: forwardZ * fore + forwardX * across,
+        age: 0,
+        life: 0.24 + Math.random() * (splash ? 0.56 : 0.44),
+        size: (splash ? 0.021 : 0.012) + Math.random() * 0.032,
+      });
+    }
+  }
+
+  return {
+    update(frame: WaterFrame): void {
+      const { boats, dt, time } = frame;
+      if (previousPlayer !== boats[0]) {
+        previousPlayer = boats[0];
+        droplets.length = 0;
+      }
+      windToward(frame.wind.from, wind).multiplyScalar(frame.wind.speed * 0.5144);
+      // Light drops quickly approach a fraction of the downwind air velocity.
+      const drag = 1 - Math.exp(-3.7 * dt);
+      for (let i = droplets.length - 1; i >= 0; i--) {
+        const drop = droplets[i];
+        drop.age += dt;
+        if (drop.age >= drop.life) {
+          droplets[i] = droplets[droplets.length - 1];
+          droplets.pop();
+          continue;
+        }
+        drop.vx += (wind.x * 0.48 - drop.vx) * drag;
+        drop.vz += (wind.z * 0.48 - drop.vz) * drag;
+        drop.x += drop.vx * dt;
+        drop.z += drop.vz * dt;
+        drop.y += (drop.vy - 3.3 * dt) * dt;
+        drop.vy -= 6.6 * dt;
+      }
+
+      for (const boat of boats) {
+        let emitter = emitters.get(boat);
+        if (!emitter) {
+          emitter = { carry: 0, recovering: false, time: boat.time };
+          emitters.set(boat, emitter);
+        }
+        const recovering = boat.recover > 0;
+        if (recovering && !emitter.recovering) emit(boat, quality === "high" ? 42 : 22, true, time);
+        if (!recovering && boat.time > emitter.time && !boat.finished) {
+          const speed = Math.max(0, Math.min(1, (boat.speed - 0.55) / 2.05));
+          const heel = Math.min(1, Math.abs(boat.heel) / 47);
+          emitter.carry += dt * (quality === "high" ? 59 : 31) * speed ** 1.65 * (0.68 + 0.75 * heel);
+          const count = Math.floor(emitter.carry);
+          emitter.carry -= count;
+          emit(boat, count, false, time);
+        }
+        emitter.time = boat.time;
+        emitter.recovering = recovering;
+      }
+
+      const pixelRatio = Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1);
+      material.uniforms.viewportHeight.value = 0.5 * window.innerHeight * pixelRatio;
+      for (const [i, drop] of droplets.entries()) {
+        position.setXYZ(i, drop.x, drop.y, drop.z);
+        particle.setXY(i, drop.size, 0.86 * (1 - (drop.age / drop.life) ** 1.6));
+      }
+      geometry.setDrawRange(0, droplets.length);
+      position.needsUpdate = particle.needsUpdate = true;
+    },
+    dispose(): void {
+      scene.remove(mesh);
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}

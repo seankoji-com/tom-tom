@@ -1,0 +1,36 @@
+name: Game checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  # GitHub runs CodeQL through default setup. The branch ruleset requires it separately.
+  gatekeeper:
+    needs: [game]
+    if: always()
+    permissions: {}
+    uses: seankoji-com/.github/.github/workflows/reusable-ci-result.yml@86cee3c8f817b3ac3bd16c8845f7cb03896415cc
+    with:
+      needs_json: ${{ toJSON(needs) }}
+      expected_jobs: '["game"]'
+      runner-json: '["ubuntu-latest"]'

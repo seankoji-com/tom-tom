@@ -1,0 +1,411 @@
+// Australian Sabot model: Tom Tom in its own livery, and each rival painted as its club boat.
+// Contract (keep stable for main.ts):
+//   createBoatModel(livery, quality) → BoatView, whose group is added to the scene by main.ts.
+//   BoatView.step(boat, tick): called once for every sim tick the boat is shown through, with that tick's state.
+//     It poses the sailors, whose poses carry on from tick to tick.
+//   BoatView.update(boat, frame): called once per rendered frame with the latest sim state. It draws.
+// Orientation rules are in ./frame.ts. The parts live in ./sabot/.
+import {
+  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  ReplaceStencilOp, Vector3,
+  type BufferGeometry, type Texture,
+} from "three";
+import type { Boat } from "../sim/boat";
+import { TOM_TOM, type FleetBoat } from "../sim/fleet";
+import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
+import {
+  BOARD_TRAVEL, BOOM_Y, boomBlockAt, ease, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, smoothstep,
+  TILLER_LEN, TILLER_Y,
+} from "./sabot/dims";
+import {
+  buildBoom, buildCentreboard, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, SHEET_TAIL, STERN_SHEET,
+} from "./sabot/hull";
+import { mixHex, shadeHex } from "./sabot/colour";
+import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
+import { Ropes } from "./sabot/rope";
+import { Sail } from "./sabot/sail";
+import { Sailor, TOBY_KIT, type SailorKit, type SailorMemory } from "./sabot/sailor";
+import { capsizeRoll } from "./sabot/sailor-pose";
+import { dimSkyLight } from "./sabot/skylight";
+import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
+
+export type Livery =
+  | { kind: "tomtom" }
+  /**
+   * A rival. With its roster entry (`fleet`) it is painted as that club boat: sail cloth, hull colour, its
+   * name in its own style on both sides, and its sailors' life jackets. Without one it is a plain hull in
+   * `colour` under a white sail.
+   */
+  | { kind: "rival"; number: string; colour: string; fleet?: FleetBoat };
+
+export interface BoatFrame {
+  /** Jumping in a replay or changing course invalidates the previous wave and roll. */
+  jump?: boolean;
+  time: number;
+  dt: number;
+  /** Water height under the boat, metres, if the water module provides one. */
+  waterHeight?: number;
+}
+
+export interface BoatView {
+  group: Group;
+  /** The boat's sailor, for checks: whether the rigged model has loaded and what it is doing. */
+  sailor: Sailor;
+  /** The second child in a two-up boat, sitting forward; null in a single-hander. */
+  crew: Sailor | null;
+  /** The painted hull atlas and sail cloth this model draws with, for checks. */
+  hullMap: Texture;
+  sailMap: Texture;
+  /**
+   * Applies `apply` to every mesh of the model, now and whenever another is attached. The rigged sailor
+   * loads after the boat is built, so a look given only to the meshes present at the time would miss it.
+   */
+  style(apply: (mesh: Mesh) => void): void;
+  /** The two ends of the tiller extension as it is drawn, in the boat's frame, for checks. */
+  extensionRod(from: Vector3, to: Vector3): void;
+  /**
+   * Poses the sailors for a sim tick, from that tick's state. Their poses carry on from the tick before, so
+   * this is called for every tick in turn, however many of them a rendered frame covers; then what is drawn at
+   * a tick is the same at any display rate. After a jump to another tick the sailors start afresh from it.
+   */
+  step(boat: Boat, tick: number): void;
+  /** Forgets the sailors' poses so far: for when the model is given another race to show. */
+  restart(): void;
+  /**
+   * What the sailors' next poses carry on from, to be put back with `recall`: the model then goes on from the
+   * tick it was remembered at as it did then. `recalls` says whether it can be put back, which it cannot once
+   * a sailor is another model than the one that remembered (the rigged one having loaded since).
+   */
+  remember(): BoatMemory;
+  recalls(memory: BoatMemory): boolean;
+  recall(memory: BoatMemory): void;
+  /** Draws the boat for a rendered frame. The sailors are drawn as last posed by `step`. */
+  update(boat: Boat, frame: BoatFrame): void;
+  dispose(): void;
+}
+
+/** A boat model's pose memory: its helm's and, in a two-up boat, its crew's. */
+export interface BoatMemory {
+  helm: SailorMemory;
+  crew: SailorMemory | null;
+}
+
+export function fleetLivery(boat: FleetBoat): Livery {
+  return boat === TOM_TOM ? { kind: "tomtom" }
+    : { kind: "rival", number: boat.sail, colour: boat.livery.sail, fleet: boat };
+}
+
+export interface BoatOptions {
+  player?: boolean;
+  /** The model will be drawn see-through, as the personal-best ghost is. */
+  seeThrough?: boolean;
+}
+
+// Textures shared by every boat are made once and kept for the life of the page.
+let plainAtlas: Texture | null = null;
+let sheetRope: Texture | null = null;
+let built = 0;
+
+/** Coloured sailcloth is toned down a little: lit from both sides it otherwise reads paler than the roster's colour. */
+const CLOTH_IN_SUN = 0.8;
+
+const RIVAL_KITS: Omit<SailorKit, "straps" | "shorts">[] = [
+  { jacket: 0xc79408, cap: 0x162c52, sleeves: 0x202329, cuffs: 0x202329 },
+  { jacket: 0x12408f, cap: 0xa9a9a3, sleeves: 0x58131c, cuffs: 0x58131c },
+  { jacket: 0xbe4d08, cap: 0x141d1a, sleeves: 0x143735, cuffs: 0x143735 },
+];
+
+const UP = new Vector3(0, 1, 0);
+const tillerTip = new Vector3();
+const boomAft = new Vector3();
+const boomFore = new Vector3();
+const tail = new Vector3(...SHEET_TAIL);
+const aim = new Vector3();
+
+export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
+  const tomtom = livery.kind === "tomtom";
+  const detailed = tomtom || options.player;
+  const high = quality === "high";
+  const serial = built++;
+  const group = new Group();
+  group.rotation.order = "YXZ";
+  // Small pitch and roll (wave bob, capsize) go on an inner group so the outer one keeps the frame.ts contract.
+  const rig = new Group();
+  rig.rotation.order = "YXZ";
+  group.add(rig);
+
+  // A roster boat's painted textures are shared by key: made once, kept while any model of that boat is
+  // alive and for a while after, so the next race with the same boat finds them ready.
+  const fleet = livery.kind === "rival" ? livery.fleet : undefined;
+  const key = fleet ? liveryKey(fleet) : "";
+  const twoUp = fleet?.crew === 2;
+  // Single-handers carry the centre mainsheet; the two-up boat sheets from the stern, clear of its crew.
+  const sheet = twoUp ? STERN_SHEET : CENTRE_SHEET;
+  const sheetBlock = new Vector3(...sheet.block);
+  /** The ratchet block the sheet's tail comes out of to the hand: the sailors pull toward it. */
+  const ratchet = new Vector3(...sheet.ratchet);
+  const owned: { dispose(): void }[] = [];
+  const shared = (part: string, make: () => Texture) => {
+    const texture = liveryTextures.acquire(key + part, make);
+    owned.push({ dispose: () => liveryTextures.release(key + part) });
+    return texture;
+  };
+
+  // Materials.
+  const atlas = tomtom ? hullAtlas(true)
+    : fleet ? shared(":hull", () => hullLiveryTexture(fleet))
+    : (plainAtlas ??= hullAtlas(false));
+  const painted = new MeshStandardMaterial({
+    map: atlas, vertexColors: true, roughness: 0.5, side: DoubleSide,
+  });
+  const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
+  owned.push(painted, soft, metal);
+  if (tomtom) owned.push(atlas);
+  const add = (parent: Group, geometry: BufferGeometry, material: MeshStandardMaterial, shadows = true) => {
+    const mesh = new Mesh(geometry, material);
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
+    parent.add(mesh);
+    owned.push(geometry);
+    return mesh;
+  };
+
+  // Hull and fixed fittings.
+  // Rival colours are darkened a little so that, lit by sun and sky, they read as the entry colours.
+  // A roster hull is gelcoat in its own colour, held below full brightness as Tom Tom's white is.
+  const hullColour = tomtom ? new Color(GRP)
+    : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
+    : new Color(livery.colour).multiplyScalar(0.7);
+  const hull = buildHull(hullColour, high ? 22 : 10, sheet, fleet?.livery.rig);
+  add(rig, hull.painted, painted);
+  add(rig, hull.soft, soft);
+  add(rig, hull.metal, metal);
+
+  // Rudder and tiller turn about the pintles on the transom.
+  const rudder = new Group();
+  rudder.position.set(0, 0, RUDDER_Z);
+  rig.add(rudder);
+  add(rudder, buildRudder(), painted);
+  const extension = add(rig, new CylinderGeometry(0.009, 0.011, EXTENSION_LEN, 6).translate(0, EXTENSION_LEN / 2, 0), metal);
+  const centreboard = add(rig, buildCentreboard(), painted);
+
+  // Boom, sail and telltales swing together about the mast.
+  const boomPivot = new Group();
+  boomPivot.position.set(0, BOOM_Y, MAST_Z);
+  rig.add(boomPivot);
+  const cloth = fleet ? shadeHex(fleet.livery.sail, CLOTH_IN_SUN) : undefined;
+  const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined, sheet);
+  add(boomPivot, boom.metal, metal);
+  add(boomPivot, boom.soft, soft, false);
+  let sailArt: Texture;
+  if (fleet) sailArt = shared(":sail", () => sailTexture({ number: fleet.sail, full: false, cloth, rig: fleet.livery.rig }));
+  else {
+    sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom });
+    owned.push(sailArt);
+  }
+  const sail = new Sail({
+    texture: sailArt,
+    opaqueNumbers: fleet?.livery.rig?.cloth === "black",
+    columns: high ? (detailed ? 14 : 10) : 6,
+    rows: high ? (detailed ? 26 : 18) : 10,
+    telltales: detailed ? (high ? "sim" : "rigid") : "none",
+  });
+  boomPivot.add(sail.mesh);
+  if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
+
+  // Mainsheet through four blocks, two under the boom and two on the boat (layout above): tied to the after boom
+  // block → down under the plain boat block → up over the forward boom block → down through the ratchet block →
+  // the hand → the tail lying on the floor.
+  sheetRope ??= ropeTexture("#eceef0", "#3566c8");
+  const cut = high ? 1 : 0.5;
+  const ropes = new Ropes(
+    [
+      { segments: Math.round(6 * cut), radius: 0.006 },
+      { segments: Math.round(6 * cut), radius: 0.006 },
+      { segments: Math.round(6 * cut), radius: 0.006 },
+      { segments: Math.round(10 * cut), radius: 0.007 },
+      { segments: Math.round(10 * cut), radius: 0.007 },
+    ],
+    high ? 6 : 3,
+    sheetRope,
+  );
+  rig.add(ropes.mesh);
+
+  const kit: SailorKit = tomtom ? TOBY_KIT
+    : fleet ? kitFor(fleet)
+    : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
+  // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
+  // asked for through style(), when it arrives.
+  const styles: ((mesh: Mesh) => void)[] = [];
+  const dress = (mesh: Mesh) => {
+    mesh.renderOrder = -2;
+    dimSkyLight(mesh);
+    for (const apply of styles) apply(mesh);
+  };
+  const sailor = new Sailor(kit, {
+    phase: serial * 2.3, seeThrough: options.seeThrough, dress,
+    seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,
+  });
+  rig.add(sailor.group);
+  // A two-up boat carries a second child forward, who hikes and ducks with the helm.
+  const crew = fleet && twoUp
+    ? new Sailor(kitFor(fleet, 1), { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: key + ":crew" })
+    : null;
+  if (crew) rig.add(crew.group);
+
+  // Draw order: boat first, then an invisible lid over the cockpit that marks the stencil
+  // buffer (see COCKPIT_STENCIL in ./frame.ts). The water skips marked pixels, so the sea
+  // never shows inside the hull, while spray and other boats still depth-test normally.
+  group.traverse((child) => {
+    if (!(child instanceof Mesh)) return;
+    if (child !== sail.mesh) child.renderOrder = -2;
+    if (child.material instanceof MeshStandardMaterial) dimSkyLight(child);
+  });
+  const lidMaterial = new MeshBasicMaterial({
+    colorWrite: false, depthWrite: false, side: DoubleSide,
+    stencilWrite: true, stencilRef: COCKPIT_STENCIL, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
+  });
+  const lid = new Mesh(buildWaterMask(high ? 22 : 10), lidMaterial);
+  lid.renderOrder = -1;
+  rig.add(lid);
+  owned.push(lid.geometry, lidMaterial);
+
+  // Smoothed motion that is purely visual.
+  let pitch = 0;
+  let roll = 0;
+  let lastWater: number | null = null;
+  let heave = 0;
+  let wasRecovering = false;
+  let lastHeel = 0;
+  const phase = serial * 1.9;
+
+  /** Key points of the gear in the hull frame for a sailing state: the boom's two blocks, the tiller's end. */
+  const gear = (boat: Boat) => {
+    const helm = boat.steer * RUDDER_MAX;
+    boomBlockAt(boat.boom, sheet.boom[1], sheet.drop, boomAft);
+    boomBlockAt(boat.boom, sheet.boom[0], sheet.drop, boomFore);
+    tillerTip.set(-Math.sin(helm) * TILLER_LEN, TILLER_Y, RUDDER_Z - Math.cos(helm) * TILLER_LEN);
+  };
+
+  return {
+    group,
+    sailor,
+    crew,
+    hullMap: atlas,
+    sailMap: sailArt,
+    style(apply) {
+      styles.push(apply);
+      group.traverse((child) => {
+        if (child instanceof Mesh) apply(child);
+      });
+    },
+    extensionRod(from, to) {
+      from.copy(extension.position);
+      to.set(0, extension.scale.y * EXTENSION_LEN, 0).applyQuaternion(extension.quaternion).add(from);
+    },
+    step(boat, tick) {
+      gear(boat);
+      sailor.step(boat, tick, tillerTip, ratchet);
+      crew?.step(boat, tick, tillerTip, ratchet);
+    },
+    restart() {
+      sailor.restart();
+      crew?.restart();
+    },
+    remember: () => ({ helm: sailor.remember(), crew: crew?.remember() ?? null }),
+    recalls: (memory) => sailor.recalls(memory.helm) && (crew === null ? memory.crew === null : memory.crew !== null && crew.recalls(memory.crew)),
+    recall(memory) {
+      sailor.recall(memory.helm);
+      if (memory.crew) crew?.recall(memory.crew);
+    },
+    update(boat, frame) {
+      const { time, dt } = frame;
+      if (frame.jump) {
+        lastWater = null;
+        heave = 0;
+        wasRecovering = false;
+      }
+      toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
+      group.rotation.y = yawFor(boat.heading);
+      group.rotation.z = heelFor(boat.heel);
+
+      // Trim: bow down with the weight forward, bow lifting as she gets going, plus a bob on the waves.
+      const going = Math.min(1, boat.speed / 2.6);
+      let pitchTarget = -0.045 * boat.fore + 0.025 * going;
+      let rollTarget = 0;
+      if (frame.waterHeight === undefined) {
+        pitchTarget += 0.007 * (0.4 + going) * Math.sin(time * 2.3 + phase);
+        rollTarget += 0.008 * Math.sin(time * 1.4 + phase * 1.7);
+      } else {
+        // Rising water lifts the bow first; the rate of change stands in for the wave slope.
+        if (lastWater !== null && dt > 0) heave = ease(heave, (frame.waterHeight - lastWater) / dt, 6, dt);
+        lastWater = frame.waterHeight;
+        pitchTarget += Math.max(-0.07, Math.min(0.07, heave * 0.12));
+        rollTarget += Math.max(-0.05, Math.min(0.05, heave * 0.05 * Math.sin(time * 0.9 + phase)));
+      }
+      // Capsize: the sim holds the heel just past the spill angle; lay her right over, then bring her back up.
+      const recovering = boat.recover > 0;
+      if (wasRecovering && !recovering) {
+        // The sim resets heel when she is righted; carry the visible roll across so she doesn't snap.
+        roll += lastHeel - heelFor(boat.heel);
+      }
+      wasRecovering = recovering;
+      lastHeel = heelFor(boat.heel);
+      if (recovering) {
+        // The sailor reads the same roll to stay upright in the water (./sabot/sailor-pose.ts).
+        rollTarget += heelFor(capsizeRoll(boat.heel, boat.recover) - boat.heel);
+        roll = ease(roll, rollTarget, 14, dt);
+      } else {
+        roll = ease(roll, rollTarget, 5, dt);
+      }
+      pitch = ease(pitch, pitchTarget, 4, dt);
+      if (frame.jump) {
+        roll = rollTarget;
+        pitch = pitchTarget;
+      }
+      rig.rotation.x = pitch;
+      rig.rotation.z = roll;
+
+      boomPivot.rotation.y = boat.boom;
+      const helm = boat.steer * RUDDER_MAX;
+      rudder.rotation.y = helm;
+      centreboard.position.y = boat.board * BOARD_TRAVEL;
+
+      // The sailors were posed by step(), tick by tick; one with no pose yet is given this state's.
+      gear(boat);
+      sailor.ready(boat, tillerTip, ratchet);
+      crew?.ready(boat, tillerTip, ratchet);
+
+      // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
+      aim.copy(sailor.tillerHand).sub(tillerTip);
+      const reach = aim.length();
+      if (reach > 1e-4) aim.divideScalar(reach);
+      else aim.copy(UP);
+      extension.position.copy(tillerTip);
+      extension.quaternion.setFromUnitVectors(UP, aim);
+      extension.scale.y = extensionDrawn(reach) / EXTENSION_LEN;
+
+      // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
+      const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
+      const slack = 1 - taut;
+      const swing = slack * 0.02 * Math.sin(time * 2.6 + phase);
+      // The parts between boom and boat pull straight under load and bow out a little when slack.
+      ropes.hang(0, boomAft, sheetBlock, slack * 0.06 * boomAft.distanceTo(sheetBlock), swing);
+      ropes.hang(1, sheetBlock, boomFore, slack * 0.06 * sheetBlock.distanceTo(boomFore), -swing);
+      ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
+      ropes.hang(3, ratchet, sailor.sheetHand, slack * 0.15 * ratchet.distanceTo(sailor.sheetHand), swing, swing * 0.6);
+      ropes.hang(4, sailor.sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
+      ropes.commit();
+
+      sail.update(boat, time, frame.jump ? 10 : dt);
+    },
+    dispose() {
+      for (const item of owned) item.dispose();
+      sail.dispose();
+      ropes.dispose();
+      sailor.dispose();
+      crew?.dispose();
+    },
+  };
+}

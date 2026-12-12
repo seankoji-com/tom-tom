@@ -1,0 +1,130 @@
+import { WAKE_SPAN } from "./wake";
+
+export const waterFragment = /* glsl */ `
+  #include <common>
+  #include <packing>
+  uniform bool receiveShadow;
+  #include <shadowmap_pars_fragment>
+  #include <shadowmask_pars_fragment>
+  uniform samplerCube skyMap;
+  uniform float skyMaxLod;
+  uniform sampler2D rippleMap;
+  uniform sampler2D wakeMap;
+  uniform vec2 wakeOrigin;
+  uniform vec3 sunDirection;
+  uniform vec3 horizon;
+  uniform vec3 subsurface;
+  uniform vec3 downwind;
+  uniform float windStrength;
+  uniform float time;
+  // Shore mask: R = distance from the bank over the water, G = shelter from the breeze.
+  // shoreRect holds the mask's west and south edges (sim metres) and 1 / its width and height.
+  uniform sampler2D shoreMap;
+  uniform vec4 shoreRect;
+  uniform float shoreRange;
+  uniform vec3 bankReflection;
+  varying vec3 vWaterPosition;
+  varying vec3 vWaterNormal;
+  #include <fog_pars_fragment>
+
+  // Sparse, asymmetric streaks with a broad breaking head and a thinner tail.
+  float crestFoam(vec2 windPoint, float grain, float distanceToEye, float breeze) {
+    vec2 uv = (windPoint - vec2(time * 0.58 * windStrength, 0.0)) / vec2(2.75, 0.91);
+    vec2 cell = floor(uv);
+    float seed = rand(cell);
+    vec2 p = fract(uv) - vec2(
+      0.27 + 0.12 * rand(cell + 19.3),
+      0.24 + 0.52 * rand(cell + 5.8));
+    float tail = smoothstep(-0.10, 0.02, p.x) * (1.0 - smoothstep(0.08, 0.54, p.x));
+    float width = mix(0.145, 0.052, smoothstep(0.0, 0.48, p.x));
+    float aa = min(0.12, fwidth(uv.y) * 0.7);
+    float ribbon = (1.0 - smoothstep(width * 0.28, width + aa, abs(p.y))) * tail;
+    float crest = smoothstep(0.005, 0.070, vWaterPosition.y + (grain - 0.5) * 0.020);
+    // Beaufort 3 on a sheltered river: only the occasional crest breaks.
+    return ribbon * smoothstep(0.74, 0.90, seed) * crest * smoothstep(0.15, 0.69, grain)
+      * (1.0 - smoothstep(23.0, 74.0, distanceToEye)) * min(breeze, 1.0);
+  }
+
+  void main() {
+    vec2 p = vWaterPosition.xz;
+    vec2 wind = downwind.xz;
+    vec2 crosswind = vec2(-wind.y, wind.x);
+    vec2 windPoint = vec2(dot(p, wind), dot(p, crosswind));
+    vec2 drift = vec2(time * windStrength, 0.0);
+    vec3 toEye = cameraPosition - vWaterPosition;
+    float distanceToEye = length(toEye);
+    vec3 view = toEye / distanceToEye;
+
+    // Sim north is Three −Z. Outside the mask the water is open: far from any bank, full breeze.
+    // The mask's outermost texels already hold those open-water values (featherShoreMask blends a
+    // border band toward them) and the texture clamps to its edge, so there is no step where the
+    // mask ends and no seam along its four sides.
+    vec2 shoreUV = (vec2(p.x, -p.y) - shoreRect.xy) * shoreRect.zw;
+    vec2 shore = texture2D(shoreMap, shoreUV).rg;
+    float offshore = shore.r * shoreRange;
+    // Wind shadow: calmer, glassier water in the lee of the windward bank. Looks only; the sim's
+    // breeze is steady everywhere.
+    float shelter = shore.g;
+    float breeze = windStrength * (1.0 - 0.74 * shelter);
+
+    vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(1.11, 0.78));
+    float patchField = texture2D(rippleMap, (windPoint - drift * 0.38) * vec2(0.024, 0.091)).a;
+    float catspaw = smoothstep(0.48, 0.80, patchField) * min(breeze, 1.0)
+      * (1.0 - smoothstep(20.0, 85.0, distanceToEye));
+    // As the fine ripples shrink below a pixel, keep the wider cross-chop
+    // visible between the boat and the moorings. The two scales drift apart.
+    vec2 bend = vWaterNormal.xz * 0.42 + vec2(0.7, -0.35) * (patchField - 0.5);
+    vec2 chop = texture2D(rippleMap, (windPoint + bend - drift * 0.51) * vec2(0.31, 0.17)).rg * 2.0 - 1.0;
+    vec2 ripple = detail.rg * 2.0 - 1.0;
+    ripple += chop * (0.32 + 0.43 * smoothstep(3.0, 15.0, distanceToEye));
+    #ifdef HIGH_QUALITY
+      vec4 fine = texture2D(rippleMap, (windPoint - drift * 0.93).yx * vec2(1.87, 1.26));
+      ripple += (fine.gr * 2.0 - 1.0) * 0.43;
+    #endif
+    vec2 microSlope = (ripple.x * wind + ripple.y * crosswind)
+      * (0.30 + 0.30 * catspaw) * breeze * (1.0 - smoothstep(18.0, 90.0, distanceToEye));
+    vec3 normal = normalize(vWaterNormal - vec3(microSlope.x, 0.0, microSlope.y));
+    float facing = clamp(dot(normal, view), 0.0, 1.0);
+    float fresnel = F_Schlick(0.0204, 1.0, facing);
+    vec3 reflected = reflect(-view, normal);
+    reflected.y = max(0.035, reflected.y);
+    float roughness = 0.19 + 0.16 * catspaw + 0.21 * smoothstep(28.0, 140.0, distanceToEye);
+    vec3 sky = horizon;
+    #ifdef HAS_SKY
+      sky = textureLod(skyMap, reflected, skyMaxLod * roughness * (2.0 - roughness)).rgb;
+    #endif
+    // Compress the sky's bright horizon before adding direct glitter. This
+    // leaves enough contrast to distinguish broken foam from reflection.
+    sky /= 1.0 + 1.25 * dot(sky, vec3(0.2126, 0.7152, 0.0722));
+    vec3 body = subsurface * (0.80 + 0.20 * facing + 0.60 * vWaterPosition.y);
+    vec3 colour = mix(body, max(mix(horizon, sky, 0.68), horizon * 0.65), fresnel);
+    // Broken bands of reflected sky follow the wave faces, even with a
+    // prefiltered environment map rather than a raw sky cubemap.
+    colour *= 1.0 - 0.21 * catspaw;
+    float glint = smoothstep(0.08, 0.29, dot(normal.xz, view.xz));
+    colour += horizon * glint * glint * (0.11 + 0.69 * detail.b);
+    colour += vec3(0.04, 0.16, 0.16) * smoothstep(0.008, 0.09, vWaterPosition.y) * facing;
+
+    float shadow = getShadowMask();
+    float halfAngle = max(0.0, dot(normal, normalize(sunDirection + view)));
+    float glitter = pow(halfAngle, 95.0 - 45.0 * catspaw) * 0.80;
+    #ifdef HIGH_QUALITY
+      glitter += 1.5 * pow(halfAngle, 265.0);
+    #endif
+    colour = colour * mix(0.70, 1.0, shadow) + vec3(1.0, 0.81, 0.56) * glitter * shadow;
+
+    float cap = crestFoam(windPoint, detail.b, distanceToEye, breeze);
+    vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
+    float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
+    float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.58, 1.45, detail.b);
+    colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
+    colour = mix(colour, horizon, smoothstep(62.0, 370.0, distanceToEye));
+    // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
+    float underBank = (1.0 - smoothstep(2.0, 30.0, offshore)) * (0.42 + 0.3 * shelter);
+    colour = mix(colour, bankReflection * (0.8 + 0.4 * detail.b), underBank * (0.55 + 0.45 * fresnel));
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+  }
+`;

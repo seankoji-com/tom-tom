@@ -1,0 +1,13 @@
+# Vercel builds from source (npm run build: tsc over src + tests, then vite build).
+# Keep local working files out of the upload.
+.artifacts
+.claude
+.tom-tom-*.log
+dist
+node_modules
+test-results
+playwright-report
+art/sailor/inputs
+__pycache__
+.vercel
+.env*

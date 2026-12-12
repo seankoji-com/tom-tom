@@ -1,0 +1,431 @@
+// Race loop: countdown, player + rivals, announcements, placings.
+// Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
+// Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
+import {
+  checkRaceProgress, coursePosition, lapCourse, makeBoat, raceProgress, rivalEntries, steadyWind,
+  updateBoat, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
+} from "./boat";
+import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
+import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
+import { difference } from "./math";
+import { fleetInput } from "./pilot";
+import {
+  advancePenalty, between, capsuleContact, dot, giveWay, inMarkZone, isTacking, lineSides,
+  markRoom, needsPenaltyMarkClearance, PENALTY_CLEARANCE, ruleWords, separate, velocity, type MarkRoomLatch, type Penalty,
+  type Rule,
+} from "./rules";
+import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
+import { windShadowAt } from "./wind-shadow";
+
+export const TICK_RATE = 60;
+export const TICK = 1 / TICK_RATE;
+export const COUNTDOWN_SECONDS = 2.7;
+export const CLUB_COUNTDOWN_SECONDS = 60;
+/** A club race is called off this long after the start, and ends this long after Tom Tom finishes. */
+export const RACE_LIMIT = 500;
+const FINISH_WINDOW = 90;
+/** Laps round the top and bottom marks. */
+export const LEARN_LAPS = 2;
+export const CLUB_LAPS = 3;
+
+/** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
+export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c";
+export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c"];
+
+export type InputEvent =
+  | { tick: number; type: "down"; key: Key }
+  | { tick: number; type: "up"; key: Key }
+  | { tick: number; type: "board" };
+
+export type Mode = "sailing" | "finished";
+export type StartMode = "learn" | "club";
+export type StartSignal = "warning" | "preparatory" | "one-minute" | "start" | "recall";
+export interface RaceEvent {
+  tick: number;
+  text: string;
+  signal?: StartSignal | GybeSignal;
+  /** Fleet index for a gybe signal. */
+  gybeBoat?: number;
+  protest?: { boat: number; rule: Rule };
+}
+export interface RaceOptions {
+  player?: string;
+  startMode?: StartMode;
+  series?: SeriesState;
+  /** The course to sail; by default laps of the top and bottom marks (LEARN_LAPS or CLUB_LAPS). */
+  course?: Course;
+}
+export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
+type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
+export interface RaceBoat extends Boat {
+  /** Club-mode shadow from the strongest upwind sail, 0 (clear) to 1. */
+  windShadow: number;
+  shadowedBy: number | null;
+  gybeRoll: number;
+  boomSide: number;
+}
+interface Encounter extends MarkRoomLatch {
+  a: number;
+  b: number;
+  contacting: boolean;
+  approach?: { boats: [BoatFrame, BoatFrame]; tick: number };
+}
+
+export interface RaceState {
+  mode: Mode;
+  startMode: StartMode;
+  flags: { class: boolean; preparatory: boolean; recall: boolean };
+  wind: Wind;
+  series: SeriesState | null;
+  raceNumber: number;
+  /** Number of fixed steps taken since the race was created. Tick 0 is the first countdown step. */
+  tick: number;
+  countdown: number;
+  boat: RaceBoat;
+  rivals: RaceBoat[];
+  /** Indexed by fleet position: Tom Tom, then rivals in entry order. */
+  sailors: SailorRules[];
+  encounters: Encounter[];
+  held: Set<Key>;
+  announcement: string;
+  announcementTime: number;
+  /** Every announcement with the tick it was made on; used by replays and tests. */
+  log: RaceEvent[];
+}
+
+/** Rivals in a club race. Six Sabots fit the 15 m start line. */
+export const CLUB_RIVALS = 5;
+/** Start lanes for club rivals: the prototype's three, then two more clear of Tom Tom's lane (−1.7). */
+const CLUB_LANES = [-5.8, 2.7, 4.8, -3.9, 0.6];
+/** Seeds for choosing which club boats race; fixed so recorded races replay against the same boats. */
+const LEARN_SEED = 1;
+const CLUB_SEED = 100;
+
+function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
+  return { number: fleet.sail, colour: fleet.livery.sail, lane, pace, name: fleet.name, fleet };
+}
+
+/**
+ * The rivals for a race, drawn from the real club fleet. Learn races keep the prototype's three
+ * lanes and paces (so they match the 2D prototype), just with real boats in them. Club races
+ * draw five boats at their own pace; the same five sail every race of a series, because series
+ * results are indexed by fleet position, and the next series brings a new line-up.
+ */
+export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM): RivalEntry[] {
+  if (startMode === "learn") {
+    return pickRivals(LEARN_SEED, rivalEntries.length, player).map((fleet, i) =>
+      asEntry(fleet, rivalEntries[i].lane, rivalEntries[i].pace));
+  }
+  return pickRivals(CLUB_SEED + seriesSeed, CLUB_RIVALS, player).map((fleet, i) => asEntry(fleet, CLUB_LANES[i], fleet.pace));
+}
+
+/** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
+export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
+
+export function createRace({ player, startMode = "learn", series: saved, course: given }: RaceOptions = {}): RaceState {
+  const club = startMode === "club";
+  const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
+  const activeSeries = !saved ? createSeries()
+    : saved.results.length < SERIES_WINDS.length ? saved : nextSeries(saved);
+  const series = club ? activeSeries : null;
+  const wind = series ? seriesWind(series) : steadyWind;
+  const raceNumber = series ? series.results.length + 1 : 1;
+  const selected = fleetBoat(player);
+  const entries = [null, ...raceEntries(startMode, series?.seed, selected)];
+  const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
+    ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
+    gybeRoll: 0, boomSide: Math.sign(boat.boom),
+  }));
+  boats[0].playerName = selected.name;
+  const encounters: Encounter[] = [];
+  for (let a = 0; a < boats.length; a++) {
+    for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
+  }
+  return {
+    mode: "sailing",
+    startMode,
+    flags: { class: club, preparatory: false, recall: false },
+    wind,
+    series,
+    raceNumber,
+    tick: 0,
+    countdown: club ? CLUB_COUNTDOWN_SECONDS : COUNTDOWN_SECONDS,
+    boat: boats[0],
+    rivals: boats.slice(1),
+    sailors: boats.map(() => ({ recalled: false, tacking: false, penalty: null })),
+    encounters,
+    held: new Set(),
+    announcement: "",
+    announcementTime: 0,
+    log: [],
+  };
+}
+
+/** Applies one input event. Call before stepping the tick the event belongs to. */
+export function applyEvent(state: RaceState, event: InputEvent) {
+  if (state.mode !== "sailing" || state.boat.finished) return;
+  if (event.type === "board") {
+    state.boat.boardRaised = !state.boat.boardRaised;
+  } else if (event.type === "down") {
+    if (event.key === "c") state.boat.steer = 0;
+    state.held.add(event.key);
+  } else {
+    state.held.delete(event.key);
+  }
+}
+
+const down = (state: RaceState, key: Key) => Number(state.held.has(key));
+
+function playerInput(state: RaceState): BoatInput {
+  return {
+    turn: down(state, "ArrowRight") - down(state, "ArrowLeft"),
+    lean: down(state, "d") - down(state, "a"),
+    fore: down(state, "w") - down(state, "s"),
+    sheet: down(state, "ArrowDown") - down(state, "ArrowUp"),
+    center: state.held.has("c"),
+  };
+}
+
+function boatFrame({ x, z, heading, speed, leeway, from, tack, phase, recover, finished, boom }: Boat) {
+  return { x, z, heading, speed, leeway, from, tack, phase, recover, finished, boom };
+}
+
+function measureShadows(boats: RaceBoat[], from: number, club: boolean) {
+  boats.forEach((boat, index) => {
+    boat.windShadow = 0;
+    boat.shadowedBy = null;
+    if (!club || boat.finished || boat.recover > 0) return;
+    boats.forEach((other, source) => {
+      if (index === source || other.finished || other.recover > 0) return;
+      const strength = windShadowAt(boat, other, from);
+      if (strength <= boat.windShadow) return;
+      boat.windShadow = strength;
+      boat.shadowedBy = source;
+    });
+  });
+}
+
+function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: ReturnType<typeof boatFrame>,
+  input: BoatInput, dt: number, club: boolean) {
+  const shadow = boat.windShadow;
+  const wind = shadow ? { ...state.wind, speed: state.wind.speed * (1 - 0.55 * shadow) } : state.wind;
+  const event = updateBoat(boat, input, dt, wind, !club);
+  const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
+    ? classifyGybe(before, boat, boat.boomSide)
+    : null;
+  boat.boomSide = Math.sign(boat.boom) || boat.boomSide;
+  if (boat.finished || boat.recover > 0 || before.recover > 0 || event.startsWith("Back")) {
+    boat.gybeRoll = 0;
+    return event;
+  }
+  // The prototype uses wind speed for sail loading and leeway. Add the lost drive here.
+  if (shadow) boat.speed -= Math.max(0, boat.speed - 0.16) * shadow * 0.48 * dt;
+  if (gybe) {
+    boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club) : 0;
+    announce(state, gybe === "gybe" ? "Gybe!" : "Crash gybe! Duck and get your weight across.",
+      2.4, { signal: gybe, gybeBoat: index }, index === 0);
+  } else if (boat.gybeRoll) {
+    boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
+  }
+  return event;
+}
+
+/** One fixed simulation step. */
+export function stepRace(state: RaceState, dt = TICK) {
+  state.tick += 1;
+  if (state.mode !== "sailing") return;
+  const club = state.startMode === "club";
+  if (!club && state.countdown > 0) {
+    state.countdown = Math.max(0, state.countdown - dt);
+    if (state.countdown === 0) announce(state, "Go! Cross between the two line marks.", 2.4);
+    return;
+  }
+  state.announcementTime -= dt;
+  const { boat } = state;
+  const boats = [boat, ...state.rivals];
+  const before = boats.map(boatFrame);
+  measureShadows(boats, state.wind.from, club);
+  const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
+  const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
+  const event = events[0];
+  if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
+    announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
+  if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
+  boats.forEach((sailing, i) => {
+    const rules = state.sailors[i];
+    const normal = !sailing.finished && sailing.recover <= 0 && before[i].recover <= 0 && events[i] !== "Back on the course.";
+    rules.tacking = normal && isTacking(before[i].heading, sailing.heading, sailing.from, rules.tacking);
+    if (!normal || !rules.penalty) return;
+    if (!rules.penalty.cleared) {
+      if (i > 0 && needsPenaltyMarkClearance(sailing)) return;
+      rules.penalty.cleared = boats.every((other) => other === sailing || other.finished ||
+        Math.hypot(other.x - sailing.x, other.z - sailing.z) >= PENALTY_CLEARANCE);
+      if (!rules.penalty.cleared) return;
+    }
+    rules.penalty = advancePenalty(rules.penalty, difference(sailing.heading, before[i].heading));
+    if (i === 0 && !rules.penalty) announce(state, "Turn complete. Back to racing!", 2.4);
+  });
+  contacts(state, boats, before);
+
+  if (!club) {
+    if (boat.finished) finishRace(state, boats);
+    return;
+  }
+  if (state.countdown > 0) {
+    stepStart(state, boats);
+    return;
+  }
+
+  boats.forEach((sailing, i) => {
+    const rules = state.sailors[i];
+    if (rules.recalled && lineSides(sailing).mostForward <= 0) {
+      rules.recalled = false;
+      if (i === 0) announce(state, "You're back behind the line. Cross between the marks to start.", 3.5);
+    }
+    if (rules.recalled || rules.penalty || sailing.finished || sailing.recover > 0 || before[i].recover > 0 || events[i]) return;
+    const progress = checkRaceProgress(sailing, coursePosition(before[i]), dt);
+    if (i === 0 && progress) announce(state, progress, 2.4);
+    if (i === 0 && sailing.finished) state.held.clear();
+  });
+  state.flags.recall = state.sailors.some((sailor) => sailor.recalled);
+  const elapsed = (state.tick - CLUB_COUNTDOWN_SECONDS * TICK_RATE) * TICK;
+  if (boats.every((sailing) => sailing.finished) || elapsed >= RACE_LIMIT ||
+      (boat.finishTime !== null && elapsed - boat.finishTime >= FINISH_WINDOW)) finishRace(state, boats);
+}
+
+function stepStart(state: RaceState, boats: Boat[]) {
+  state.countdown = Math.max(0, CLUB_COUNTDOWN_SECONDS * TICK_RATE - state.tick) * TICK;
+  if (state.tick === 1) announce(state, "Sabot flag up. Sail behind the line and get ready.", 4, { signal: "warning", tick: 0 });
+  if (state.countdown === 45) {
+    state.flags.preparatory = true;
+    announce(state, "P flag up. The preparatory signal.", 4, { signal: "preparatory" });
+  }
+  if (state.countdown === 15) {
+    state.flags.preparatory = false;
+    announce(state, "P flag down. Fifteen seconds to go.", 4, { signal: "one-minute" });
+  }
+  if (state.countdown !== 0) return;
+  state.flags.class = false;
+  announce(state, "Go! Cross between the two line marks.", 2.4, { signal: "start" });
+  boats.forEach((boat, i) => {
+    for (const point of boat.wake) point.time -= boat.time;
+    boat.time = 0;
+    state.sailors[i].recalled = lineSides(boat).mostForward > 0;
+  });
+  state.flags.recall = state.sailors.some((sailor) => sailor.recalled);
+  if (state.flags.recall) {
+    const text = state.sailors[0].recalled
+      ? "Over early! Sail all the way back behind the line, then start again."
+      : "X flag up. A boat was over early and must come back.";
+    announce(state, text, 4, { signal: "recall" });
+  }
+}
+
+function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[]) {
+  for (const pair of state.encounters) {
+    const a = boats[pair.a], b = boats[pair.b];
+    const initialA = before[pair.a], initialB = before[pair.b];
+    if (a.phase === 1 && b.phase === 1 && (inMarkZone(a) || inMarkZone(b))) {
+      // Latch once per pair of legs: when either boat rounds and sails to another mark, decide again.
+      if (pair.inside === undefined || pair.legs?.[0] !== a.leg || pair.legs?.[1] !== b.leg) {
+        pair.inside = markRoom(a, b);
+        pair.legs = [a.leg, b.leg];
+      }
+    } else {
+      pair.inside = undefined;
+      pair.legs = undefined;
+    }
+    const offset = between(a, b);
+    const spacing = Math.hypot(offset.x, offset.z);
+    if (spacing > 4.5) pair.approach = undefined;
+    else if (!pair.approach || state.tick - pair.approach.tick > TICK_RATE * 3)
+      pair.approach = { boats: [initialA, initialB], tick: state.tick };
+    if (spacing > 2.55) pair.contacting = false;
+  }
+  // Resolve chained pushes without charging a second foul once the hulls touch.
+  for (let pass = 0; pass < 4; pass++) {
+    let separated = false;
+    for (const pair of state.encounters) {
+      const a = boats[pair.a], b = boats[pair.b];
+      if (a.finished || b.finished) continue;
+      const contact = capsuleContact(a, b);
+      if (!contact) continue;
+      if (!pair.contacting) foul(state, pair, before, boats);
+      separate(a, b, contact);
+      separated = true;
+    }
+    if (!separated) break;
+  }
+}
+
+function foul(state: RaceState, pair: Encounter, before: readonly BoatFrame[], boats: Boat[]) {
+  const a = boats[pair.a], b = boats[pair.b];
+  const rulesA = state.sailors[pair.a], rulesB = state.sailors[pair.b];
+  // Look just before contact so a stern hit can still be clear astern.
+  const tacking = [rulesA.tacking, rulesB.tacking] as const;
+  const initialA = { ...before[pair.a], tack: a.tack };
+  const initialB = { ...before[pair.b], tack: b.tack };
+  let ruling = giveWay(initialA, initialB, tacking, pair.inside);
+  const rightOfWay = ruling.boat === 0 ? 1 : 0;
+  if (ruling.rule !== 13 && ruling.rule !== 18 && changedIntoContact(pair, [a, b], rightOfWay, state.tick))
+    ruling = giveWay(initialA, initialB, tacking, pair.inside, rightOfWay);
+  const index = ruling.boat === 0 ? pair.a : pair.b;
+  const sailor = state.sailors[index];
+  const alreadyTurning = sailor.penalty !== null;
+  pair.contacting = true;
+  a.speed *= 0.88;
+  b.speed *= 0.88;
+  if (alreadyTurning) return;
+  const club = state.startMode === "club";
+  if (club) sailor.penalty = { direction: 0, degrees: 0, cleared: false };
+  const name = boatName(boats[index]);
+  const text = "Protest! " + ruleWords[ruling.rule] + " " + name + (club ? " owes a full turn." : " gets a warning.");
+  announce(state, text, 4, { protest: { boat: index, rule: ruling.rule } }, pair.a === 0);
+}
+
+function changedIntoContact(pair: Encounter, boats: [Boat, Boat], rightOfWay: 0 | 1, tick: number) {
+  if (!pair.approach) return false;
+  const old = pair.approach.boats[rightOfWay];
+  const now = boats[rightOfWay];
+  const other = boats[rightOfWay === 0 ? 1 : 0];
+  const seconds = (tick - pair.approach.tick + 1) * TICK;
+  if (seconds > 3 || Math.abs(difference(now.heading, old.heading)) < 12) return false;
+  const speed = velocity(old);
+  const straight = { x: old.x + speed.x * seconds, z: old.z + speed.z * seconds, heading: old.heading };
+  const shift = between(straight, now);
+  if (dot(shift, between(straight, other)) <= 0 || Math.hypot(shift.x, shift.z) < 0.35) return false;
+  return capsuleContact(straight, other) === null;
+}
+
+function finishRace(state: RaceState, boats: Boat[]) {
+  state.mode = "finished";
+  state.held.clear();
+  if (state.series) state.series = recordRace(state.series, boats.map((boat) => boat.finishTime));
+}
+
+function announce(state: RaceState, text: string, seconds: number, details?: Partial<Omit<RaceEvent, "text">>, show = true) {
+  if (show) {
+    state.announcement = text;
+    state.announcementTime = seconds;
+  }
+  state.log.push({ tick: state.tick, text, ...details });
+}
+
+export function racePlace(state: RaceState) {
+  const { boat, rivals } = state;
+  if (boat.finished)
+    return 1 + rivals.filter((rival) => rival.finished && (rival.finishTime ?? Infinity) < (boat.finishTime ?? 0)).length;
+  return 1 + rivals.filter((rival) => raceProgress(rival) > raceProgress(boat) + 0.001).length;
+}
+
+/** Runs a whole race headlessly from a tick-indexed input script. */
+export function runScript(events: readonly InputEvent[], maxTicks = TICK_RATE * 600, options?: RaceOptions) {
+  const state = createRace(options);
+  const sorted = [...events].sort((a, b) => a.tick - b.tick);
+  let next = 0;
+  while (state.mode === "sailing" && state.tick < maxTicks) {
+    while (next < sorted.length && sorted[next].tick <= state.tick) applyEvent(state, sorted[next++]);
+    stepRace(state);
+  }
+  return state;
+}

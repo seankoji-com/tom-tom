@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tom Tom: credits and licences</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.55; }
+    body { margin: 0 auto; padding: 24px 16px 48px; max-width: 46rem; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    h2 { font-size: 1.15rem; margin: 32px 0 6px; }
+    p, ul { margin: 8px 0; }
+    li { margin: 4px 0; }
+    dl { margin: 8px 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+    dt { font-weight: 600; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .note { opacity: .8; font-size: .92rem; }
+    @media (max-width: 520px) { dl { grid-template-columns: 1fr; } dt { margin-top: 8px; } }
+  </style>
+</head>
+<body>
+  <h1>Tom Tom: credits and licences</h1>
+  <p>Tom Tom is a sailing game set on the Lane Cove River in Sydney. This page lists the outside work the game is built
+    from and the licence each one comes under. <a href="./">Back to the game</a>.</p>
+
+  <h2 id="osm">River map: OpenStreetMap</h2>
+  <p>The river banks, building footprints, piers, moorings, parks, bushland and streets come from OpenStreetMap.</p>
+  <dl>
+    <dt>Credit</dt>
+    <dd><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></dd>
+    <dt>Licence</dt>
+    <dd>Open Data Commons Open Database License (ODbL) 1.0,
+      <a href="https://opendatacommons.org/licenses/odbl/1-0/">https://opendatacommons.org/licenses/odbl/1-0/</a></dd>
+    <dt>Data taken</dt>
+    <dd>11 December 2026, through the Overpass API</dd>
+    <dt>Files in the game</dt>
+    <dd><a href="environment/lane-cove.json">environment/lane-cove.json</a> and
+      <a href="environment/lane-cove.bin">environment/lane-cove.bin</a></dd>
+  </dl>
+  <p>Those two files hold data derived from OpenStreetMap, so they are offered under the same ODbL 1.0 licence. You may
+    copy, share and adapt them if you credit OpenStreetMap and its contributors and keep any adapted database under the
+    ODbL.</p>
+  <p class="note">The map does not cover everything. The game places about 1,900 houses and nearly all of its trees
+    itself, following the mapped streets and land cover. Building heights and colours are also the game's own.</p>
+
+  <h2 id="terrain">Hills: Terrain Tiles</h2>
+  <p>The shape of the hills on both banks comes from the Terrain Tiles elevation set, made by Mapzen and hosted in the
+    <a href="https://registry.opendata.aws/terrain-tiles/">Registry of Open Data on AWS</a>. The game uses tiles that
+    cover Sydney.</p>
+  <dl>
+    <dt>Credit</dt>
+    <dd>Mapzen. Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017. Global ETOPO1 terrain
+      data U.S. National Oceanic and Atmospheric Administration. United States 3DEP (formerly NED) and global GMTED2010
+      and SRTM terrain data courtesy of the U.S. Geological Survey.</dd>
+    <dt>Terms</dt>
+    <dd>Open data that asks for the credit above. The full list of sources and their terms is at
+      <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">https://github.com/tilezen/joerd/blob/master/docs/attribution.md</a>.
+      Geoscience Australia's data is licensed under
+      <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a>.</dd>
+    <dt>Changes we made</dt>
+    <dd>The game does not use the elevations as published. It resamples them to its own grid, smooths them, and
+      reshapes the ground along the riverbanks so the hills meet the mapped shoreline.</dd>
+    <dt>Sources</dt>
+    <dd>
+      The Sydney tiles are made from these.
+      <ul>
+        <li>Geoscience Australia, digital elevation model of Australia. Creative Commons Attribution 4.0,
+          <a href="https://creativecommons.org/licenses/by/4.0/">https://creativecommons.org/licenses/by/4.0/</a></li>
+        <li>NOAA ETOPO1 global relief model. Public domain.</li>
+        <li>U.S. Geological Survey 3DEP, GMTED2010 and SRTM elevation data. Public domain.</li>
+      </ul>
+    </dd>
+  </dl>
+
+  <h2 id="sailor">Sailor: MakeHuman</h2>
+  <p>The sailor's body shape, joints and skin weights come from the MakeHuman project's data files. The life jacket,
+    cap, clothes and colours were made for this game.</p>
+  <dl>
+    <dt>Source</dt>
+    <dd><a href="https://github.com/makehumancommunity/makehuman">https://github.com/makehumancommunity/makehuman</a>,
+      commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482</dd>
+    <dt>Licence</dt>
+    <dd>CC0 1.0 Universal, a public domain dedication,
+      <a href="https://creativecommons.org/publicdomain/zero/1.0/">https://creativecommons.org/publicdomain/zero/1.0/</a></dd>
+    <dt>File in the game</dt>
+    <dd><a href="sailor.glb">sailor.glb</a></dd>
+  </dl>
+
+  <h2 id="river-image">River image</h2>
+  <p><a href="lane-cove-river-view.jpg">lane-cove-river-view.jpg</a> is a computer-generated picture of the river, made
+    for an earlier flat version of the game and based on the owner's own photos. It comes with the game files, but the
+    3D game does not show it.</p>
+
+  <h2>Title art and lettering</h2>
+  <p>OpenAI image generation created the illustration of Tom Tom for the main menu.
+    The game uses <a href="lilita-one-license.txt">Lilita One</a> and
+    <a href="nunito-license.txt">Nunito</a> under the SIL Open Font License 1.1.</p>
+
+  <h2 id="code">Code</h2>
+  <p>The game draws its 3D scene with <a href="https://threejs.org/">three.js</a>, copyright © 2010 to 2026 three.js
+    authors, under the MIT License,
+    <a href="https://github.com/mrdoob/three.js/blob/dev/LICENSE">https://github.com/mrdoob/three.js/blob/dev/LICENSE</a>.</p>
+
+  <h2 id="own">Made for this game</h2>
+  <p>The boats, sails, course marks, clubhouse and wharf are modelled in code. The sounds are made in code while the
+    game runs. The owner supplied the river panorama and ten sail photographs for Spot the sail.
+    The game uses cropped copies without faces.</p>
+</body>
+</html>

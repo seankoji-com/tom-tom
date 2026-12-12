@@ -1,0 +1,142 @@
+// Chase camera. Heading smoothing is ported from the prototype frame():
+// look slightly toward the next race target and ease toward it at rate 2.6.
+import { PerspectiveCamera, Vector3 } from "three";
+import { markPoint, raceTarget, TOP_MARK, type Boat } from "../sim/boat";
+import { bearingTo, clamp, difference, wrap } from "../sim/math";
+import { toWorld, yawFor } from "./frame";
+
+const BACK = 8.4;
+const UP = 3.05;
+/** Aim point ahead of the boat. Low and close, so Tom Tom sits above the control panel, not under it. */
+const LOOK_AHEAD = 4.5;
+const LOOK_UP = 0.64;
+/** A rival this close to the sight line (m) lifts the camera so we look over its sail. */
+const CLEAR_RADIUS = 1.8;
+const MAX_LIFT = 2.6;
+
+export class ChaseCamera {
+  readonly camera: PerspectiveCamera;
+  heading = 96;
+  /** Current extra height used to see over a rival between the camera and Tom Tom. */
+  lift = 0;
+  private readonly target = new Vector3();
+  private readonly offset = new Vector3();
+  private readonly look = new Vector3();
+
+  constructor(aspect: number) {
+    this.camera = new PerspectiveCamera(58, aspect, 0.1, 5000);
+  }
+
+  reset(boat: Boat) {
+    this.heading = 96;
+    this.lift = 0;
+    this.update(boat, 10);
+  }
+
+  update(boat: Boat, dt: number, others: readonly Boat[] = []) {
+    const goal = boat.finished ? null : raceTarget(boat);
+    const bias = goal ? clamp(difference(bearingTo(boat.x, boat.z, goal), boat.heading), -7, 7) : 0;
+    const viewHeading = wrap(boat.heading + bias * 0.66 + clamp(boat.boom * 10, -8, 8));
+    this.heading = wrap(this.heading + difference(viewHeading, this.heading) * (1 - Math.exp(-2.6 * dt)));
+    const yaw = yawFor(this.heading);
+    toWorld(boat.x, boat.z, 0, this.target);
+    // Bow is local −Z, so "behind" is +Z rotated by yaw.
+    const backX = Math.sin(yaw) * BACK;
+    const backZ = Math.cos(yaw) * BACK;
+    this.lift += (sightLineLift(this.target.x, this.target.z, backX, backZ, others) - this.lift) * (1 - Math.exp(-3 * dt));
+    this.offset.set(backX, UP + this.lift, backZ);
+    this.camera.position.copy(this.target).add(this.offset);
+    this.look.set(-Math.sin(yaw) * LOOK_AHEAD, LOOK_UP, -Math.cos(yaw) * LOOK_AHEAD).add(this.target);
+    this.camera.lookAt(this.look);
+  }
+}
+
+/**
+ * How much to raise the camera so no rival sits on the sight line from the camera to Tom Tom.
+ * Works in the horizontal plane (Three x/z); `backX/backZ` is the camera offset behind the boat.
+ */
+export function sightLineLift(tx: number, tz: number, backX: number, backZ: number, others: readonly Boat[]) {
+  const length2 = backX * backX + backZ * backZ;
+  let lift = 0;
+  for (const other of others) {
+    // Rival in Three space, relative to Tom Tom: sim z is north, Three −Z is north.
+    const rx = other.x - tx;
+    const rz = -other.z - tz;
+    const t = (rx * backX + rz * backZ) / length2;
+    if (t <= 0.08 || t >= 1) continue; // not between the camera and Tom Tom
+    const across = Math.hypot(rx - backX * t, rz - backZ * t);
+    if (across >= CLEAR_RADIUS) continue;
+    lift = Math.max(lift, MAX_LIFT * (1 - across / CLEAR_RADIUS) * Math.min(1, t / 0.25));
+  }
+  return lift;
+}
+
+/** Keep space below the hull for the boat name, even in a narrow preview. */
+export function frameSabot(camera: PerspectiveCamera, boat: Boat) {
+  const yaw = yawFor(boat.heading) - 0.24;
+  const distance = Math.max(5.62, 4.1 / camera.aspect);
+  const x = boat.x, z = -boat.z;
+  camera.position.set(x - Math.cos(yaw) * distance, 1.88, z + Math.sin(yaw) * distance);
+  camera.lookAt(x, 1.39, z);
+}
+
+/** Fixed views of the player's boat for art checks: `?debugCam=abeam` and friends. Camera only. */
+const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; lookUp: number }> = {
+  abeam: { right: 5.2, up: 1.5, back: -0.1, lookUp: 1.72 },
+  port: { right: -5.2, up: 1.5, back: -0.1, lookUp: 1.72 },
+  quarter: { right: 2.6, up: 1.5, back: 3.2, lookUp: 0.75 },
+  portquarter: { right: -2.6, up: 1.5, back: 3.2, lookUp: 0.75 },
+  cockpit: { right: 1.5, up: 1.9, back: 1.9, lookUp: 0.3 },
+  bow: { right: -1.6, up: 1.1, back: -3.6, lookUp: 0.8 },
+  // Close on one side for a livery: the name on the hull and the number on the sail both in view.
+  livery: { right: 3.5, up: 1.0, back: 0.25, lookUp: 1.38 },
+  portlivery: { right: -3.5, up: 1.0, back: 0.25, lookUp: 1.38 },
+  // Closer still, on the painted name.
+  name: { right: 2.1, up: 0.55, back: 0.2, lookUp: 0.3 },
+  portname: { right: -2.1, up: 0.55, back: 0.2, lookUp: 0.3 },
+};
+
+/**
+ * Fixed views of the river scenery, in sim metres (x east, z north) with heights above the water:
+ * `?debugCam=club`, `aerial`, `across` and `maskedge`. Camera only.
+ */
+const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [number, number, number] }> = {
+  // Looking back at the clubhouse and Longueville Wharf from the water off the point.
+  club: { from: [-128, 4.5, 122], at: [-82, 5, 146] },
+  // High over Woolwich, looking north-west across the course to the Longueville point.
+  aerial: { from: [300, 430, -520], at: [-40, 0, 70] },
+  // From the club's deck across the river to the Hunters Hill bank, as in the owner's photos.
+  across: { from: [-92, 6.5, 132], at: [-380, 6, -120] },
+  // Over the water where the shore mask's west edge (x = −512 m) meets the sheltered north bank.
+  maskedge: { from: [-436, 34, 296], at: [-540, 0, 344] },
+};
+
+export function debugView(name: string | null, camera: PerspectiveCamera, boat: Boat) {
+  const scenery = name && Object.hasOwn(SCENERY_VIEWS, name) ? SCENERY_VIEWS[name] : undefined;
+  if (scenery) {
+    const [x, up, z] = scenery.from;
+    toWorld(x, z, up, camera.position);
+    camera.lookAt(toWorld(scenery.at[0], scenery.at[2], scenery.at[1]));
+    return true;
+  }
+  if (name === "mark") {
+    // Close on the top mark, with the sun behind the camera.
+    const mark = markPoint(TOP_MARK);
+    const at = toWorld(mark.x, mark.z, 0);
+    camera.position.set(at.x - 2.6, 1.1, at.z - 2.2);
+    camera.lookAt(at.x, 0.5, at.z);
+    return true;
+  }
+  const view = name && Object.hasOwn(DEBUG_VIEWS, name) ? DEBUG_VIEWS[name] : undefined;
+  if (!view) return false;
+  const yaw = yawFor(boat.heading);
+  const centre = toWorld(boat.x, boat.z, 0);
+  // Starboard is local +X and astern is local +Z, both turned by the boat's yaw.
+  camera.position.set(
+    centre.x + Math.cos(yaw) * view.right + Math.sin(yaw) * view.back,
+    view.up,
+    centre.z - Math.sin(yaw) * view.right + Math.cos(yaw) * view.back,
+  );
+  camera.lookAt(centre.x, view.lookUp, centre.z);
+  return true;
+}
