@@ -19,14 +19,15 @@ export function bindLadder(hooks: {
   const progress = new LadderProgress();
   const dialog = document.querySelector<HTMLDialogElement>("#river-dialog")!;
   const openButton = document.querySelector<HTMLButtonElement>("#ladder-open")!;
-  const modeButton = document.querySelector<HTMLButtonElement>("#race-mode")!;
+  const clubButton = document.querySelector<HTMLButtonElement>("#club")!;
   let run: ChallengeRun | null = null, menu = false, sound: AudioContext | undefined;
   const starsChanged = () => {
     hooks.instruments(progress.total);
-    document.querySelector("#stars")!.textContent = String(progress.total);
-    openButton.setAttribute("aria-label", `River ladder, ${progress.total} ${progress.total === 1 ? "star" : "stars"}`);
-    document.querySelector("#club svg")!.toggleAttribute("hidden", progress.club || clubOverride);
-    modeButton.title = !progress.club && !clubOverride ? "Earn a star in all six river challenges to unlock the club series" : "";
+    const stars = `${progress.total} ${progress.total === 1 ? "star" : "stars"}`;
+    document.querySelector("#stars")!.textContent = stars;
+    openButton.setAttribute("aria-label", "River ladder, " + stars);
+    clubButton.querySelector("svg")!.toggleAttribute("hidden", progress.club || clubOverride);
+    clubButton.title = !progress.club && !clubOverride ? "Earn a star in all six river challenges to unlock the club series" : "";
   };
   starsChanged();
   function close() {

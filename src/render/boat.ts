@@ -58,6 +58,7 @@ export interface BoatView {
   /** The painted hull atlas and sail cloth this model draws with, for checks. */
   hullMap: Texture;
   sailMap: Texture;
+  sail: Sail;
   /**
    * Applies `apply` to every mesh of the model, now and whenever another is attached. The rigged sailor
    * loads after the boat is built, so a look given only to the meshes present at the time would miss it.
@@ -218,7 +219,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const ribbon = options.player && !options.seeThrough ? mastRibbon() : null;
   if (ribbon) {
     rig.add(ribbon.mesh);
-    owned.push(ribbon.mesh.geometry, ribbon.mesh.material);
+    owned.push(ribbon.mesh.geometry, ribbon.mesh.material, ribbon.mesh.material.map!);
   }
 
   // Mainsheet through four blocks, two under the boom and two on the boat (layout above): tied to the after boom
@@ -316,6 +317,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     crew,
     hullMap: atlas,
     sailMap: sailArt,
+    sail,
     style(apply) {
       styles.push(apply);
       group.traverse((child) => {

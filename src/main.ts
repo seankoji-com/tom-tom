@@ -281,7 +281,7 @@ function pause() {
 function home() {
   restart(undefined, { startMode: "learn" });
   showDock(true);
-  document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
+  document.querySelector<HTMLButtonElement>("#first")!.focus({ preventScroll: true });
 }
 const boatyard = bindBoatyard(selected, showBoat, boat => {
   selected = boat;
@@ -435,6 +435,12 @@ function frame(now: number) {
       const offset = Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7);
       const portrait = Math.max(0, 1 - chase.camera.aspect);
       chase.camera.translateX(-offset + portrait * (0.8 + Math.sin(shown.boat.boom)));
+      // On short upright phones, keep the boat and drive arrow above the thumb pads.
+      if (portrait > 0 && document.body.classList.contains("touch")) {
+        const compact = Math.max(0, Math.min(1, (765 - innerHeight) / 200));
+        chase.camera.translateZ(1.35 * compact);
+        chase.camera.translateY(-0.67 * compact);
+      }
     }
     const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
     debugView(debugCam, chase.camera, framed ?? shown.boat);
@@ -477,7 +483,7 @@ function frame(now: number) {
   });
   jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
-  sailGuide(shown.boat, views[0].rig, chase.camera, sceneTime,
+  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0,
     !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2), guide.hidden ? null : projected);
   for (const bob of world.markBobs) {

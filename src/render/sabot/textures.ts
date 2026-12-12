@@ -82,7 +82,10 @@ function drawSplash(ctx: CanvasRenderingContext2D, random: () => number) {
   }
 }
 
-function drawTomTom(ctx: CanvasRenderingContext2D) {
+/** Centred hull decal. The dock fits the same lettering into its narrower badge. */
+export function drawTomTomDecal(ctx: CanvasRenderingContext2D, seed = 7000, letterScale = 1) {
+  ctx.save();
+  drawSplash(ctx, seeded(seed));
   ctx.font = '900 122px Impact, "Arial Black", "Helvetica Neue", sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -95,6 +98,7 @@ function drawTomTom(ctx: CanvasRenderingContext2D) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tilt);
+    ctx.scale(letterScale, 1);
     ctx.transform(1, 0, -0.14, 1, 0, 0);
     ctx.strokeStyle = "#141210";
     ctx.lineWidth = 20;
@@ -106,6 +110,7 @@ function drawTomTom(ctx: CanvasRenderingContext2D) {
     ctx.fillText(word, 0, 0);
     ctx.restore();
   }
+  ctx.restore();
 }
 
 function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: boolean) {
@@ -139,10 +144,7 @@ function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: 
     ctx.fillStyle = "#0c0c0e";
     ctx.fillText("GFS CLUB BOAT", 0, 0);
   });
-  place(0.775, 0.47, () => {
-    drawSplash(ctx, seeded(starboard ? 9 : 7000));
-    drawTomTom(ctx);
-  });
+  place(0.775, 0.47, () => drawTomTomDecal(ctx, starboard ? 9 : 7000));
   ctx.restore();
 }
 

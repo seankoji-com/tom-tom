@@ -1,5 +1,38 @@
 import { test, expect } from "@playwright/test";
 
+test("the start screen keeps the boat, sailing choices and sound controls in reach", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  const dock = page.locator("#dock");
+  const change = page.getByRole("button", { name: /Change boat/ });
+  await expect(dock.getByRole("heading", { name: "Tom Tom" })).toBeVisible();
+  await expect(dock.getByRole("navigation").getByRole("button")).toHaveText([
+    "First sail→", "Race now→", "River ladder0 stars", "Club series",
+  ]);
+  await expect(change).toContainText("Tom Tom · 7000");
+  await expect(page.locator("#dock-tom")).toBeVisible();
+  await expect(page.locator("#dock-badge")).toHaveAttribute("href", /^data:image\/png/);
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#first")).toBeFocused();
+  for (const [width, height] of [[1440, 900], [390, 844], [320, 568], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    const panel = (await dock.locator(".launch").boundingBox())!;
+    const river = (await dock.locator(".river-view").boundingBox())!;
+    if (width > height) expect(panel.x + panel.width).toBeLessThanOrEqual(river.x);
+    else expect(river.y + river.height).toBeLessThanOrEqual(panel.y + 1);
+    for (const control of await page.locator("#dock button, #speaker, #settings").all()) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    await expect(page.locator("#dock-profile")).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole("button", { name: "Mute sound", exact: true }).click();
+  await expect(page.locator("#speaker")).toHaveAccessibleName("Unmute sound");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("#options")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings")).toBeFocused();
+  await expect(dock).toBeVisible();
+});
+
 test("the first sail waits for each control, then offers a race with a real pause", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -45,7 +78,7 @@ test("the first sail waits for each control, then offers a race with a real paus
   await page.locator("#pause").click();
   await page.locator("#home").click();
   await expect(page.locator("#dock")).toBeVisible();
-  await expect(page.locator("#sail")).toBeFocused();
+  await expect(page.locator("#first")).toBeFocused();
   expect(await tick()).toBe(0);
   expect(errors).toEqual([]);
 });
@@ -68,7 +101,7 @@ test("club countdown fits a narrow phone and rotating redraws the paused river o
   await expect(clock).toBeInViewport({ ratio: 1 });
   await expect(page.locator("#race-place")).toBeVisible();
   await page.locator("#home").press("Enter");
-  await expect(page.locator("#sail")).toBeFocused();
+  await expect(page.locator("#first")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#dock")).toBeHidden();
 });
@@ -159,14 +192,19 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
   await expect(open).toContainText("Tom Tom · 7000");
+  await expect(page.locator("#dock-tom")).toBeVisible();
   await open.click();
   await boats.filter({ hasText: "Upbeat" }).click();
   await expect(dialog.locator(".boat-name")).toContainText("1490");
   await expect(page.locator("#scene")).toBeVisible();
   expect(await page.evaluate(() => window.__tomtom.state().tick)).toBe(0);
   await pick.click();
+  await expect(page.locator("#dock-name")).toHaveText("Upbeat");
   await page.reload();
   await expect(open).toContainText("Upbeat · 1490");
+  await expect(page.locator(".dock-number")).toHaveText(["1490", "1490"]);
+  await expect(page.locator("#dock-tom")).toBeHidden();
+  await expect(page.locator("#dock-panel")).toBeVisible();
   await page.locator("#first").click();
   await expect(page.locator("#message")).toContainText("Helm");
   expect(await player()).toBe("Upbeat");
@@ -185,6 +223,8 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await expect(dialog.locator(".boat-name")).toContainText("7123");
   await expect(pick).toBeInViewport({ ratio: 1 });
   await pick.click();
+  await expect(page.locator("#dock-name")).toHaveText("Chimpanspeed");
+  await expect(page.locator("#dock-panel")).toBeHidden();
   await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom.state().tick > 1);
   expect(await player()).toBe("Chimpanspeed");

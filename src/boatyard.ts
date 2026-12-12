@@ -1,4 +1,6 @@
 import "./boatyard.css";
+import { inkFor } from "./render/sabot/colour";
+import { drawTomTomDecal } from "./render/sabot/textures";
 import { FLEET, fleetBoat, liveryKey, TOM_TOM, type FleetBoat } from "./sim/fleet";
 
 const key = "tom-tom-boat";
@@ -20,7 +22,39 @@ function badge(boat: FleetBoat) {
   </svg>`;
 }
 
+// The dock uses a static side elevation, so the 3D scene can sleep until launch.
+function bindDock() {
+  const title = document.querySelector<HTMLCanvasElement>("#dock-title")!;
+  const ctx = title.getContext("2d")!;
+  ctx.translate(title.width / 2, title.height / 2);
+  drawTomTomDecal(ctx, 7000, .93);
+  const profile = document.querySelector<SVGSVGElement>("#dock-boat")!;
+  profile.querySelector("#dock-badge")!.setAttribute("href", title.toDataURL());
+  const name = profile.querySelector<SVGTextElement>("#dock-name")!;
+  return (boat: FleetBoat) => {
+    const tom = boat === TOM_TOM;
+    const { rig, sail, hull, nameColour } = boat.livery;
+    const ink = tom ? "#163c7f" : rig?.ink ?? inkFor(sail);
+    const style = profile.style;
+    style.setProperty("--cloth", tom ? "url(#dock-cloth)" : sail);
+    style.setProperty("--numbers", ink);
+    style.setProperty("--battens", rig?.battens ?? (tom ? "#7d959f" : ink));
+    style.setProperty("--tape", rig ? "3" : ".85");
+    style.setProperty("--seams", tom ? "#7d959f" : rig?.darkSeams ? "#263341" : ink);
+    style.setProperty("--foot", tom ? "#174897" : rig?.foot ?? rig?.battens ?? nameColour);
+    style.setProperty("--hull", tom ? "#f6f5eb" : hull);
+    style.setProperty("--rail", tom ? "#a57240" : rig?.cockpit ?? nameColour);
+    profile.querySelector("#dock-panel")!.toggleAttribute("hidden", !rig?.whitePanel);
+    profile.querySelector("#dock-tom")!.toggleAttribute("hidden", !tom);
+    profile.querySelectorAll(".dock-number").forEach(n => n.textContent = boat.sail);
+    name.textContent = tom ? "" : boat.name;
+    name.setAttribute("fill", nameColour);
+    document.querySelector("#current-boat")!.textContent = boat.name + " · " + boat.sail;
+  };
+}
+
 export function bindBoatyard(initial: FleetBoat, preview: (boat: FleetBoat) => void, choose: (boat: FleetBoat) => void) {
+  const onDock = bindDock();
   const dialog = document.querySelector<HTMLDialogElement>("#boatyard")!;
   const open = document.querySelector<HTMLButtonElement>("#choose-boat")!;
   const list = dialog.querySelector<HTMLElement>("#fleet-list")!;
@@ -38,10 +72,6 @@ export function bindBoatyard(initial: FleetBoat, preview: (boat: FleetBoat) => v
     return button;
   });
 
-  function onDock() {
-    open.querySelector(".boat-badge")!.innerHTML = badge(selected);
-    open.querySelector("small")!.textContent = selected.name + " · " + selected.sail;
-  }
   function show(i: number, focus = false) {
     index = (i + fleet.length) % fleet.length;
     const boat = fleet[index];
@@ -63,7 +93,7 @@ export function bindBoatyard(initial: FleetBoat, preview: (boat: FleetBoat) => v
     if (dialog.open) buttons[index].scrollIntoView({ block: "nearest" });
   }).observe(list);
 
-  onDock();
+  onDock(selected);
   open.onclick = () => {
     document.body.classList.add("choosing");
     dialog.showModal();
@@ -74,7 +104,7 @@ export function bindBoatyard(initial: FleetBoat, preview: (boat: FleetBoat) => v
     if (changed) {
       selected = fleet[index];
       try { localStorage.setItem(key, liveryKey(selected)); } catch { /* Keep the session choice. */ }
-      onDock();
+      onDock(selected);
     }
     document.body.classList.remove("choosing");
     dialog.close();
