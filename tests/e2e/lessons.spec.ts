@@ -142,78 +142,113 @@ test("the balance lessons draw the hull from the side and from behind", async ({
   expect(errors).toEqual([]);
 });
 
-test.describe("on a phone", () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-
-  test("lesson panels, pads and the view button fit the screen without overlapping", async ({ page }, info) => {
-    const errors = errorsOn(page);
-    const quality = info.project.name;
-    const shot = (id: string) => page.screenshot({ path: ".artifacts/screens/" + quality + "-phone-lesson-" + id + ".png" });
-    await page.goto("/?quality=" + quality + "&touch=1");
-    await page.waitForFunction(() => window.__tomtom?.frames() > 0);
-    const layout = () => page.evaluate(() => {
-      const ids = ["#view-toggle", "#lab", "#balance", "#predict", "#pads-wind", "#pads-helm", "#pads-weight", "#windclock",
-        "#message", "#bearing"];
-      return ids.flatMap(id => {
-        const el = document.querySelector<HTMLElement>(id);
-        if (!el || el.hidden) return [];
-        const style = getComputedStyle(el);
-        if (style.display === "none" || style.visibility === "hidden") return [];
-        const r = el.getBoundingClientRect();
-        return r.width && r.height ? [{ id, left: r.left, right: r.right, top: r.top, bottom: r.bottom }] : [];
-      });
-    });
-    const fits = async (name: string, expected: string[]) => {
-      const boxes = await layout();
-      expect(boxes.map(b => b.id)).toEqual(expect.arrayContaining(expected));
-      for (const b of boxes) {
-        expect(b.left, name + " " + b.id).toBeGreaterThanOrEqual(0);
-        expect(b.right, name + " " + b.id).toBeLessThanOrEqual(390);
-        expect(b.top, name + " " + b.id).toBeGreaterThanOrEqual(0);
-        expect(b.bottom, name + " " + b.id).toBeLessThanOrEqual(844);
-      }
-      // The middle of the screen, where the boat is drawn in both views, stays clear of panels.
-      for (const b of boxes.filter(b => b.id === "#lab" || b.id === "#balance")) expect(b.bottom, name + " " + b.id).toBeLessThan(844 * 0.42);
-      boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
-        const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        expect(overlap, name + ": " + a.id + " overlaps " + b.id).toBe(false);
-      }));
-    };
-    const home = async () => {
-      await page.locator("#pause").tap();
-      await page.locator("#home").tap();
-      await openLessons(page);
-    };
-
-    await openLessons(page);
-    await shot("menu");
-    await page.locator('[data-lesson="tack-lesson"]').click();
-    await page.getByRole("button", { name: "Guided" }).click();
-    await expect(page.locator("#race-stage")).toHaveText("Into the wind");
-    await fits("tack", ["#view-toggle", "#pads-helm", "#pads-weight", "#message"]);
-    await shot("tack-close");
-    await page.locator("#view-toggle").tap();
-    await expect(page.locator("#view-toggle")).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(300);
-    await shot("tack-overhead");
-
-    await home();
-    await page.locator('[data-lesson="wind-lab"]').click();
-    await page.getByRole("button", { name: "Guided" }).click();
-    await expect(page.locator("#predict")).toBeVisible();
-    await shot("wind-lab-predict");
-    await page.locator("#predict-b").tap();
-    await expect(page.locator("#predict")).toBeHidden();
-    await expect(page.locator("#message")).toBeVisible();
-    await fits("wind lab", ["#lab", "#pads-wind", "#view-toggle", "#message"]);
-    await shot("wind-lab");
-
-    await home();
-    await page.locator('[data-lesson="balance-breeze"]').click();
-    await page.getByRole("button", { name: "On your own" }).click();
-    await expect(page.locator("#balance")).toBeVisible();
-    await fits("balance", ["#balance", "#pads-weight", "#view-toggle", "#message"]);
-    await shot("balance");
-    expect(errors).toEqual([]);
-  });
+test("a guided checkpoint keeps its instruction on screen while it waits, even with a warning showing", async ({ page }, info) => {
+  const errors = errorsOn(page);
+  await page.goto("/?quality=" + info.project.name);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+  await openLessons(page);
+  await page.locator('[data-lesson="balance-wave"]').click();
+  await page.getByRole("button", { name: "Guided" }).click();
+  // No input: the first wave buries the bow, then the lesson waits for the shift aft before the next one.
+  await expect(page.locator("#race-stage")).toHaveText("Shift aft", { timeout: 30_000 });
+  const tickNow = () => page.evaluate(() => window.__tomtom.state().tick);
+  await expect.poll(async () => {
+    const before = await tickNow();
+    await page.waitForTimeout(400);
+    return (await tickNow()) === before;
+  }, { timeout: 20_000 }).toBe(true);
+  await expect(page.locator("#message")).toContainText("tap S twice to move aft");
+  expect(errors).toEqual([]);
 });
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 568, height: 320 }]) {
+  const size = viewport.width + "x" + viewport.height;
+  test.describe("on a phone, " + size, () => {
+    test.use({ hasTouch: true, viewport });
+
+    test("lesson panels, pads, cues and the view button fit the screen without overlapping", async ({ page }, info) => {
+      const errors = errorsOn(page);
+      const quality = info.project.name;
+      const { width, height } = viewport;
+      const shot = (id: string) => page.screenshot({ path: ".artifacts/screens/" + quality + "-phone-" + size + "-lesson-" + id + ".png" });
+      await page.goto("/?quality=" + quality + "&touch=1");
+      await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+      const layout = () => page.evaluate(() => {
+        const selectors = ["#view-toggle", "#lab", "#balance", "#predict", "#pads-wind", "#pads-helm", "#pads-weight", "#windclock",
+          "#message", "#bearing", "#top .card:has(#race-stage)", "#top .card:has(#race-place)", "#speed-card", "#wind-card", "#pause"];
+        return selectors.flatMap(id => {
+          const el = document.querySelector<HTMLElement>(id);
+          if (!el || el.hidden) return [];
+          const style = getComputedStyle(el);
+          if (style.display === "none" || style.visibility === "hidden") return [];
+          const r = el.getBoundingClientRect();
+          return r.width && r.height ? [{ id, left: r.left, right: r.right, top: r.top, bottom: r.bottom }] : [];
+        });
+      });
+      const fits = async (name: string, expected: string[]) => {
+        // Let the HUD catch up with the lesson just launched before measuring.
+        await page.waitForTimeout(300);
+        const boxes = await layout();
+        if (process.env.LAYOUT_DUMP) console.log("LAYOUT " + size + " " + name + " " + JSON.stringify(boxes.map(b => [b.id, Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)])));
+        expect(boxes.map(b => b.id)).toEqual(expect.arrayContaining(expected));
+        for (const b of boxes) {
+          expect(b.left, name + " " + b.id).toBeGreaterThanOrEqual(0);
+          expect(b.right, name + " " + b.id).toBeLessThanOrEqual(width);
+          expect(b.top, name + " " + b.id).toBeGreaterThanOrEqual(0);
+          expect(b.bottom, name + " " + b.id).toBeLessThanOrEqual(height);
+        }
+        // The middle of the screen, where the boat is drawn in both views, stays clear of the lesson panels.
+        const middle = { left: width * 0.3, right: width * 0.7, top: height * 0.4, bottom: height * 0.7 };
+        const hits = (a: typeof middle, b: typeof middle) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        for (const b of boxes.filter(b => b.id === "#lab" || b.id === "#balance")) expect(hits(b, middle), name + ": " + b.id + " covers the boat").toBe(false);
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
+          expect(hits(a, b), name + ": " + a.id + " overlaps " + b.id).toBe(false);
+        }));
+      };
+      const home = async () => {
+        await page.locator("#pause").tap();
+        await page.locator("#home").tap();
+        await openLessons(page);
+      };
+
+      await openLessons(page);
+      await shot("menu");
+      await page.locator('[data-lesson="tack-lesson"]').click();
+      await page.getByRole("button", { name: "Guided" }).click();
+      await expect(page.locator("#race-stage")).toHaveText("Into the wind");
+      await fits("tack", ["#view-toggle", "#pads-helm", "#pads-weight", "#message"]);
+      await shot("tack-close");
+      await page.locator("#view-toggle").tap();
+      await expect(page.locator("#view-toggle")).toHaveAttribute("aria-pressed", "true");
+      await page.waitForTimeout(300);
+      await shot("tack-overhead");
+
+      // The gybe lesson shows the bearing cue from its first step.
+      await home();
+      await page.locator('[data-lesson="gybe-lesson"]').click();
+      await page.getByRole("button", { name: "Guided" }).click();
+      await expect(page.locator("#bearing")).toHaveText(/m$/);
+      await fits("gybe", ["#view-toggle", "#bearing", "#message"]);
+      await shot("gybe");
+
+      await home();
+      await page.locator('[data-lesson="wind-lab"]').click();
+      await page.getByRole("button", { name: "Guided" }).click();
+      await expect(page.locator("#predict")).toBeVisible();
+      await shot("wind-lab-predict");
+      await page.locator("#predict-b").tap();
+      await expect(page.locator("#predict")).toBeHidden();
+      await expect(page.locator("#message")).toBeVisible();
+      await fits("wind lab", ["#lab", "#pads-wind", "#view-toggle", "#message"]);
+      await shot("wind-lab");
+
+      await home();
+      await page.locator('[data-lesson="balance-breeze"]').click();
+      await page.getByRole("button", { name: "On your own" }).click();
+      await expect(page.locator("#balance")).toBeVisible();
+      await fits("balance", ["#balance", "#pads-weight", "#view-toggle", "#message"]);
+      await shot("balance");
+      expect(errors).toEqual([]);
+    });
+  });
+}

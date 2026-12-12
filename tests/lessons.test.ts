@@ -61,6 +61,14 @@ describe("coached lessons", () => {
     }
   });
 
+  it("gybe lesson: a gybe with the buoy on the outside of the turn does not count as rounding it", () => {
+    for (const s of sides) for (const guided of [true, false]) {
+      const { run } = sailLesson(gybeLesson, gyber("outside"), { side: s, guided }, 60 * 90);
+      expect(run.stars).toBe(0);
+      expect(run.line).toMatch(/outside of your turn|didn't go round/);
+    }
+  });
+
   it("gybe lesson: sailing on past the buoy without gybing fails", () => {
     for (const s of sides) {
       const { run } = sailLesson(gybeLesson, gyber("past"), { side: s, guided: false }, 60 * 90);

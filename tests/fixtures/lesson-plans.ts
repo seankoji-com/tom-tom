@@ -1,4 +1,4 @@
-import { difference, wrap } from "../../src/sim/math";
+import { bearingTo, difference, unit, wrap } from "../../src/sim/math";
 import type { ChallengeRun } from "../../src/challenges/runner";
 import { tackLesson } from "../../src/challenges/tack-lesson";
 import { gybeLesson } from "../../src/challenges/gybe-lesson";
@@ -34,12 +34,21 @@ export function tacker(skip?: "cross" | "tack" | "gybe"): LessonPlan {
 }
 
 /** A keyboard sailor who knows how to gybe. `skip` leaves out one part of the skill. */
-/** `past` sheets in but never turns, sailing on past the buoy. */
-export function gyber(skip?: "sheet" | "cross" | "past"): LessonPlan {
+/**
+ * `past` sheets in but never turns, sailing on past the buoy. `outside` comes level with the buoy two metres on
+ * the wrong side of it, so the buoy is outside the turn, then gybes as usual.
+ */
+export function gyber(skip?: "sheet" | "cross" | "past" | "outside"): LessonPlan {
   const tap = tapper();
   return { keys(run) {
     const s = side(run);
     const second = wrap(from(run) - s * 140);
+    if (skip === "outside" && run.index <= 1) {
+      const buoy = run.course.buoy!, inside = unit(wrap(from(run) + s * 140 + s * 90));
+      const wrong = { x: buoy.x + inside.x * 2, z: buoy.z + inside.z * 2 };
+      const boat = run.state.boat;
+      return [...helm(run, bearingTo(boat.x, boat.z, wrong), false), ...(run.index === 1 ? ["ArrowUp" as Key] : [])];
+    }
     if (skip === "past" && run.index >= 1) return [...helm(run, wrap(from(run) + s * 140), false), "ArrowUp"];
     switch (run.index) {
       case 0: return helm(run, toward(run));

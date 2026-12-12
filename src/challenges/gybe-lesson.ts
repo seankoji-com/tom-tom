@@ -1,5 +1,5 @@
 import { classifyGybe } from "../sim/gybe";
-import { difference, distance } from "../sim/math";
+import { bearingTo, difference, distance, unit } from "../sim/math";
 import type { Key } from "../sim/race";
 import { heading, launch, offset, origin, type Challenge, type LessonStep } from "./course";
 
@@ -7,6 +7,8 @@ import { heading, launch, offset, origin, type Challenge, type LessonStep } from
 const BROAD = 140;
 /** The gybe has to happen this close to the buoy (metres) to count as rounding it. */
 const ROUNDING = 6;
+/** How far round the buoy (degrees, seen from the buoy) the boat must go, with the buoy inside the turn. */
+const SWEEP = 90;
 
 /**
  * Issue #3: a solo gybe round a downwind buoy in steady light wind. Sheet in, turn the stern through the wind,
@@ -25,6 +27,7 @@ export const gybeLesson: Challenge = {
     // The buoy sits on the inside of the turn, so the boat gybes round it.
     const buoy = offset(turn, first + side * 90, 2.5);
     const mark = offset(turn, second, 15);
+    const along = unit(first);
     const awayKey: Key = side > 0 ? "ArrowRight" : "ArrowLeft";
     const arrow = side > 0 ? "→" : "←";
     const newSide: Key = side > 0 ? "d" : "a";
@@ -32,10 +35,15 @@ export const gybeLesson: Challenge = {
     const across = newSide.toUpperCase();
     launch(boat, origin, first, 1.9);
     let sheeted = false, turned = false, crossed = false, gybed = false, lastBoom = boat.boom, lastHeading = boat.heading;
+    // Rounding: how far the boat has travelled round the buoy, as seen from the buoy. Going round with the buoy
+    // inside the turn moves this the same way as the turn (positive for side 1); passing it on the outside the
+    // other way. Measured over every tick near the buoy, so one awkward frame next to it cannot decide it.
+    let sweep = 0, lastBearing: number | null = null;
     const offWind = () => Math.abs(difference(boat.heading, boat.from));
     const steps: LessonStep[] = [
       { name: "Broad reach", view: "close",
-        line: "You're on a broad reach with the wind behind your shoulder. Sail toward the orange buoy." },
+        line: `You're on a broad reach with the wind behind your shoulder. Sail on until the orange buoy is right ` +
+          `beside you, on your ${side > 0 ? "right" : "left"}.` },
       { name: "Sheet in", key: "ArrowUp", view: "close",
         line: "Get ready to gybe. Hold ↑ to pull the sheet in, so the boom can't fly across." },
       { name: "Stern to the wind", key: awayKey, view: "overhead",
@@ -50,7 +58,9 @@ export const gybeLesson: Challenge = {
     steps[1].wait = ({ held }) => !(sheeted ||= held.has("ArrowUp"));
     return {
       targets: [], buoy, steps, overheadUp: "wind",
-      goal: i => i >= 4 ? mark : buoy,
+      // Aim beside the buoy, not at it: steering at the buoy and turning early leaves it outside the turn.
+      // During the turn itself there is nothing to aim at.
+      goal: i => i >= 4 ? mark : i <= 1 ? turn : undefined,
       buoys: [mark],
       hint(i) {
         if (i === 2 && boat.sheet > 0.6) return "Keep the sheet in until the boom has crossed.";
@@ -61,11 +71,19 @@ export const gybeLesson: Challenge = {
         lastBoom = boat.boom;
         lastHeading = boat.heading;
         if (distance(boat.x, boat.z, mark) > 45) return { fail: "You've sailed a long way from the marks. Press R to try again." };
+        if (distance(boat.x, boat.z, buoy) <= ROUNDING * 2) {
+          const bearing = bearingTo(buoy.x, buoy.z, boat);
+          if (lastBearing !== null) sweep += difference(bearing, lastBearing);
+          lastBearing = bearing;
+        } else lastBearing = null;
         const gybe = classifyGybe(before, boat);
         if (gybe === "crash-gybe") return { fail: boat.sheet > 0.55
           ? "Crash gybe! The sheet was out, so the boom slammed across. Sheet in first. Press R to try again."
           : "Crash gybe! You were still on the old side when the boom came over. Press R to try again." };
-        if (i === 0 && distance(boat.x, boat.z, buoy) <= 5.5) return { collect: "Nearly at the buoy. Time to gybe!" };
+        // Abeam: no more than a metre and a half short of level with the buoy, along the reach.
+        const ahead = (buoy.x - boat.x) * along.x + (buoy.z - boat.z) * along.z;
+        if (i === 0 && ahead <= 1.5 && distance(boat.x, boat.z, buoy) <= 5.5)
+          return { collect: "The buoy's beside you. Time to gybe round it!" };
         if (i === 1 && boat.sheet <= 0.5) return { collect: "Sheet's in. Now turn your stern toward the wind." };
         if (gybe === "gybe" && !gybed) {
           // The gybe has to be the rounding: close to the buoy, not somewhere out on the reach.
@@ -73,12 +91,18 @@ export const gybeLesson: Challenge = {
             return { fail: "You gybed, but away from the buoy. Gybe as you round it. Press R to try again." };
           gybed = true;
         }
+        if (side * sweep < -SWEEP)
+          return { fail: "The buoy ended up on the outside of your turn. Sail round the outside of it, so it stays " +
+            "on the inside as you gybe. Press R to try again." };
         if (i >= 1 && i <= 3 && !gybed && distance(boat.x, boat.z, buoy) > ROUNDING * 2)
           return { fail: "You sailed past the buoy without gybing round it. Press R to try again." };
         if (i === 2 && (offWind() >= 165 || gybed)) return { collect: "Your stern is pointing at the wind. Here comes the boom!" };
         if (i === 3 && gybed) return { collect: "Controlled gybe! The boom crossed and you stayed low." };
-        if (i === 4 && boat.tack === newTack && distance(boat.x, boat.z, mark) <= 2.6)
+        if (i === 4 && boat.tack === newTack && distance(boat.x, boat.z, mark) <= 2.6) {
+          if (side * sweep < SWEEP)
+            return { fail: "You reached the mark, but you didn't go round the orange buoy. Press R to try again." };
           return { collect: "Mark reached!", stars: 1 };
+        }
       },
     };
   },

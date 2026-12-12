@@ -455,9 +455,11 @@ function frame(now: number) {
   const overhead = !preview && heading === undefined && !debugCam && lessonView() === "overhead";
   // The compass heading at the top of the overhead picture, so the HUD's wind arrow agrees with the screen.
   let overheadUp: number | undefined;
-  if (viewButton.getAttribute("aria-pressed") !== String(overhead)) {
+  // The label also changes with touch controls, which drop the key name.
+  const viewLabel = controlNames(overhead ? "Close view (O)" : "From above (O)");
+  if (viewButton.textContent !== viewLabel) {
     viewButton.setAttribute("aria-pressed", String(overhead));
-    viewButton.textContent = controlNames(overhead ? "Close view (O)" : "From above (O)");
+    viewButton.textContent = viewLabel;
   }
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {

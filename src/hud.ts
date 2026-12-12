@@ -219,8 +219,10 @@ export function syncHud(
     const c = coached!, guided = c.options.guided;
     // A waiting checkpoint freezes the tick, so show its instruction after the line that led to it.
     if (c.waiting && c.stars === null) {
-      const instruction = c.course.hint(c.index) || c.stepInfo?.line || "";
-      return state.tick < c.lineUntil && c.line ? c.line + " " + instruction : instruction;
+      // Always name the action being waited for; a warning or the line that led here goes in front of it.
+      const before = c.course.hint(c.index) || (state.tick < c.lineUntil ? c.line : "");
+      const instruction = c.stepInfo?.line ?? "";
+      return before && before !== instruction ? before + " " + instruction : instruction;
     }
     if (state.tick < c.lineUntil || c.stars !== null) return c.line;
     if (c.question) return "";

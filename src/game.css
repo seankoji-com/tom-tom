@@ -309,15 +309,35 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 #pads-wind .pad{font-size:12px}
 /* Below 690 px the wind card drops under the top bar; keep the lesson panel clear of it. */
 @media(max-width:690px){#lab,#balance{top:124px}}
-/* Phones: panels and the view button go up top, under the wind readout and left of the wind clock, so the
-   middle stays clear for the boat and the bottom for the instruction and the pads. */
-@media(max-width:640px){
-  #lab,#balance{top:136px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
-  .coached #view-toggle{top:96px;left:6px;right:auto;bottom:auto;transform:none;padding:6px 10px;font-size:13px}
+/* Phones held upright: the view button sits beside the wind readout, against the wind clock; the lesson panel
+   goes under the bearing cue. The middle stays clear for the boat and the bottom for the instruction and pads. */
+@media(max-width:640px) and (orientation:portrait){
+  #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
+  .coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
 }
+/* Short portrait phones: the bearing cue moves under the wind readout (which drops lower when a long lesson title
+   wraps), and the panel tightens up under it. */
+@media(max-width:640px) and (max-height:700px) and (orientation:portrait){
+  .coached #bearing{top:110px}
+  #lab,#balance{top:140px;padding:5px 8px;gap:2px}
+  .lab-row .label,#balance-text{font-size:10px;line-height:1.15}
+  .lab-row strong{font-size:13px;line-height:1.15}
+  .lab-bar{height:4px}
+  #balance svg{height:48px}
+}
+/* Phones on their side: the panel runs across under the top bar, its two halves side by side, and the view button
+   sits beside the sound and pause buttons. */
 @media(max-height:550px) and (orientation:landscape){
-  #lab,#balance{top:60px;width:220px;padding:6px 10px}
-  .coached #view-toggle{top:60px;right:180px}
+  #lab,#balance{top:52px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
+  #balance{grid-template-columns:120px 1fr}
+  .touch.coached #message{top:118px}
+  .lab-row .label,#balance-text{font-size:10px}
+  .lab-row strong{font-size:12px}
+  .coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  /* A two-word point of sail under the dial would reach the helm pads. */
+  .touch.coached #windclock{top:54px;transform:scale(.86);transform-origin:top right}
+  /* Coach lines run long: keep them between the two sets of pads. */
+  .touch.coached #message{max-width:calc(100% - 300px)}
 }
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
