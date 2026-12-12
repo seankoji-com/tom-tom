@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Ropes } from "../src/render/sabot/rope";
 import { Sail } from "../src/render/sabot/sail";
 import { mastRibbon } from "../src/render/sabot/ribbon";
+import { createFastPace } from "../src/render/pace-guide";
 import { windToward } from "../src/render/frame";
 import { makeBoat, type Boat } from "../src/sim/boat";
 
@@ -28,6 +29,33 @@ function belly(sail: Sail) {
   const position = sail.mesh.geometry.attributes.position;
   return position.getX((ROWS / 2) * (COLUMNS + 1) + COLUMNS / 2);
 }
+
+describe("boat speed reward", () => {
+  it("requires sustained speed under sail, tolerates small dips and resets between races", () => {
+    const fast = createFastPace();
+    const boat = { ...makeBoat(), speed: 2.3 };
+    expect(fast(boat, true)).toBe(false);
+    boat.time = 0.6;
+    expect(fast(boat, true)).toBe(false);
+    boat.time = 0.8;
+    expect(fast(boat, true)).toBe(true);
+    boat.speed = 2.1;
+    expect(fast(boat, true)).toBe(true);
+    boat.speed = 1.9;
+    expect(fast(boat, true)).toBe(false);
+    boat.speed = 2.4;
+    boat.time = 1.6;
+    expect(fast(boat, true)).toBe(false);
+    boat.time = 2.4;
+    expect(fast(boat, true)).toBe(true);
+    expect(fast({ ...boat }, true)).toBe(false);
+    boat.time = 3;
+    expect(fast(boat, false)).toBe(false);
+    boat.time = 4;
+    boat.trimState = "flapping";
+    expect(fast(boat, true)).toBe(false);
+  });
+});
 
 describe("rope tube winding", () => {
   it("faces outward, so the near wall is the one drawn", () => {

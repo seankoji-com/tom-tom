@@ -13,7 +13,7 @@ npm run dev
 
 Open the address Vite prints (usually http://localhost:5173).
 
-Select **Choose boat** on the start screen to try the club’s Sabots. Pick one from the list or use the arrows, then press **Pick this boat**. The game remembers your choice in this browser. Each boat handles the same way. Your stars and best time carry over, and each boat keeps its own club series. The default is Tom Tom (sail 7000, hull 9).
+Select **Change boat** on the start screen to try the club’s Sabots. Pick one from the list or use the arrows, then press **Pick this boat**. The game remembers your choice in this browser. Each boat handles the same way. Your stars and best time carry over, and each boat keeps its own club series. The default is Tom Tom (sail 7000, hull 9).
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 

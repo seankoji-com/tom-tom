@@ -1,0 +1,132 @@
+#dock {
+  display:none;
+  position:fixed;
+  inset:0;
+  z-index:4;
+  grid-template-columns:38% 62%;
+  background:#fffdf5;
+  color:#102c40;
+  font:700 clamp(15px,min(1.58vw,2.7vh),32px)/1.2 Arial,sans-serif;
+  overflow:auto;
+}
+body.docked:not(.choosing) #dock { display:grid }
+.launch {
+  align-self:center;
+  width:min(82%,62vh);
+  margin:auto;
+  padding:1.5em 0;
+}
+.launch header { display:flex; gap:.85em; align-items:center; font-size:.8em }
+.launch header svg { width:2.9em; height:auto }
+.launch h1 { margin:1.45em -4% 2em; transform:rotate(-4deg); font-size:inherit }
+.launch canvas { display:block; width:100%; height:auto }
+.launch nav { display:grid }
+.launch button {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:max(46px,3.52em);
+  border-bottom:1px solid #d1d8d6;
+  letter-spacing:-.02em;
+  text-align:left;
+}
+.launch button span[aria-hidden] { font-size:1.27em; font-weight:400 }
+.launch #first {
+  background:#07385b;
+  color:white;
+  font-size:1.13em;
+  min-height:max(46px,3.12em);
+  border:0;
+  border-radius:.36em;
+  padding:0 .95em;
+  margin-bottom:.35em;
+}
+#stars { font-size:.8em; letter-spacing:normal }
+#club { border:0 }
+#club:has(svg:not([hidden])) { color:#526c7c }
+#club svg { width:1.07em; stroke-width:1.6 }
+.river-view {
+  position:relative;
+  isolation:isolate;
+  min-height:320px;
+  overflow:hidden;
+  background:#bfdfe2;
+}
+.river-photo,.river-view::before { position:absolute; inset:0; width:100%; height:100%; z-index:-2 }
+.river-photo { object-fit:cover; object-position:58% center; filter:saturate(.72); opacity:.91 }
+.river-view::before {
+  content:"";
+  background:linear-gradient(#d7f5f828,#c5e5ef30 48%,#00526845 67%,#052e47bd);
+  z-index:-1;
+}
+#dock-boat {
+  position:absolute;
+  width:100%;
+  height:min(85%,calc(100% - 4.8em));
+  top:2%;
+  filter:drop-shadow(1px 2px 2px #14395238);
+}
+#choose-boat {
+  position:absolute;
+  inset:auto 5% 4.5%;
+  min-height:44px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:.6em;
+  color:white;
+  font-size:1.13em;
+  text-align:left;
+  text-shadow:0 1px 4px #013148;
+}
+#choose-boat small { display:block; text-transform:uppercase; letter-spacing:.15em; margin-bottom:.4em; font-size:max(10px,.59em) }
+.change-boat { white-space:nowrap; border-bottom:1.5px solid; padding:.7em 0; font-size:.78em }
+.change-boat span { margin-left:.45em }
+.docked #tools {
+  top:max(10px,env(safe-area-inset-top));
+  right:max(12px,env(safe-area-inset-right));
+  gap:0;
+  background:#fffdf5ed;
+  border-radius:7px;
+  box-shadow:0 1px 5px #0d334022;
+}
+.docked #tools .round {
+  background:none;
+  color:#07385b;
+  box-shadow:none;
+  border:0;
+  border-radius:6px;
+  width:clamp(44px,3.5vw,64px);
+  font-size:clamp(16px,1.35vw,24px);
+  transform:none;
+}
+#dock button:active { transform:none; opacity:.8 }
+@media(hover:hover) {
+  .launch button:hover,.docked #tools .round:hover { background:#eaf2f2 }
+  .launch #first:hover { background:#104c73 }
+  #choose-boat:hover .change-boat { color:#fff3af }
+}
+@media(max-height:460px) and (orientation:landscape) {
+  .launch { width:min(85%,63vh); padding:.6em 0 }
+  .launch h1 { margin:3vh -4% 4vh }
+  .launch button,.launch #first { min-height:clamp(44px,12vh,53px) }
+  #choose-boat { bottom:2%; font-size:15px }
+  #dock-boat { height:81% }
+}
+@media(max-width:590px) and (orientation:portrait), (max-aspect-ratio:3/4) {
+  #dock {
+    grid-template-columns:100%;
+    grid-template-rows:minmax(252px,1fr) auto;
+    font-size:clamp(15px,min(4.2vw,2.1vh),23px);
+  }
+  .river-view { grid-row:1; min-height:0 }
+  #dock-boat { height:80% }
+  #choose-boat { bottom:3%; left:5.5%; right:5.5% }
+  .launch { width:89%; padding:3vh 0 max(2.5vh,env(safe-area-inset-bottom)) }
+  .launch header { display:none }
+  .launch h1 { width:min(60%,32vh); margin:0 auto 3vh }
+  .launch button,.launch #first { min-height:clamp(46px,7.3vh,80px) }
+}
+@media(max-width:360px) {
+  #choose-boat { font-size:15px }
+}

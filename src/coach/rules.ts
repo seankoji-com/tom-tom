@@ -64,7 +64,9 @@ export const coachRules: CoachRule[] = [
     say: "Wind on the beam. Lower the board for grip across the breeze." },
   { id: "drawing", priority: 10, cooldownS: 25, when: ({ boat }) =>
     boat.trimState === "drawing" && boat.sheetLoad > 0.16 && Math.abs(boat.heel) < 14 && boat.speed > 1.65,
-    say: "Nice! Both ribbons are streaming back. Sailors call them telltales." },
+    say: s => offWind(s) > 145 ? "Nice! The wind is pushing your sail from behind."
+      : s.boat.speed * 1.944 >= 4.3 ? "Nice speed! Your sail bends the breeze. That creates lift and pulls you forward."
+      : "Nice! Both ribbons are streaming back. Sailors call them telltales." },
 ];
 
 /** Call once after each sim tick. A condition must settle, clear and recur to earn another call. */

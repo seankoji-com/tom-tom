@@ -194,6 +194,15 @@ export class Sail {
     }
   }
 
+  /** Nearest point on the live cloth, in world space. Fractions run from
+   * mast to leech and from foot to head, as for the telltales. */
+  pointAt(u: number, v: number, out: Vector3) {
+    const column = Math.round(u ** (1 / 1.15) * this.columns);
+    const row = Math.round(v * this.rows);
+    return out.fromArray(this.position, (row * (this.columns + 1) + column) * 3)
+      .applyMatrix4(this.mesh.matrixWorld);
+  }
+
   update(boat: Boat, time: number, dt: number) {
     const state = boat.trimState;
     const drawing = state === "drawing" || state === "tight";

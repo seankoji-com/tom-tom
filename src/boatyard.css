@@ -1,17 +1,3 @@
-#choose-boat {
-  position:absolute; right:5%; bottom:6%; display:flex; align-items:center; gap:.55em;
-  background:linear-gradient(#fffef7,#e5f7ff); padding:.36em .62em .46em .38em;
-  border:3px solid var(--ink); border-radius:1em; text-align:left; color:var(--ink);
-  font:clamp(20px,min(2.3vw,4.4vh),40px)/1.08 var(--display);
-  box-shadow:inset 0 -4px #a5ddf3,0 5px var(--ink),0 8px 15px #00295455;
-}
-#choose-boat small { display:block; font:950 .6em/1.3 "Nunito Variable",sans-serif; color:#146499 }
-#choose-boat>svg { width:.85em; stroke-width:4 }
-.boat-badge { display:grid; place-items:center; width:1.95em; aspect-ratio:1; border-radius:50%; background:var(--gold); border:2px solid }
-.boat-badge svg { width:78%; height:78%; transform:rotate(-7deg) }
-@media(orientation:portrait) {
-  #choose-boat { right:12px; top:12px; bottom:auto; font-size:clamp(18px,4.2vw,26px) }
-}
 .choosing { --loft:clamp(370px,42vw,660px) }
 .choosing #dock,.choosing #tools { display:none }
 .choosing #scene { visibility:visible; width:calc(100% - var(--loft)) }
@@ -56,7 +42,7 @@
   padding:.35em 1.15em .5em; border:3px solid; border-radius:.85em; font:clamp(24px,2.3vw,36px)/1 var(--display) }
 #fleet-confirm svg { width:1em; height:1em }
 @media(hover:hover) {
-  #choose-boat:hover,#fleet-confirm:hover { translate:0 -2px }
+  #fleet-confirm:hover { translate:0 -2px }
   #fleet-list button:hover { border-color:var(--blue) }
 }
 @media(orientation:landscape) and (max-width:1080px) {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tom Tom · Lane Cove Sabot Sailing</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M15 3v20H5z' fill='%23eef1f4' stroke='%23246986' stroke-width='1.5'/%3E%3Cpath d='M3 25h26l-3 4H7z' fill='%23e2562b'/%3E%3C/svg%3E">
-  <link rel="preload" href="/tom-tom.webp" as="image">
+  <link rel="preload" href="/lane-cove-river-view.jpg" as="image">
   <link rel="stylesheet" href="/src/game.css">
 </head>
 <body class="docked">
@@ -13,40 +13,78 @@
     <defs>
       <symbol id="sound" viewBox="0 0 32 32"><path d="M3 12h6l8-7v22l-8-7H3z" fill="currentColor"/><path d="M21 11q5 5 0 10m4-14q9 9 0 18" class="waves"/><path d="m22 12 7 8m0-8-7 8" class="muted"/></symbol>
       <symbol id="gear" viewBox="0 0 32 32"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M13 1h6l1 4 3 1 3-1 4 5-3 3v5l3 3-4 6-4-2-3 2-1 4h-5l-1-4-3-2-4 2-4-6 3-3v-5l-3-3 4-5 4 1 3-1zm3 9a6 6 0 1 0 .01 12A6 6 0 1 0 16 10"/></symbol>
-      <symbol id="boat" viewBox="0 0 40 40"><path d="M18 3 3 25h15z" fill="#ff6545"/><path d="M22 10v15h13z" fill="#fff"/><path d="M3 29h34l-5 7H9z" fill="#42cde8"/></symbol>
       <symbol id="flag" viewBox="0 0 40 40"><path d="M8 36 13 4"/><path d="M13 5q5-3 11 1t13 0l-3 15q-6 4-12 0t-12 0z" fill="#ff6242"/><path d="M4 36h9"/></symbol>
-      <symbol id="padlock" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="4" y="11" width="16" height="11" rx="3" fill="currentColor"/><path d="M12 15v3" stroke="#164470"/></symbol>
     </defs>
   </svg>
   <main id="dock">
-    <div class="sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="launch">
-      <h1 aria-label="Tom Tom">
-        <svg viewBox="0 0 600 178" aria-hidden="true">
-          <defs>
-            <linearGradient id="paint" x2="0" y2="100%"><stop stop-color="#fff899"/><stop offset=".4" stop-color="#ffdf44"/><stop offset="1" stop-color="#ffb21d"/></linearGradient>
-            <text id="logo" x="300" y="132" text-anchor="middle" textLength="555" lengthAdjust="spacingAndGlyphs">TOM TOM</text>
-          </defs>
-          <g stroke-linejoin="round" stroke="#063260" stroke-width="19" transform="translate(29 0) skewX(-11)">
-            <use href="#logo" y="14"/><use href="#logo" y="7"/><use href="#logo"/>
-            <use href="#logo" stroke="none" fill="#d37910" y="6"/><use href="#logo" stroke="none" fill="#fffbc8" y="-3"/>
-            <use href="#logo" stroke="none" fill="url(#paint)"/>
-          </g>
-        </svg>
-        <span class="ribbon">Lane Cove 12ft Sailing Skiff Club</span>
-      </h1>
+    <section class="launch">
+      <header><svg aria-hidden="true" width="35" height="32" viewBox="0 0 35 32"><path fill="#113e61" d="M0 0L34 10 0 22Z"/><path fill="#fffdf5" d="M6 2L11 3.3 11 18 6 20Z"/><path fill="#d7452b" d="M0 0L6 2 6 20 0 22Z"/><path stroke="#143652" stroke-width="1.8" d="M1 0V31"/></svg>Lane Cove 12ft<br>Sailing Skiff Club</header>
+      <h1 aria-label="Tom Tom"><canvas id="dock-title" width="800" height="196" aria-hidden="true"></canvas></h1>
       <nav aria-label="Choose a sail">
-        <button class="launch-btn primary" id="sail"><svg viewBox="0 0 24 24"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 23 5 20Z" fill="currentColor"/></svg>Race now</button>
-        <button class="launch-btn" id="first"><svg><use href="#boat"/></svg>First sail</button>
-        <button class="launch-btn" id="ladder-open"><svg><use href="#flag"/></svg>River ladder <span id="stars"></span></button>
-        <button id="club"><svg><use href="#padlock"/></svg><span id="race-mode">Club series</span></button>
+        <button id="first">First sail<span aria-hidden="true">→</span></button>
+        <button id="sail">Race now<span aria-hidden="true">→</span></button>
+        <button id="ladder-open">River ladder<small id="stars"></small></button>
+        <button id="club">
+          <span id="race-mode">Club series</span>
+          <svg aria-hidden="true" viewBox="0 0 16 19"><rect x="2" y="8" width="12" height="10" rx="2"/><path d="M4 8V6a4 4 0 0 1 8 0v2"/></svg>
+        </button>
       </nav>
+    </section>
+    <div class="river-view">
+      <img class="river-photo" src="/lane-cove-river-view.jpg" alt="" fetchpriority="high">
+      <svg id="dock-boat" viewBox="0 0 420 380" aria-hidden="true">
+        <defs>
+          <linearGradient id="dock-cloth" x2="1" y2=".1">
+            <stop stop-color="#bfcfd8"/><stop offset=".18" stop-color="#fffef6"/>
+            <stop offset=".74" stop-color="#f7f9f5"/><stop offset="1" stop-color="#d1dee4"/>
+          </linearGradient>
+          <linearGradient id="dock-side" x2=".1" y2="1">
+            <stop stop-color="#fffdf8"/><stop offset=".46" stop-color="var(--hull)"/><stop offset="1" stop-color="#9bb7bc"/>
+          </linearGradient>
+          <filter id="dock-wake">
+            <feTurbulence type="fractalNoise" baseFrequency=".019 .37" numOctaves="2" result="noise"/>
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="24" xChannelSelector="R" yChannelSelector="G"/>
+          </filter>
+        </defs>
+        <ellipse cx="212" cy="342" rx="133" ry="7" fill="#08273f" opacity=".55" filter="url(#dock-wake)"/>
+        <g id="dock-profile" font-family="Arial, sans-serif" font-weight="bold">
+          <path d="M137 16Q162 8 177 16T212 15Q192 26 172 21T137 25Z" fill="#e34126"/>
+          <path d="M135 21L117 265 283 263Q232 118 145 22Z" fill="var(--cloth)" fill-opacity=".94" stroke="#9caeb8"/>
+          <path id="dock-panel" d="M126 155L260 243L268 262L117 264Z" fill="#fffef6"/>
+          <g fill="none" stroke="var(--seams)" stroke-width=".85" opacity=".8">
+            <path d="M283 263L128 172M283 263L123 214M283 263L131 113M283 263L170 56"/>
+            <path d="M132 80L188 76M126 156L235 149M122 215L262 208" stroke="var(--battens)" stroke-width="var(--tape)"/>
+          </g>
+          <path d="M156 66q9 2 18 -3l2 7q-15 7 -20 -4" fill="var(--numbers)"/>
+          <path d="M117 262L283 260" stroke="var(--foot)" stroke-width="6"/>
+          <g fill="var(--numbers)">
+            <text class="dock-number" font-size="29" x="139" y="181" transform="rotate(-4 139 181)"></text>
+            <text class="dock-number" font-size="26" opacity=".37" transform="translate(212 140) scale(-1 1) rotate(4)"></text>
+            <text x="249" y="238" font-size="15">N<tspan x="249" dy="14">Z</tspan></text>
+          </g>
+          <path fill="#86adba" fill-opacity=".77" stroke="white" d="M201 225h37v20h-37z"/>
+          <g stroke="#364453" stroke-width="1" fill="none"><path d="M137 13L79 298M127 125L159 307M116 263L188 268 139 304M219 267L210 305 225 266M283 266L240 305"/></g>
+          <path d="M136 13L114 307M115 266L295 264" stroke="#283640" stroke-width="5"/>
+          <path d="M135 13L113 305M115 265L295 263" stroke="#c9c3ad" stroke-width="2.5"/>
+          <path d="M317 300L349 297 348 342 329 343Z" fill="#c9a36c" stroke="#273d49"/>
+          <path d="M346 301L241 288" stroke="#30383d" stroke-width="4"/>
+          <path d="M72 298Q202 312 331 299L325 335Q210 348 89 335Z" fill="url(#dock-side)" stroke="#345564" stroke-width="1.2"/>
+          <path d="M73 298Q205 313 331 299" fill="none" stroke="var(--rail)" stroke-width="5"/>
+          <path d="M73 296Q205 311 331 297" fill="none" stroke="#efd5a1" stroke-width="1.8"/>
+          <g id="dock-tom">
+            <text x="98" y="327" fill="#ad1e23" font-size="21">9</text>
+            <text x="146" y="322" fill="#122739" font-size="8">GFS CLUB BOAT</text>
+            <image id="dock-badge" x="223" y="305" width="99" height="25" transform="rotate(-3 275 317)"/>
+          </g>
+          <text id="dock-name" x="206" y="330" text-anchor="middle" font-size="20" font-style="italic"></text>
+        </g>
+        <use href="#dock-profile" transform="translate(0 510) scale(1 -.5)" filter="url(#dock-wake)" opacity=".36"/>
+      </svg>
+      <button id="choose-boat" aria-haspopup="dialog" aria-controls="boatyard">
+        <span><small>Your Sabot</small><span id="current-boat"></span></span>
+        <span class="change-boat">Change boat <span aria-hidden="true">→</span></span>
+      </button>
     </div>
-    <button id="choose-boat" aria-haspopup="dialog" aria-controls="boatyard">
-      <span class="boat-badge"></span>
-      <span>Choose boat<small id="current-boat"></small></span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
-    </button>
   </main>
   <dialog id="boatyard" aria-labelledby="fleet-heading">
     <div class="boat-stage">
@@ -78,7 +116,9 @@
     <details open><summary>How to sail</summary>
       <p class="lesson-help">Follow the yellow controls one at a time. Turn right, straighten up, then let the sail out until it fills.</p>
       <p class="race-help">Start between the yellow buoys. Keep each orange buoy on your right as you turn. Only the chequered line counts as the finish.</p>
-      <p>The red flag flies where the wind blows. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
+      <p>The stripes on the red ribbon point the way the wind blows. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
+      <p>Watch the blue trails bend around the sail. That turn creates lift. Part of it pulls you forward. Sailing straight downwind, the wind pushes you along instead.</p>
+      <p>The longer the green arrow, the harder the sail drives your boat. Hold a fast pace to turn it gold!</p>
       <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
         <dt>← →</dt><dd>Steer left or right. Tap C to go straight.</dd>
@@ -100,6 +140,22 @@
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g id="sail-streams" stroke="#79ffff">
+      <path/><path/>
+    </g>
+    <g id="boat-drive">
+      <g id="drive-arrow">
+        <path id="drive-line" stroke-width="5"/>
+        <path d="M-14 -10 0 0 -14 10 -11 0Z" stroke-width="2"/>
+      </g>
+      <g id="boat-pace">
+        <text y="7"></text>
+        <g id="pace-stars">
+          <path d="M-51 -9l3 7 7 1-5 5 1 7-6-3-7 3 1-7-5-5 8-1Z M43 -9q7 0 8-9 1 9 8 9-7 1-8 9-1-8-8-9Z"/>
+          <path id="pace-rays" d="M-42 -20l-7 -8 M-26 -24l-3 -10 M26 -24l3 -10 M42 -20l7 -8 M-40 20l-8 7 M40 20l8 7" stroke-width="4"/>
+        </g>
+      </g>
+    </g>
     <g id="airflow">
       <path d="M-102 0H0 M-13 -10L0 0L-13 10" stroke="#ecffff" stroke-width="5"/>
       <path id="gust" d="M-110 -12H-25 M-95 12H-23" stroke="#87ffff" stroke-width="3.5" stroke-dasharray="20 13"/>
@@ -122,7 +178,7 @@
     <div class="card"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></div>
     <div class="card"><span class="label" id="place-label">Place</span><span class="value" id="race-place">4 boats</span></div>
     <div class="card"><span class="label" id="clock-label">Time</span><span class="value" id="clock">0:00</span></div>
-    <div class="card"><span class="label">Speed kn</span><span class="value" id="speed">0.0</span></div>
+    <div class="card" id="speed-card"><span class="label">Speed kn</span><span class="value" id="speed">0.0</span></div>
     <div class="card" id="wind-card">
       <svg id="wind-arrow" viewBox="-20 -20 40 40" aria-hidden="true">
         <path d="M0 -16 L0 14 M-7 6 L0 15 L7 6" stroke="#0f2430" stroke-width="3.5" fill="none" stroke-linecap="round"/>
