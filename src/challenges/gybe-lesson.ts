@@ -9,6 +9,8 @@ const BROAD = 140;
 const ROUNDING = 6;
 /** The turn must start with the buoy within this many metres of level with the boat, along the reach. */
 const ABEAM = 2.5;
+/** At the gybe itself the boat may be at most this far past the buoy along the reach (metres). */
+const PAST = 3.5;
 /** How far round the buoy (degrees, seen from the buoy) the boat must go, with the buoy inside the turn. */
 const SWEEP = 90;
 
@@ -89,6 +91,8 @@ export const gybeLesson: Challenge = {
         if (i === 0 && ahead <= 1.5 && distance(boat.x, boat.z, buoy) <= 5.5)
           return { collect: "The buoy's beside you. Time to gybe round it!" };
         if (i === 1 && boat.sheet <= 0.5) return { collect: "Sheet's in. Now turn your stern toward the wind." };
+        // A turn that settles back onto the reach doesn't count: the next one has to qualify again.
+        if (turning && !gybed && side * difference(boat.heading, first) < 5) turning = false;
         // Steering on the approach doesn't count: the turn is the first big change of heading near the buoy.
         if (i >= 1 && !turning && !gybed && distance(boat.x, boat.z, buoy) <= ROUNDING * 2 &&
           side * difference(boat.heading, first) > 10) {
@@ -106,6 +110,10 @@ export const gybeLesson: Challenge = {
           // The gybe has to be the rounding: close to the buoy, not somewhere out on the reach.
           if (distance(boat.x, boat.z, buoy) > ROUNDING)
             return { fail: "You gybed, but away from the buoy. Gybe as you round it. Press R to try again." };
+          // Whatever came before, the stern crosses the wind as the boat goes round, not after sailing on past.
+          if (ahead < -PAST)
+            return { fail: "You'd sailed on past the buoy before you gybed. Turn as the buoy comes level with you. " +
+              "Press R to try again." };
           gybed = true;
         }
         if (side * sweep < -SWEEP)

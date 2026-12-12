@@ -37,10 +37,11 @@ export function tacker(skip?: "cross" | "tack" | "gybe"): LessonPlan {
 /**
  * `past` sheets in but never turns, sailing on past the buoy. `outside` comes level with the buoy two metres on
  * the wrong side of it, so the buoy is outside the turn, then gybes as usual. `late` brushes past the buoy and
- * holds the reach for two more seconds before gybing as usual.
+ * holds the reach for two more seconds before gybing as usual. `feint` comes in a little outside the buoy, starts
+ * to turn, settles back onto the reach for two seconds, then gybes.
  */
-export function gyber(skip?: "sheet" | "cross" | "past" | "outside" | "late"): LessonPlan {
-  let held = 0;
+export function gyber(skip?: "sheet" | "cross" | "past" | "outside" | "late" | "feint"): LessonPlan {
+  let held = 0, feint = 0;
   const tap = tapper();
   return { keys(run) {
     const s = side(run);
@@ -50,6 +51,14 @@ export function gyber(skip?: "sheet" | "cross" | "past" | "outside" | "late"): L
       const wrong = { x: buoy.x + inside.x * 2, z: buoy.z + inside.z * 2 };
       const boat = run.state.boat;
       return [...helm(run, bearingTo(boat.x, boat.z, wrong), false), ...(run.index === 1 ? ["ArrowUp" as Key] : [])];
+    }
+    if (skip === "feint" && run.index <= 2 && feint < 54 + 125) {
+      const buoy = run.course.buoy!, reach = wrap(from(run) + s * 140), out = unit(wrap(reach - s * 90));
+      const boat = run.state.boat;
+      if (run.index === 0) return helm(run, bearingTo(boat.x, boat.z, { x: buoy.x + out.x * 1.8, z: buoy.z + out.z * 1.8 }), true);
+      if (run.index === 1) return [...helm(run, reach, false), "ArrowUp"];
+      feint++;
+      return feint <= 54 ? [s > 0 ? "ArrowRight" : "ArrowLeft"] : helm(run, reach, false);
     }
     if (skip === "late" && run.index <= 2 && held < 120) {
       const buoy = run.course.buoy!, reach = wrap(from(run) + s * 140), along = unit(reach);

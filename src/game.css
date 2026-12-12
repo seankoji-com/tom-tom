@@ -334,10 +334,10 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 @media(max-height:550px) and (orientation:landscape){
   #lab,#balance{top:58px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
   #balance{grid-template-columns:120px 1fr}
-  /* One vertical anchor, so the coach line keeps its own height at every landscape width. */
-  .touch.coached #message{top:126px;bottom:auto}
-  /* A prediction sits where the coach line goes, between the pads and under the readouts it asks about. */
-  .coached #predict{top:126px;width:calc(100% - 300px);padding:8px 10px}
+  /* The coach line and a prediction sit low between the pads, clear of the boat in both views. One vertical anchor,
+     so the line keeps its own height at every landscape width. */
+  .touch.coached #message{top:auto;bottom:16px}
+  .coached #predict{top:auto;bottom:12px;width:calc(100% - 300px);padding:8px 10px}
   .coached #predict p{font-size:13px;margin-bottom:6px}
   .coached .predict-row{gap:6px;margin-bottom:4px}
   .coached .predict-row button{padding:5px 8px;font-size:12px}

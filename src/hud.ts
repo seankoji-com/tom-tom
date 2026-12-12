@@ -224,8 +224,10 @@ export function syncHud(
       const instruction = c.stepInfo?.line ?? "";
       return before && before !== instruction ? before + " " + instruction : instruction;
     }
+    // An open question has the screen to itself. The clock is held while it's open, so the last line comes back
+    // once it's answered or skipped.
+    if (c.question && c.stars === null) return "";
     if (state.tick < c.lineUntil || c.stars !== null) return c.line;
-    if (c.question) return "";
     return c.course.hint(c.index) || (guided ? c.stepInfo?.line ?? "" : "Next: " + (c.stepInfo?.name ?? ""));
   };
   let tip = prompt?.line ?? (coached ? coachTip() : challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :

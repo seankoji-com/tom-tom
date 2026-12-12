@@ -77,6 +77,14 @@ describe("coached lessons", () => {
     }
   });
 
+  it("gybe lesson: starting a turn, settling back on the reach and gybing late does not count", () => {
+    for (const s of sides) for (const guided of [true, false]) {
+      const { run } = sailLesson(gybeLesson, gyber("feint"), { side: s, guided }, 60 * 90);
+      expect(run.stars).toBe(0);
+      expect(run.line).toMatch(/past the buoy before you (turned|gybed)|without gybing|outside your turn/);
+    }
+  });
+
   it("gybe lesson: sailing on past the buoy without gybing fails", () => {
     for (const s of sides) {
       const { run } = sailLesson(gybeLesson, gyber("past"), { side: s, guided: false }, 60 * 90);
