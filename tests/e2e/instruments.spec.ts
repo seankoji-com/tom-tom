@@ -13,7 +13,7 @@ test("wind travels towards the rig and the boom asks for the correct sheet input
   expect(flow).toBeGreaterThan(0);
   await expect(page.locator("#trim-cue")).toBeHidden();
   await expect(page.locator("#sail-streams")).toBeVisible();
-  const phase = () => page.locator("#sail-streams").getAttribute("stroke-dashoffset");
+  const phase = () => page.locator("#airflow").getAttribute("d");
   const firstPhase = await phase();
   await expect.poll(phase).not.toBe(firstPhase);
   await page.keyboard.down("ArrowDown");
@@ -41,7 +41,18 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(star).toBeVisible({ timeout: 30000 });
   await expect(page.locator("#speed-card")).toHaveClass(/fast/);
   await expect(page.locator("#boat-pace")).toHaveText(/4\.\d kn/);
-  await expect(page.locator("#sail-streams")).toHaveAttribute("stroke-dashoffset", "0");
+  const wind = page.locator("#airflow");
+  const row = await wind.getAttribute("d");
+  expect(row?.match(/M/g)?.length).toBeGreaterThan(1);
+  await expect(page.locator("#sail-force")).toHaveText("Lift");
+  await expect(page.locator("#outside-air")).toBeVisible();
+  await expect(page.locator("#inside-air")).toBeVisible();
+  // The rig can still move, but reduced motion freezes the incoming arrows.
+  const tick = await page.evaluate(() => window.__tomtom.state().tick);
+  await page.waitForFunction(t => window.__tomtom.state().tick > t + 10, tick);
+  // Clipping may change the head of the row when the camera follows a wave.
+  const lastArrow = (path: string | null) => path?.split("M").at(-1)?.replaceAll("-0.0 ", "0.0 ");
+  expect(lastArrow(await wind.getAttribute("d"))).toBe(lastArrow(row));
   await expect(page.locator("#drive-arrow")).toBeVisible();
   await page.evaluate(() => { window.__tomtom.state().boat.heading = 30; });
   await expect(star).toBeHidden();
@@ -53,6 +64,28 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await page.keyboard.press("r");
   await expect(star).toBeHidden();
   await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
+});
+
+test("a run shows a push from behind and a change of tack reverses the air", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  await page.locator("#sail").click();
+  await page.evaluate(() => { Object.assign(window.__tomtom.state().boat, { heading: 210, sheet: 0.96 }); });
+  await expect(page.locator("#sail-force")).toBeVisible();
+  await expect(page.locator("#sail-force")).toHaveText("Push");
+  // The Push row follows the boat, even as the camera catches up with the turn.
+  const alignment = await page.evaluate(() => {
+    const force = document.querySelector<SVGPathElement>("#sail-force path")!;
+    const tail = force.getPointAtLength(0);
+    const arrow = document.querySelector<SVGPathElement>("#drive-arrow")!.getCTM()!;
+    const shaft = force.getPointAtLength(10);
+    const dx = shaft.x - tail.x, dy = shaft.y - tail.y;
+    return (dx * arrow.a + dy * arrow.b) / (Math.hypot(dx, dy) * Math.hypot(arrow.a, arrow.b));
+  });
+  expect(alignment).toBeGreaterThan(0.98);
+  await page.evaluate(() => { Object.assign(window.__tomtom.state().boat, { heading: 300, sheet: 0.51 }); });
+  await expect(page.locator("#sail-force")).toHaveText("Lift");
+  await expect.poll(() => page.locator("#airflow").evaluate(node => (node as SVGPathElement).getCTM()!.a)).toBeLessThan(0);
+  await expect(page.locator("#inside-air")).toBeVisible();
 });
 
 test("a wrapped race warning leaves the speed beside the boat readable", async ({ page }, info) => {

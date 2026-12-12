@@ -4,13 +4,15 @@ import { boomAngle, sheetForWind, type Boat } from "../sim/boat";
 import { clamp, difference } from "../sim/math";
 import { windToward } from "./frame";
 import { BOOM_LEN, BOOM_Y, MAST_Z } from "./sabot/dims";
+import { chevrons } from "./chevrons";
 import { createPaceGuide } from "./pace-guide";
 
 /** Project the breeze and ideal boom onto the player's rig, including camera
  * lag, roll and heel. All positions are CSS pixels, independent of render DPR. */
 export function createSailGuide() {
   const svg = document.querySelector<SVGSVGElement>("#sail-guide")!;
-  const flow = svg.querySelector("#airflow")!, gust = svg.querySelector("#gust")!;
+  const flow = svg.querySelector("#airflow")!;
+  const air = chevrons(34, 19), lift = chevrons(22);
   const speed = svg.querySelector("#air-speed")!, knots = speed.querySelector("text")!;
   const cue = svg.querySelector("#trim-cue")!, target = cue.querySelector("#boom-target")!;
   const pointer = cue.querySelector("#trim-pointer")!, action = cue.querySelector("#trim-action")!;
@@ -18,7 +20,10 @@ export function createSailGuide() {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const p = new Vector3(), source = new Vector3(), mast = new Vector3();
   const streams = svg.querySelector("#sail-streams")!;
-  const trails = streams.querySelectorAll("path");
+  const outside = svg.querySelector("#outside-air")!, inside = svg.querySelector("#inside-air")!;
+  const force = streams.querySelector("#sail-force")!;
+  const forceArrows = force.querySelector("path")!;
+  const forceLabel = force.querySelector("text")!;
   const pace = createPaceGuide(svg);
   let phase = 0, lastTime = 0;
 
@@ -33,15 +38,15 @@ export function createSailGuide() {
       camera.updateMatrixWorld();
       sail.mesh.updateWorldMatrix(true, false);
     }
-    pace(boat, view.group, camera, scale, enabled && started && coach);
-    if (!enabled) return;
-    // Integrate the breeze: a gust speeds the dashes up without jumping
-    // their position. The lower panel leaves the two yarns unobscured.
-    phase = reduced.matches ? 0 : (phase + clamp(time - lastTime, 0, 0.25) * boat.wind * 10) % 330;
+    // The wrap must span whole spacings for both kinds of arrows. Integrate
+    // wind changes instead of letting gusts jump the arrows along the sail.
+    phase = reduced.matches ? 0 : (phase + clamp(time - lastTime, 0, 0.25) * boat.wind * 6) % 374;
     lastTime = time;
+    const bowAngle = pace(boat, view.group, camera, scale, enabled && started && coach, phase);
+    if (!enabled) return;
     const relative = difference(boat.heading, boat.from);
     const run = Math.abs(relative) > 145;
-    const panel = run ? 0.42 : 0.16;
+    const panel = run ? 0.32 : 0.14;
     sail.pointAt(run ? 0.42 : 0, panel, mast);
     windToward(boat.from, source).negate().add(mast).project(camera);
     mast.project(camera);
@@ -67,9 +72,11 @@ export function createSailGuide() {
     const roomY = (dy > 0 ? ay : bottom - ay) - 20 * scale;
     const length = Math.max(0, Math.min(151 * scale, roomX / Math.max(0.001, Math.abs(dx)), roomY / Math.max(0.001, Math.abs(dy))));
     speed.setAttribute("display", length < 78 * scale ? "none" : "inline");
-    const arrow = clamp((length - 42 * scale) / 109, 0.28, scale);
-    flow.setAttribute("transform", `translate(${ax} ${ay}) rotate(${angle * 180 / Math.PI}) scale(${arrow} ${scale})`);
-    gust.setAttribute("stroke-dashoffset", String(-phase));
+    flow.setAttribute("transform", `translate(${ax} ${ay}) rotate(${angle * 180 / Math.PI}) scale(${scale})`);
+    const reach = Math.max(46, length / scale - 38);
+    air.start(-reach, 0, reach + phase);
+    air.line(0, 0);
+    flow.setAttribute("d", air.path());
     speed.setAttribute("transform", `translate(${ax - length * dx} ${ay - length * dy}) scale(${scale})`);
     const label = Math.round(boat.wind) + " kn";
     if (knots.textContent !== label) knots.textContent = label;
@@ -78,27 +85,71 @@ export function createSailGuide() {
     const drawing = state === "drawing";
     streams.setAttribute("display", drawing ? "inline" : "none");
     if (drawing) {
-      // The dotted tracers follow the moving belly, then leave along the
-      // trailing edge. On a run the breeze hits the face and spills either way.
+      // Draw in scaled pixels relative to the luff. Exaggerate the separation
+      // of the two faces: the chase camera sees the sail section almost edge-on.
+      streams.setAttribute("transform", `translate(${x} ${y}) scale(${scale})`);
+      const sx = (ax - x) / scale, sy = (ay - y) / scale;
       sail.pointAt(run ? 0 : 0.42, panel, p).project(camera);
-      const bx = (1 + p.x) * width / 2, by = (1 - p.y) * height / 2;
+      const bx = (p.x - mast.x) * width / (2 * scale), by = (mast.y - p.y) * height / (2 * scale);
       sail.pointAt(1, panel, p).project(camera);
-      const ex = (1 + p.x) * width / 2, ey = (1 - p.y) * height / 2;
-      streams.setAttribute("stroke-width", String(scale * (2 + boat.drive)));
-      streams.setAttribute("stroke-dasharray", `${12 * scale} ${10 * scale}`);
-      streams.setAttribute("stroke-dashoffset", String(-phase * scale));
-      for (let i = 0; i < 2; i++) {
-        const spread = (i ? 1 : -1) * scale * (5 + 5 * boat.drive);
-        const start = `M${ax + dx * 5} ${ay + dy * 5}`;
-        if (run) {
-          const tx = i ? ex : bx, ty = i ? ey : by;
-          trails[i].setAttribute("d", `${start} Q${x} ${y} ${tx + (tx - x) * 0.35} ${ty + dy * scale * 14}`);
-        } else {
-          const tailX = ex + (ex - bx) * 0.6, tailY = ey + (ey - by) * 0.6;
-          trails[i].setAttribute("d", `${start} C${x} ${ay} ${x} ${y + spread} ${bx} ${by + spread}
-            Q${ex} ${ey + spread * 0.6} ${tailX} ${tailY + spread * 0.3}`);
+      const ex = (p.x - mast.x) * width / (2 * scale), ey = (mast.y - p.y) * height / (2 * scale);
+      const side = relative < 0 ? -1 : 1;
+      let fx = 0, fy = 0;
+      if (run) {
+        // Behind the boat the breeze strikes the middle and spills out both edges.
+        for (const edge of [outside, inside]) {
+          const tx = edge === outside ? ex : bx, ty = edge === outside ? ey : by;
+          air.start(sx, sy, phase, edge === inside ? 32 : 0);
+          air.curve(0, 0, tx * 0.55, ty * 0.55, tx * 1.3, ty * 1.3 + dy * 14);
+          edge.setAttribute("d", air.path());
         }
+      } else {
+        const chord = Math.max(1, Math.hypot(ex, ey));
+        const nx = side * ey / chord, ny = -side * ex / chord;
+        const bend = clamp(chord * 0.14, 9, 20) * boat.drive;
+        // Pass either side of the moving belly. Smooth joins keep the air
+        // moving along the cloth and carry the exit tangent past the leech.
+        const stream = (offset: number, outer: boolean) => {
+          const mx = bx + nx * offset, my = by + ny * offset;
+          const ox = ex - bx - nx * bend, oy = ey - by - ny * bend;
+          // Only add the second row where the two streams are far enough apart.
+          air.start(sx, sy, phase, outer ? 0 : Math.hypot(sx, sy) + 15);
+          air.curve(sx + dx * 24, sy + dy * 24, mx - ex * 0.32, my - ey * 0.32, mx, my);
+          // One row continues out into the wake after the streams reunite.
+          if (outer) {
+            air.curve(mx + ex * 0.32, my + ey * 0.32, ex - ox * 0.36, ey - oy * 0.36, ex, ey);
+            air.line(ex + ox * 0.57, ey + oy * 0.57);
+          } else {
+            air.line(mx + (ex - bx) * 0.55, my + (ey - by) * 0.55);
+          }
+          return air.path();
+        };
+        outside.setAttribute("d", stream(bend + 9, true));
+        inside.setAttribute("d", stream(-10, false));
+        fx = bx + nx * (bend + 21) + ex * 0.1;
+        fy = by + ny * (bend + 21) + ey * 0.1;
       }
+
+      // A teaching diagram: lift is across the incoming arrow, toward the
+      // bow. On a run show the forward push along the keel, clear of the
+      // wind spilling sideways off the sail.
+      const ux = run ? Math.cos(bowAngle) : side * dy;
+      const uy = run ? Math.sin(bowAngle) : -side * dx;
+      if (run) {
+        // Start a little towards the leech so the row clears the sail number.
+        fx = ex * 0.42 + ux * 22;
+        fy = ey * 0.42 + uy * 22;
+      }
+      const pull = (run ? 32 : 20) + 33 * boat.drive;
+      const hx = fx + ux * pull, hy = fy + uy * pull;
+      force.setAttribute("display", coach && started && boat.drive > 0.12 ? "inline" : "none");
+      lift.start(fx, fy, phase);
+      lift.line(hx, hy);
+      forceArrows.setAttribute("d", lift.path());
+      forceLabel.setAttribute("x", String(hx + ux * 23));
+      forceLabel.setAttribute("y", String(hy + uy * 16 + 6));
+      const caption = run ? "Push" : "Lift";
+      if (forceLabel.textContent !== caption) forceLabel.textContent = caption;
     }
     const help = coach && state !== "drawing";
     cue.setAttribute("display", help ? "inline" : "none");

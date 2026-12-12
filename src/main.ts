@@ -22,6 +22,7 @@ import { cockpitAt, sailorModel } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures } from "./render/sabot/sailor-asset";
 import { createSpray } from "./render/spray";
+import { createWisps } from "./render/wisps";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import {
@@ -375,6 +376,8 @@ let renderMs = 0;
 let lastShownTick = 0;
 const guide = document.querySelector<HTMLElement>("#guide")!;
 const sailGuide = createSailGuide();
+const wisps = createWisps(world.scene);
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const projected = new Vector3();
 function frame(now: number) {
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
@@ -483,8 +486,9 @@ function frame(now: number) {
   });
   jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
-  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0,
-    !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover,
+  const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
+  wisps(waterFrame, showWind && !reducedMotion.matches && !document.body.classList.contains("feel"));
+  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0, showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2), guide.hidden ? null : projected);
   for (const bob of world.markBobs) {
     bob.mesh.visible = !preview && !ladder.run;
