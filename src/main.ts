@@ -10,10 +10,10 @@ import { bindVoice } from "./coach/voice";
 import { bindGhost } from "./ghost/ghost";
 import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
-import { bindKeyboard, bindTouch, type InputSink } from "./input";
+import { bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
 import { bindFeelMode, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, type BoatView } from "./render/boat";
-import { ChaseCamera, debugView, frameSabot } from "./render/camera";
+import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
 import { toWorld, type Quality } from "./render/frame";
@@ -249,6 +249,7 @@ ladder = bindLadder({
   launched() {
     showDock(false);
     jump = true;
+    viewChoice = null;
     review.close(); voice.clear(); sound.reset(); chase.reset(displayedRace().boat); hudClock = Infinity;
   },
   changed() {
@@ -263,6 +264,28 @@ ladder = bindLadder({
     sound.reset(); voice.clear(); chase.reset(race.boat); hudClock = Infinity;
   },
 }, params.get("unlockClub") === "1");
+
+/**
+ * Coach lessons can be watched from above (heading and wind) or close behind (boom and sailor). Each step
+ * suggests one until the player picks with O or the view button; the pick then holds for the run.
+ */
+let viewChoice: "overhead" | "close" | null = null;
+const viewButton = document.querySelector<HTMLButtonElement>("#view-toggle")!;
+function lessonView() {
+  const run = ladder?.run;
+  if (!run?.coached) return "close";
+  return viewChoice ?? run.stepInfo?.view ?? "close";
+}
+function toggleView() {
+  if (!ladder.run?.coached || ladder.menu) return;
+  viewChoice = lessonView() === "overhead" ? "close" : "overhead";
+  viewButton.blur();
+}
+viewButton.addEventListener("click", toggleView);
+window.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.key.toLowerCase() !== "o" || optionsPanel.open) return;
+  toggleView();
+});
 
 function launchRace(club: boolean) {
   if (club && !ladder.club) { ladder.showMenu(); return; }
@@ -429,11 +452,24 @@ function frame(now: number) {
   const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
   lastShownTick = shown.tick;
   const heading = review.orbitHeading();
+  const overhead = !preview && heading === undefined && !debugCam && lessonView() === "overhead";
+  // The compass heading at the top of the overhead picture, so the HUD's wind arrow agrees with the screen.
+  let overheadUp: number | undefined;
+  // The label also changes with touch controls, which drop the key name.
+  const viewLabel = controlNames(overhead ? "Close view (O)" : "From above (O)");
+  if (viewButton.textContent !== viewLabel) {
+    viewButton.setAttribute("aria-pressed", String(overhead));
+    viewButton.textContent = viewLabel;
+  }
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
     chase.update(shown.boat, dt, rivals);
+    if (overhead) {
+      overheadUp = ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from;
+      overheadView(chase.camera, shown.boat, overheadUp);
+    }
     // A little space beside the mast keeps the next mark visible over the bow.
-    if (!debugCam) {
+    else if (!debugCam) {
       // On narrow screens leave room for the boom to swing out on either tack.
       const offset = Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7);
       const portrait = Math.max(0, 1 - chase.camera.aspect);
@@ -454,7 +490,7 @@ function frame(now: number) {
   const line = route?.line;
   startRibbon.visible = racing && shown.boat.phase === 0;
   finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
-  const goal = ladder.run ? ladder.run.target : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
+  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
   guide.hidden = true;
   if (!preview && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();
@@ -505,7 +541,7 @@ function frame(now: number) {
 
   hudClock += dt;
   if (!preview && hudClock > 0.075) {
-    syncHud(shown, heading ?? chase.heading, best, {
+    syncHud(shown, heading ?? overheadUp ?? chase.heading, best, {
       coachLine: coach.active?.say, logbook: shown.mode === "finished" ? moments.summary() : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
     });
     hudClock = 0;

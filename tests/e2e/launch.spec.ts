@@ -51,7 +51,7 @@ test("the first sail waits for each control, then offers a race with a real paus
   await page.waitForTimeout(500);
   expect(await tick()).toBe(waiting);
   await page.locator("#skills").click();
-  await page.locator(".fleet-link").click();
+  await page.locator(".fleet-link", { hasText: "Spot the sail" }).click();
   await page.keyboard.press("r");
   await expect(page.locator(".fleet-choices")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -137,7 +137,7 @@ test("spot all ten club sails without starting the race or changing ladder stars
   await page.goto("/?quality=" + info.project.name + "&touch=1");
   await expect(page.locator("#ladder-open")).toHaveAccessibleName("River ladder, 0 stars");
   await page.locator("#ladder-open").click();
-  await page.locator(".fleet-link").click();
+  await page.locator(".fleet-link", { hasText: "Spot the sail" }).click();
   const dialog = page.locator("#river-dialog");
   const seen = new Set<string>();
   for (let i = 0; i < 10; i++) {

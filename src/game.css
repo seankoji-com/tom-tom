@@ -271,3 +271,84 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #credit{font-size:8px}
   .touch #message{font-size:13px;bottom:174px}
 }
+
+/* Coach lessons: no clock, a camera switch, and each lesson's own panel. */
+.coached #top .card:nth-child(3){display:none}
+#view-toggle,#lab,#balance,#pads-wind{display:none}
+.coached #view-toggle{display:block;top:290px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;font-size:14px}
+.coached #view-toggle[aria-pressed=true]{background:#ffcf2c;color:var(--ink)}
+.feel.coached #view-toggle{top:127px}
+.coached #bearing:empty{display:none}
+@media(min-width:951px) and (min-height:650px){
+  .coached #view-toggle{top:calc(142px + 190 * var(--gauge));font-size:calc(15 * var(--gauge))}
+}
+.wind-lab #lab,.balance #balance{display:grid}
+#lab,#balance{top:88px;left:16px;padding:10px 14px;gap:6px;width:min(300px,calc(100% - 170px))}
+.lab-row{display:grid;gap:2px}
+.lab-row .label,#balance-text{font-size:12px}
+.lab-row strong{font-size:17px}
+.lab-bar{display:block;height:8px;border-radius:4px;background:#d8e7eb;overflow:hidden}
+.lab-bar span{display:block;height:100%;width:0;background:var(--blue)}
+#lab-boat-bar{background:#068267}
+#balance svg{width:100%;font-size:9px;text-anchor:middle;fill:var(--ink)}
+#balance .sea{stroke:#087ab9;stroke-width:2.5}
+#balance .hull{fill:#fffef7;stroke:var(--ink);stroke-width:2}
+#balance .mast,#balance .bow-tag{stroke:var(--ink);stroke-width:2.5}
+#balance .sailor{fill:#d7452b;stroke:none}
+#balance .wave{fill:none;stroke:#087ab9;stroke-width:3}
+#predict{top:30%;left:50%;transform:translateX(-50%);pointer-events:auto;padding:14px 18px;text-align:center;width:min(440px,calc(100% - 24px));z-index:4}
+#predict p{margin:0 0 10px;font-weight:900;font-size:17px}
+.predict-row{display:flex;gap:10px;justify-content:center;margin-bottom:8px}
+.predict-row button{background:var(--gold);border:2px solid var(--ink);border-radius:14px;padding:8px 14px;font-weight:900;box-shadow:0 3px var(--ink)}
+#predict-skip{font-size:13px;text-decoration:underline}
+/* The wind lab trims and balances the boat itself, so its wind pads take the weight pads' place. */
+.touch.wind-lab #pads-weight{display:none}
+.touch.wind-lab #pads-wind{display:grid;grid-template-columns:repeat(2,var(--pad));grid-template-rows:repeat(2,var(--pad));
+  left:10px;bottom:calc(var(--pad) / 2 + 23px)}
+.touch.wind-lab #lab kbd{display:none}
+#pads-wind .pad{font-size:12px}
+/* Below 690 px the wind card drops under the top bar; keep the lesson panel clear of it. */
+@media(max-width:690px){#lab,#balance{top:124px}}
+/* Phones held upright: the view button sits beside the wind readout, against the wind clock; the lesson panel
+   goes under the bearing cue. The middle stays clear for the boat and the bottom for the instruction and pads. */
+@media(max-width:640px) and (orientation:portrait){
+  #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
+  .coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  /* A prediction goes under the readouts it asks about. */
+  .coached #predict{top:298px}
+}
+/* Short portrait phones: the bearing cue moves under the wind readout (which drops lower when a long lesson title
+   wraps), and the panel tightens up under it. */
+@media(max-width:640px) and (max-height:700px) and (orientation:portrait){
+  .coached #bearing{top:110px}
+  #lab,#balance{top:140px;padding:5px 8px;gap:2px}
+  .lab-row .label,#balance-text{font-size:10px;line-height:1.15}
+  .lab-row strong{font-size:13px;line-height:1.15}
+  .lab-bar{height:4px}
+  #balance svg{height:48px}
+  .coached #predict{top:228px;padding:8px 10px}
+  .coached #predict p{font-size:14px;margin-bottom:6px}
+}
+/* Phones on their side: the panel runs across under the top bar, its two halves side by side, and the view button
+   sits beside the sound and pause buttons. */
+@media(max-height:550px) and (orientation:landscape){
+  #lab,#balance{top:58px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
+  #balance{grid-template-columns:120px 1fr}
+  /* The coach line and a prediction sit low between the pads, clear of the boat in both views. One vertical anchor,
+     so the line keeps its own height at every landscape width. */
+  .touch.coached #message{top:auto;bottom:16px}
+  .coached #predict{top:auto;bottom:12px;width:calc(100% - 300px);padding:8px 10px}
+  .coached #predict p{font-size:13px;margin-bottom:6px}
+  .coached .predict-row{gap:6px;margin-bottom:4px}
+  .coached .predict-row button{padding:5px 8px;font-size:12px}
+  .lab-row .label,#balance-text{font-size:10px}
+  .lab-row strong{font-size:12px}
+  .coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  /* A two-word point of sail under the dial would reach the helm pads. */
+  .touch.coached #windclock{top:54px;transform:scale(.86);transform-origin:top right}
+  /* Coach lines run long: keep them between the two sets of pads. */
+  .touch.coached #message{max-width:calc(100% - 300px)}
+}
+
+/* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
+.coached #trim-pointer,.coached #trim-action{display:none}

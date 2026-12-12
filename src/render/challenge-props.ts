@@ -69,6 +69,8 @@ export function createChallengeProps(scene: Scene, heightAt: (x: number, z: numb
       mesh.setColorAt(mesh.count++, tint.setHex(color));
     }
     if (run.course.buoy) put(buoys, run.course.buoy, 0.37, 0xff632b, 0, 0, 1.6);
+    // A lesson's next mark is yellow, so it reads apart from the orange turning buoy.
+    for (const mark of run.course.buoys ?? []) put(buoys, mark, 0.37, 0xffcb27, 0, 0, 1.6);
     for (let i = run.index; i < run.course.targets.length; i++) {
       const t = run.course.targets[i], active = i === run.index;
       const color = active ? 0xffcb27 : 0x46a6ae;
