@@ -161,7 +161,7 @@ test("a guided checkpoint keeps its instruction on screen while it waits, even w
   expect(errors).toEqual([]);
 });
 
-for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 568, height: 320 }]) {
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 568, height: 320 }, { width: 844, height: 390 }]) {
   const size = viewport.width + "x" + viewport.height;
   test.describe("on a phone, " + size, () => {
     test.use({ hasTouch: true, viewport });
@@ -201,6 +201,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
         const middle = { left: width * 0.3, right: width * 0.7, top: height * 0.4, bottom: height * 0.7 };
         const hits = (a: typeof middle, b: typeof middle) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         for (const b of boxes.filter(b => b.id === "#lab" || b.id === "#balance")) expect(hits(b, middle), name + ": " + b.id + " covers the boat").toBe(false);
+        // The coach line keeps its own height (a few lines), never stretched between two anchors.
+        for (const b of boxes.filter(b => b.id === "#message")) expect(b.bottom - b.top, name + " #message height").toBeLessThan(110);
         boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
           expect(hits(a, b), name + ": " + a.id + " overlaps " + b.id).toBe(false);
         }));
@@ -235,6 +237,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.locator('[data-lesson="wind-lab"]').click();
       await page.getByRole("button", { name: "Guided" }).click();
       await expect(page.locator("#predict")).toBeVisible();
+      await fits("wind lab question", ["#predict", "#lab"]);
       await shot("wind-lab-predict");
       await page.locator("#predict-b").tap();
       await expect(page.locator("#predict")).toBeHidden();

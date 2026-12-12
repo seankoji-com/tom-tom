@@ -65,7 +65,15 @@ describe("coached lessons", () => {
     for (const s of sides) for (const guided of [true, false]) {
       const { run } = sailLesson(gybeLesson, gyber("outside"), { side: s, guided }, 60 * 90);
       expect(run.stars).toBe(0);
-      expect(run.line).toMatch(/outside of your turn|didn't go round/);
+      expect(run.line).toMatch(/outside of your turn|outside your turn|didn't go round|before you turned/);
+    }
+  });
+
+  it("gybe lesson: turning only after sailing on past the buoy does not count as rounding it", () => {
+    for (const s of sides) {
+      const { run } = sailLesson(gybeLesson, gyber("late"), { side: s, guided: false }, 60 * 90);
+      expect(run.stars).toBe(0);
+      expect(run.line).toMatch(/past the buoy before you turned|without gybing/);
     }
   });
 

@@ -7,6 +7,8 @@ import { heading, launch, offset, origin, type Challenge, type LessonStep } from
 const BROAD = 140;
 /** The gybe has to happen this close to the buoy (metres) to count as rounding it. */
 const ROUNDING = 6;
+/** The turn must start with the buoy within this many metres of level with the boat, along the reach. */
+const ABEAM = 2.5;
 /** How far round the buoy (degrees, seen from the buoy) the boat must go, with the buoy inside the turn. */
 const SWEEP = 90;
 
@@ -39,6 +41,8 @@ export const gybeLesson: Challenge = {
     // inside the turn moves this the same way as the turn (positive for side 1); passing it on the outside the
     // other way. Measured over every tick near the buoy, so one awkward frame next to it cannot decide it.
     let sweep = 0, lastBearing: number | null = null;
+    // The turn has to start with the buoy level with the boat, not after sailing on past it.
+    let turning = false;
     const offWind = () => Math.abs(difference(boat.heading, boat.from));
     const steps: LessonStep[] = [
       { name: "Broad reach", view: "close",
@@ -85,6 +89,19 @@ export const gybeLesson: Challenge = {
         if (i === 0 && ahead <= 1.5 && distance(boat.x, boat.z, buoy) <= 5.5)
           return { collect: "The buoy's beside you. Time to gybe round it!" };
         if (i === 1 && boat.sheet <= 0.5) return { collect: "Sheet's in. Now turn your stern toward the wind." };
+        // Steering on the approach doesn't count: the turn is the first big change of heading near the buoy.
+        if (i >= 1 && !turning && !gybed && distance(boat.x, boat.z, buoy) <= ROUNDING * 2 &&
+          side * difference(boat.heading, first) > 10) {
+          turning = true;
+          if (ahead < -ABEAM)
+            return { fail: "You'd sailed on past the buoy before you turned. Start the turn as the buoy comes level " +
+              "with you. Press R to try again." };
+          if (distance(boat.x, boat.z, buoy) > ROUNDING)
+            return { fail: "You turned too far from the buoy. Sail close past it, then turn. Press R to try again." };
+          if (ahead > ABEAM)
+            return { fail: "You turned before you reached the buoy, so it would end up outside your turn. Wait until " +
+              "it's level with you. Press R to try again." };
+        }
         if (gybe === "gybe" && !gybed) {
           // The gybe has to be the rounding: close to the buoy, not somewhere out on the reach.
           if (distance(boat.x, boat.z, buoy) > ROUNDING)

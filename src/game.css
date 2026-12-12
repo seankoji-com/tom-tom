@@ -314,6 +314,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 @media(max-width:640px) and (orientation:portrait){
   #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
   .coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  /* A prediction goes under the readouts it asks about. */
+  .coached #predict{top:298px}
 }
 /* Short portrait phones: the bearing cue moves under the wind readout (which drops lower when a long lesson title
    wraps), and the panel tightens up under it. */
@@ -324,13 +326,21 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .lab-row strong{font-size:13px;line-height:1.15}
   .lab-bar{height:4px}
   #balance svg{height:48px}
+  .coached #predict{top:228px;padding:8px 10px}
+  .coached #predict p{font-size:14px;margin-bottom:6px}
 }
 /* Phones on their side: the panel runs across under the top bar, its two halves side by side, and the view button
    sits beside the sound and pause buttons. */
 @media(max-height:550px) and (orientation:landscape){
-  #lab,#balance{top:52px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
+  #lab,#balance{top:58px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
   #balance{grid-template-columns:120px 1fr}
-  .touch.coached #message{top:118px}
+  /* One vertical anchor, so the coach line keeps its own height at every landscape width. */
+  .touch.coached #message{top:126px;bottom:auto}
+  /* A prediction sits where the coach line goes, between the pads and under the readouts it asks about. */
+  .coached #predict{top:126px;width:calc(100% - 300px);padding:8px 10px}
+  .coached #predict p{font-size:13px;margin-bottom:6px}
+  .coached .predict-row{gap:6px;margin-bottom:4px}
+  .coached .predict-row button{padding:5px 8px;font-size:12px}
   .lab-row .label,#balance-text{font-size:10px}
   .lab-row strong{font-size:12px}
   .coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
