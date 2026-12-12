@@ -16,6 +16,15 @@ function normalise(key: string) {
   return key.length === 1 ? key.toLowerCase() : key;
 }
 
+/** Use the same control names in on-water prompts, briefings and spoken instructions. */
+export function controlNames(line: string) {
+  if (!document.body.classList.contains("touch")) return line;
+  return line.replace("Hold →", "Hold ▶ Helm").replace("Tap C to", "Tap Centre to")
+    .replace("Tap A ", "Tap Port ").replace("Press R for another go.", "Tap Retry.")
+    .replace("Hold ↓ to ease the sheet.", "Hold Ease to let the sail out.")
+    .replace("with ↑", "with Sheet in").replace(/ \([RH]\)$/, "");
+}
+
 export function bindKeyboard(sink: InputSink) {
   const held = new Set<Key>();
   const release = () => {
@@ -23,6 +32,8 @@ export function bindKeyboard(sink: InputSink) {
     held.clear();
   };
   window.addEventListener("keydown", (event) => {
+    if (event.target instanceof Element && event.target.closest("dialog") && event.key.toLowerCase() !== "r" ||
+        (event.key === " " && event.target instanceof HTMLButtonElement)) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const key = normalise(event.key);
     if (key === " ") {

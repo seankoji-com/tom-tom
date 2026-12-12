@@ -20,7 +20,7 @@ export interface World {
   /** The river banks, trees, houses, club and moorings; loads shortly after start-up. */
   environment: Environment;
   /** Keeps the sun's shadow camera centred on the player. */
-  follow(x: number, z: number): void;
+  follow(x: number, z: number, time: number): void;
   markBobs: { mesh: Group; phase: number }[];
 }
 
@@ -49,6 +49,18 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   uniforms.mieCoefficient.value = lighting.mie;
   uniforms.mieDirectionalG.value = 0.82;
   uniforms.sunPosition.value.copy(sunDirection);
+  uniforms.cloudCoverage.value = time === "afternoon" ? 0.61 : 0.54;
+  uniforms.cloudDensity.value = 0.72;
+  uniforms.cloudSpeed.value = 0.000001;
+  if (time === "afternoon") {
+    // Deep blue overhead with a softer band of marine haze above the far bank.
+    sky.material.fragmentShader = sky.material.fragmentShader.replace("#include <colorspace_fragment>", `
+      #include <colorspace_fragment>
+      float blue = smoothstep(0.0, 0.40, direction.y);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.22, 0.58, 0.91),
+        blue * (1.0 - 0.84 * smoothstep(0.78, 0.98, gl_FragColor.r)));
+    `);
+  }
 
   // Environment lighting from the sky so water and sail pick up real reflections.
   const pmrem = new PMREMGenerator(renderer);
@@ -77,7 +89,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     lighting,
     environment,
     markBobs,
-    follow(x, z) {
+    follow(x, z, time) {
+      uniforms.time.value = time;
       const centre = toWorld(x, z);
       sun.target.position.copy(centre);
       sun.position.copy(sunDirection).multiplyScalar(80).add(centre);

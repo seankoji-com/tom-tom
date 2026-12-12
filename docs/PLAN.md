@@ -1,5 +1,11 @@
 # Tom Tom 3D sailing race — plan
 
+## Boat selection at the start
+
+- [x] Check the photos for Upbeat 1490 and Chimpanspeed 7123. Keep faces out of the game assets.
+- [x] Preview all 20 Sabots from the start screen. Remember the chosen boat, keep the same handling and avoid duplicate entries in races.
+- [x] Check the selector on phone and desktop, including keyboard controls, cancelling, reloading, lessons and racing. Run the build, unit tests and launch checks.
+
 Status: READY for M1. Two readiness rounds by Sol 6.2, 2026-12-11 AEDT: round 1 found 3 blocking gaps, and the round 2 re-check found them closed.
 
 ## Goal
@@ -184,6 +190,19 @@ The owner asked for a longer course and a few laps round the buoys.
 - **Review (GPT-6.2 Sol, `c5f577f`), all fixed.** A capsize now rights the boat where it went over, 3 m clear of any buoy, on the same leg: the prototype's reset put it 12 m before its next mark, which after the bottom mark cut a learn race from 133 s to 104 s. Mark-room is decided again when either boat of a pair rounds, so a boat sailing to the other mark no longer owes rule-18 room at the one it left. Progress through a rounding only goes up, so following the arc round a buoy no longer loses a place. Replay notes describe the rounding and leave the tack or gybe to its own moment. The prototype-script generator now records on the prototype's course.
 - **Not checked by a person.** Whether 3 laps (about 4 minutes) is the right length for Toby, and how the bottom mark's tack feels to sail.
 
+## Junior sailing update, 12 December 2026 AEDT
+
+- The launch screen offers an untimed First sail, a two-lap race and the six River ladder challenges. First sail waits for the player to steer to starboard, centre the rudder and ease the sheet. It awards no ladder stars.
+- The race shows where to steer, the sheet range that fills the sail on keyboard, and a tip after each rounding. The finish shows peak speed and the share of the race sailed with a full sail.
+- Sail panels fill at different times after a tack. The mast and foot stay pinned. A replay seek resets hull roll and pitch. Returning from a challenge restores the sailor’s pose. Long races retain up to 256 pose checkpoints.
+- Check the lesson, pause and return controls with `tests/e2e/launch.spec.ts`. Use `tests/e2e/ladder.spec.ts` for the club unlock and `tests/e2e/race.spec.ts` for the two laps. Check the sail and replay in `tests/render.test.ts` and `tests/sailor-replay.test.ts`. Keep the prototype parity test unchanged.
+
+## Lane Cove fleet photos
+
+- Match the ten rigs to the owner’s photos by sail number. Preserve the race roster, including Kekipi for 7043, where the partly obscured hull lettering looks different. The two boats named Need for Speed have different sails. Only 7081 has the photographed yellow numbers.
+- Use cropped photos without faces or embedded thumbnails for **River ladder → Spot the sail**. Show each sail once, let the sailor retry without penalty, and leave the race clock and stars alone. Check this in `tests/e2e/launch.spec.ts`.
+- Keep the existing rival texture sizes. Check the coloured numbers against the sailcloth in `tests/livery.test.ts`, inspect 7116 from both sides and check the walkway from the water with `?debugCam=club`.
+
 ## Open items
 
 Status 2026-12-12: M1–M7 built, merged on `t3/c52fb5fe` and cross-family reviewed; every review's important findings closed. Not pushed.
@@ -193,11 +212,8 @@ Status 2026-12-12: M1–M7 built, merged on `t3/c52fb5fe` and cross-family revie
 - Whether SwordFish's sail number really is 7000 (same as Tom Tom on the club list).
 
 **Deferred (from the last GPT-6.2 Sol re-check of `58b8054`; edge cases, not crashes)**
-1. Scrubbing a paused replay through a capsize can keep the previous hull roll and pitch; restore them on seek (`src/render/boat.ts`).
-2. Returning from a river challenge resets the suspended race's sailor pose; save and restore it across challenge entry and exit (`src/render/pose-track.ts`).
-3. Pose checkpoints in long learn races grow without bound; thin older marks (`src/render/pose-track.ts`).
-4. Changing fore/aft trim still allocates cockpit data per frame.
-5. Hull bob and capsize roll still ease per rendered frame rather than per sim tick.
-6. Sailor hands briefly leave the gear during a capsize and very fast A/D switching (motion limiter); rival sailors never hike fully.
-7. Club races close 90 s after Tom Tom finishes (50 s before the lap course). A slow rival can still be on the run to the line then and score DNF. Revisit if Toby sees many DNFs.
-8. Boat names such as Need for Speed and Luigi are trade marks as words; fine for a family game, check before publishing.
+1. Changing fore/aft trim still allocates cockpit data per frame.
+2. Hull bob and capsize roll still ease per rendered frame rather than per sim tick.
+3. Sailor hands briefly leave the gear during a capsize and very fast A/D switching (motion limiter); rival sailors never hike fully.
+4. Club races close 90 s after Tom Tom finishes (50 s before the lap course). A slow rival can still be on the run to the line then and score DNF. Revisit if Toby sees many DNFs.
+5. Boat names such as Need for Speed and Luigi are trade marks as words; fine for a family game, check before publishing.

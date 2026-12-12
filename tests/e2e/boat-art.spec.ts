@@ -26,6 +26,7 @@ const opening: InputEvent[] = [
 
 async function sailTo(page: Page, url: string, events: InputEvent[], tick: number) {
   await page.goto(url);
+  if (!url.includes("debugCam=")) await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), [...opening, ...events]);
   await page.waitForFunction((until) => window.__tomtom.state().tick >= until, tick, { timeout: 60_000 });

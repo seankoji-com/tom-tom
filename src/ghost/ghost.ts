@@ -1,5 +1,6 @@
 import type { Material, Mesh, Scene, Texture } from "three";
-import { createBoatModel, type BoatView } from "../render/boat";
+import { fleetBoat, type FleetBoat } from "../sim/fleet";
+import { createBoatModel, fleetLivery, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
 import { Playback } from "../replay/playback";
 import { loadBest, storeBest, type BestRace } from "./record";
@@ -41,6 +42,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   let best = loadBest();
   let run: Playback | undefined;
   let view: BoatView | undefined;
+  let model: FleetBoat | undefined;
   let enabled = true;
   let cpu = 0, samples = 0;
 
@@ -60,8 +62,14 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "g") toggle();
   });
   function reset() {
-    if (best && !view) {
-      view = createBoatModel({ kind: "tomtom" }, quality, { seeThrough: true });
+    const boat = fleetBoat(best?.player);
+    if (best && model !== boat) {
+      if (view) {
+        scene.remove(view.group);
+        view.dispose();
+      }
+      model = boat;
+      view = createBoatModel(fleetLivery(boat), quality, { seeThrough: true, player: true });
       view.group.name = "Personal best ghost";
       // Through the boat's own hook, so the sailor model is styled too when it finishes loading.
       view.style(ghostly);
@@ -70,7 +78,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     view?.restart();
     // The ghost's sailor is posed for every tick of its race, as Tom Tom's is, so it is drawn the same at any
     // display rate: switched off as well, so that switched on again it is where it would have been.
-    run = best ? new Playback(best.events, {}, { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
+    run = best ? new Playback(best.events, { player: best.player }, { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
     cpu = samples = 0;
     sync();
   }

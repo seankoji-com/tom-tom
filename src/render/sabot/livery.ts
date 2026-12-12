@@ -7,7 +7,7 @@
 // The hull atlas has the same layout as Tom Tom's (./textures.ts) at half the size, 1024 × 512, so the hull
 // geometry's UVs serve both. Painting is done in the full-size atlas's units under a 0.5 scale.
 import type { Texture } from "three";
-import type { FleetBoat, NameArt } from "../../sim/fleet";
+import { liveryKey, type FleetBoat, type NameArt } from "../../sim/fleet";
 import { hashText, hexNumber, luminance, mixHex, shadeHex } from "./colour";
 import { seeded } from "./dims";
 import type { SailorKit } from "./sailor-asset";
@@ -46,7 +46,6 @@ const ROUND = '"Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
 const SCRIPT = '"Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
 const COMIC = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", sans-serif';
-const MONO = '"Courier New", Courier, monospace';
 
 /** Sets the largest font up to `size` at which `text` is no wider than `widest`; returns the text's width. */
 function fitFont(ctx: Ctx, text: string, family: string, size: number, widest = NAME_WIDTH, weight = "900", italic = false) {
@@ -365,13 +364,22 @@ const pawPrints: Painter = ({ ctx, name, colour, fore }) => {
   word(ctx, name, 0, 0, colour);
 };
 
-const mantaSilhouette: Painter = ({ ctx, name, colour, fore }) => {
-  const text = name.toUpperCase();
-  const width = fitFont(ctx, text, SANS, 100, 470, "700");
-  const [wordX, x] = beside(width, 230, 56, fore);
-  ctx.fillStyle = colour;
-  // Seen from above, swimming toward the bow: two head fins, swept wings, a whip of a tail.
-  shape(ctx, x + fore * 22, 0, fore, 1, [
+const mantaSilhouette: Painter = ({ ctx, name, colour }) => {
+  fitFont(ctx, name, SCRIPT, 98, 550, "700", true);
+  word(ctx, name, 0, 22, colour);
+  ctx.strokeStyle = "#4197ac";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-94, 83);
+  ctx.bezierCurveTo(-20, 55, 10, 101, 100, 72);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(0, -65);
+  ctx.rotate(-Math.PI / 2);
+  ctx.scale(0.48, 0.66);
+  ctx.fillStyle = "#21455a";
+  // Two head fins, swept wings and a long tail over the lettering.
+  shape(ctx, 0, 0, 1, 1, [
     [60, -10], [86, -22], [72, -3], [72, 3], [86, 22], [60, 10],
     [40, 42, 12, 98, -22, 110],
     [-22, 62, -42, 24, -64, 5],
@@ -379,7 +387,7 @@ const mantaSilhouette: Painter = ({ ctx, name, colour, fore }) => {
     [-42, -24, -22, -62, -22, -110],
     [12, -98, 40, -42, 60, -10],
   ]);
-  word(ctx, text, wordX, 0, colour);
+  ctx.restore();
 };
 
 const swordfishSilhouette: Painter = ({ ctx, name, colour, fore }) => {
@@ -524,21 +532,18 @@ const jungleStripes: Painter = ({ ctx, name, colour }) => {
   word(ctx, text, 0, 0, colour, "#ffffff", 16);
 };
 
-const fingerprint: Painter = ({ ctx, name, colour, fore, random }) => {
-  const text = name.toUpperCase();
-  const width = fitFont(ctx, text, MONO, 92, 500, "700");
-  const [wordX, x] = beside(width, 180, 40, fore);
-  // Broken ridges around a whorl.
-  ctx.strokeStyle = colour;
-  ctx.lineCap = "round";
-  ctx.lineWidth = 5.5;
-  for (let r = 10; r <= 90; r += 11.5) {
-    const start = random() * Math.PI * 2;
-    ctx.beginPath();
-    ctx.ellipse(x, 0, r * 0.84, r, 0.3, start, start + Math.PI * (1.3 + random() * 0.55));
-    ctx.stroke();
-  }
-  word(ctx, text, wordX, 0, colour);
+const handwriting: Painter = ({ ctx, name, colour }) => {
+  fitFont(ctx, name, SCRIPT, 145, NAME_WIDTH, "500", true);
+  ctx.transform(1, 0, -0.21, 1.34, 0, 0);
+  word(ctx, name, 0, 0, colour, colour, 1.5);
+};
+
+const racingGreen: Painter = ({ ctx, name, colour }) => {
+  const label = name.toUpperCase();
+  fitFont(ctx, label, IMPACT, 130, NAME_WIDTH, "900", true);
+  ctx.transform(1, 0, -0.13, 1.25, 0, 0);
+  word(ctx, label, 0, 0, colour, "#7da955", 10);
+  word(ctx, label, 0, 0, colour, "#0a1922", 5);
 };
 
 const italicGreen: Painter = ({ ctx, name, colour }) => {
@@ -601,7 +606,8 @@ export const NAME_ART: Record<NameArt, Painter> = {
   "snake-scales": snakeScales,
   stencil,
   "jungle-stripes": jungleStripes,
-  fingerprint,
+  handwriting,
+  "racing-green": racingGreen,
   "italic-green": italicGreen,
   "laser-beam": laserBeam,
 };
@@ -613,7 +619,7 @@ export const NAME_ART: Record<NameArt, Painter> = {
 export const liveryTextures = new SharedCache<Texture>(16);
 
 /** One roster boat's key in the texture caches. Sail numbers repeat on the roster, so the name is part of it. */
-export const liveryKey = (boat: FleetBoat) => `${boat.sail}:${boat.name}`;
+export { liveryKey } from "../../sim/fleet";
 
 /**
  * Paints a boat's hull atlas into a context sized, or scaled, to the full-size atlas (2048 × 1024 units):
@@ -633,12 +639,16 @@ export function paintHullLivery(ctx: Ctx, boat: FleetBoat) {
     ctx.rect(0, top, ATLAS_W, STRIP_H);
     ctx.clip();
     // A cove line under the gunwale in the name's colour.
-    ctx.fillStyle = nameColour;
-    ctx.fillRect(0, top + STRIP_H * 0.09, ATLAS_W, 9);
+    if (!boat.livery.rig) {
+      ctx.fillStyle = nameColour;
+      ctx.fillRect(0, top + STRIP_H * 0.09, ATLAS_W, 9);
+    }
     // Seen from port the bow is on the left; seen from starboard it is on the right. The strip is laid out
     // mirrored for starboard, while the lettering itself still reads left to right.
-    ctx.translate((starboard ? 1 - NAME_FROM_BOW : NAME_FROM_BOW) * ATLAS_W, top + NAME_DOWN * STRIP_H);
-    ctx.scale(NAME_SCALE, NAME_SCALE * stretch);
+    const down = boat.livery.rig ? 0.36 : NAME_DOWN;
+    ctx.translate((starboard ? 1 - NAME_FROM_BOW : NAME_FROM_BOW) * ATLAS_W, top + down * STRIP_H);
+    const scale = nameArt === "handwriting" ? 1.42 : boat.livery.rig ? 1.08 : NAME_SCALE;
+    ctx.scale(scale, scale * stretch);
     // The same seed on both sides, so the two sides match.
     NAME_ART[nameArt]({ ctx, name: boat.name, colour: nameColour, fore: starboard ? 1 : -1, random: seeded(hashText(liveryKey(boat))) });
     ctx.restore();

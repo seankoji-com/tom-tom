@@ -47,6 +47,7 @@ test.describe("club liveries", () => {
   test("a club start: five named boats, each painted as its club boat", async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
+    await page.locator("#sail").click();
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     await page.evaluate(() => window.__tomtom.replay([], { startMode: "club" }));
     await ready(page, 5);
@@ -78,6 +79,7 @@ test.describe("club liveries", () => {
     const errors = watchErrors(page);
     mkdirSync(shots + "atlas", { recursive: true });
     await page.goto("/");
+    await page.locator("#sail").click();
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     // The instruments would cover the hulls.
     await page.addStyleTag({ content: ".hud { visibility: hidden !important }" });
@@ -223,6 +225,7 @@ test.describe("club liveries", () => {
   test("a club fleet with the two-up boat races as six boats and seven sailors", async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
+    await page.locator("#sail").click();
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
     await ready(page, 5);
@@ -246,6 +249,7 @@ test.describe("club liveries", () => {
     // The same six-boat club fleet, the two-up boat among it, at the same point of the start sequence.
     const cost = async (url: string) => {
       await page.goto(url);
+      if (!url.includes("debugCam=")) await page.locator("#sail").click();
       await page.waitForFunction(() => window.__tomtom?.frames() > 10);
       await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
       await page.waitForFunction(() => [0, 1, 2, 3, 4, 5].every((boat) => window.__tomtom.sailor(boat)?.rigged) && window.__tomtom.state().tick >= 200, undefined, { timeout: 60_000 });
@@ -285,6 +289,7 @@ test.describe("club liveries", () => {
   test("painted textures are shared between races and freed when boats leave", async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
+    await page.locator("#sail").click();
     await ready(page, 3);
     const sample = async (boats: number) => {
       await ready(page, boats);

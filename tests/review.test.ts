@@ -7,6 +7,24 @@ import { createRace, runScript, stepRace, type InputEvent } from "../src/sim/rac
 import script from "./fixtures/learn-script.json";
 import clubScript from "./fixtures/club-script.json";
 
+it("measures speed and sail fill between the gun and the player's finish", () => {
+  const state = createRace();
+  const log = new MomentLog(state);
+  state.boat.speed = 10;
+  log.observe(state);
+  expect(log.summary()).toBe("");
+  state.countdown = 0;
+  state.boat.speed = 2;
+  state.boat.trimState = "drawing";
+  log.observe(state);
+  state.boat.trimState = "flapping";
+  log.observe(state);
+  state.boat.finished = true;
+  state.boat.speed = 8;
+  log.observe(state);
+  expect(log.summary()).toContain("Top speed 3.9 kn · Sail full 50%");
+});
+
 const events = script as InputEvent[];
 it("seeks both ways and reproduces the live finish and every announced event", () => {
   const live = runScript(events);

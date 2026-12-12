@@ -11,7 +11,7 @@ import {
   type BufferGeometry, type Texture,
 } from "three";
 import type { Boat } from "../sim/boat";
-import type { FleetBoat } from "../sim/fleet";
+import { TOM_TOM, type FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
   BOARD_TRAVEL, BOOM_Y, boomBlockAt, ease, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, smoothstep,
@@ -39,6 +39,8 @@ export type Livery =
   | { kind: "rival"; number: string; colour: string; fleet?: FleetBoat };
 
 export interface BoatFrame {
+  /** Jumping in a replay or changing course invalidates the previous wave and roll. */
+  jump?: boolean;
   time: number;
   dt: number;
   /** Water height under the boat, metres, if the water module provides one. */
@@ -88,7 +90,13 @@ export interface BoatMemory {
   crew: SailorMemory | null;
 }
 
+export function fleetLivery(boat: FleetBoat): Livery {
+  return boat === TOM_TOM ? { kind: "tomtom" }
+    : { kind: "rival", number: boat.sail, colour: boat.livery.sail, fleet: boat };
+}
+
 export interface BoatOptions {
+  player?: boolean;
   /** The model will be drawn see-through, as the personal-best ghost is. */
   seeThrough?: boolean;
 }
@@ -116,6 +124,7 @@ const aim = new Vector3();
 
 export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
   const tomtom = livery.kind === "tomtom";
+  const detailed = tomtom || options.player;
   const high = quality === "high";
   const serial = built++;
   const group = new Group();
@@ -168,7 +177,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const hullColour = tomtom ? new Color(GRP)
     : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
     : new Color(livery.colour).multiplyScalar(0.7);
-  const hull = buildHull(hullColour, high ? 22 : 10, sheet);
+  const hull = buildHull(hullColour, high ? 22 : 10, sheet, fleet?.livery.rig);
   add(rig, hull.painted, painted);
   add(rig, hull.soft, soft);
   add(rig, hull.metal, metal);
@@ -190,16 +199,17 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   add(boomPivot, boom.metal, metal);
   add(boomPivot, boom.soft, soft, false);
   let sailArt: Texture;
-  if (fleet) sailArt = shared(":sail", () => sailTexture({ number: fleet.sail, full: false, cloth }));
+  if (fleet) sailArt = shared(":sail", () => sailTexture({ number: fleet.sail, full: false, cloth, rig: fleet.livery.rig }));
   else {
     sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom });
     owned.push(sailArt);
   }
   const sail = new Sail({
     texture: sailArt,
-    columns: high ? (tomtom ? 14 : 10) : 6,
-    rows: high ? (tomtom ? 26 : 18) : 10,
-    telltales: tomtom ? (high ? "sim" : "rigid") : "none",
+    opaqueNumbers: fleet?.livery.rig?.cloth === "black",
+    columns: high ? (detailed ? 14 : 10) : 6,
+    rows: high ? (detailed ? 26 : 18) : 10,
+    telltales: detailed ? (high ? "sim" : "rigid") : "none",
   });
   boomPivot.add(sail.mesh);
   if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
@@ -240,7 +250,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(sailor.group);
   // A two-up boat carries a second child forward, who hikes and ducks with the helm.
   const crew = fleet && twoUp
-    ? new Sailor(kitFor(fleet, 1), { phase: serial * 2.3 + 4.1, dress, seat: "crew", kitKey: key + ":crew" })
+    ? new Sailor(kitFor(fleet, 1), { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: key + ":crew" })
     : null;
   if (crew) rig.add(crew.group);
 
@@ -311,6 +321,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     },
     update(boat, frame) {
       const { time, dt } = frame;
+      if (frame.jump) {
+        lastWater = null;
+        heave = 0;
+        wasRecovering = false;
+      }
       toWorld(boat.x, boat.z, frame.waterHeight ?? 0, group.position);
       group.rotation.y = yawFor(boat.heading);
       group.rotation.z = heelFor(boat.heel);
@@ -345,6 +360,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         roll = ease(roll, rollTarget, 5, dt);
       }
       pitch = ease(pitch, pitchTarget, 4, dt);
+      if (frame.jump) {
+        roll = rollTarget;
+        pitch = pitchTarget;
+      }
       rig.rotation.x = pitch;
       rig.rotation.z = roll;
 
@@ -379,7 +398,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       ropes.hang(4, sailor.sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
       ropes.commit();
 
-      sail.update(boat, time, dt);
+      sail.update(boat, time, frame.jump ? 10 : dt);
     },
     dispose() {
       for (const item of owned) item.dispose();

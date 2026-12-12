@@ -1,13 +1,15 @@
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
+import { controlNames } from "./input";
 import { dirtyAirLine } from "./coach/rules";
-import { courseMark, coursePosition, raceTarget, startLine, type Boat } from "./sim/boat";
+import { courseMark, coursePosition, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
-import { clubTarget } from "./sim/pilot";
+import { clubTarget, sailingHeading } from "./sim/pilot";
 import { boatName, racePlace, type RaceState } from "./sim/race";
 import { lineSides } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import { createWindClock } from "./windclock";
 import type { ChallengeRun } from "./challenges/runner";
+import { lessonPrompt, lessonSteps } from "./challenges/first";
 import { bindWindSector } from "./challenges/wind-sector";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -25,7 +27,7 @@ export function bindFeelMode() {
   const apply = (on: boolean) => {
     document.body.classList.toggle("feel", on);
     button.setAttribute("aria-pressed", String(on));
-    button.textContent = on ? "Instruments (H)" : "Feel mode (H)";
+    button.textContent = controlNames(on ? "Instruments (H)" : "Feel mode (H)");
     button.title = on ? "Show the wind instruments again (H)" : "Hide instruments and sail by feel (H)";
   };
   let on = false, chosen = false;
@@ -107,6 +109,7 @@ export interface HudExtras {
   savedRaces?: number;
   challenge?: ChallengeRun | null;
   clubLocked?: boolean;
+  logbook?: string;
 }
 
 /** The leg Tom Tom is on: the start line, the next mark and the lap, or the finish. */
@@ -120,22 +123,26 @@ export function legText(boat: Boat) {
 }
 
 export function syncHud(
-  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked }: HudExtras = {},
+  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, logbook }: HudExtras = {},
 ) {
   const { boat } = state;
   const club = state.startMode === "club";
-  setText(byId("stage-label"), challenge ? "Skill · R to retry" : "Leg");
-  setText(byId("place-label"), challenge ? "Collected" : "Place");
-  setText(byId("race-stage"), challenge ? challenge.challenge.skill : boat.finished ? "Finished" : club && state.countdown > 0
+  const lesson = challenge?.lesson;
+  const prestart = !challenge && club && state.countdown > 0;
+  byId("top").toggleAttribute("data-prestart", prestart);
+  setText(byId("clock-label"), prestart ? "Starts in" : "Time");
+  setText(byId("stage-label"), lesson ? "First sail" : challenge ? "Skill" : "Leg");
+  setText(byId("place-label"), lesson ? "Step" : challenge ? "Collected" : "Place");
+  setText(byId("race-stage"), lesson ? lessonSteps[challenge.index] ?? "Ready!" : challenge ? challenge.challenge.skill : boat.finished ? "Finished" : prestart
     ? "Pre-start" : legText(boat));
   // Four boats in a learn race, six in a club race.
   const fleet = state.rivals.length + 1;
-  setText(byId("race-place"), challenge ? challenge.index + "/" + challenge.course.targets.length
+  setText(byId("race-place"), lesson ? Math.min(3, challenge.index + 1) + "/3" : challenge ? challenge.index + "/" + challenge.course.targets.length
     : state.countdown > 0 ? fleet + " boats" : state.mode === "finished" && !boat.finished
       ? "DNF" : racePlace(state) + "/" + fleet);
-  setText(byId("clock"), fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
-    club && state.countdown > 0 ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
-  setText(byId("race-mode"), club ? "Learn start" : clubLocked ? "Club series 🔒" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
+  setText(byId("clock"), lesson ? "" : fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
+    prestart ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
+  setText(byId("race-mode"), clubLocked ? "Club series" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
     ? "Resume club series" : "Start club series");
   byId("start-flags").hidden = !Object.values(state.flags).some(Boolean);
   byId("class-flag").hidden = !state.flags.class;
@@ -145,8 +152,16 @@ export function syncHud(
   setText(byId("wind"), compassPoint(boat.from) + " " + bearingText(boat.from) + " · " + Math.round(boat.wind) + " kn");
   setText(byId("tack"), (boat.tack === "port" ? "Port" : "Starboard") + " tack");
   byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
-  (byId("sheet-load") as HTMLMeterElement).value = boat.sheetLoad;
-  const feel = boat.sheetLoad < 0.14 ? "Slack" : boat.sheetLoad < 0.55 ? "Drawing" : boat.sheetLoad < 0.8 ? "Loaded" : "Heavy";
+  // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
+  const ideal = sheetForWind(Math.abs(difference(boat.heading, boat.from)));
+  const start = Math.max(0, ideal - 0.08 - 0.24 * 0.33);
+  const end = Math.min(1, ideal + 0.035 + 0.28 * 0.34);
+  const band = byId("good-trim");
+  band.style.left = start * 100 + "%";
+  band.style.width = (end - start) * 100 + "%";
+  band.parentElement!.classList.toggle("into-wind", boat.trimState === "into wind");
+  byId("sheet-mark").style.left = boat.sheet * 100 + "%";
+  const feel = { drawing: "Sail full", tight: "Too tight · Ease ↓", flapping: "Flapping · Pull in ↑", "into wind": "Turn out of the wind" }[boat.trimState];
   setText(byId("sheet-feel"), feel);
   setText(byId("board"), boat.boardRaised ? "Board up" : "Board down");
   const boardPad = document.querySelector<HTMLElement>('[data-action="board"]');
@@ -160,20 +175,46 @@ export function syncHud(
   if (challenge?.challenge.id === "points") windSector ??= bindWindSector(byId("windclock"));
   windSector?.(boat, challenge?.challenge.id === "points");
   const bearing = byId("bearing");
-  if (boat.finished) setText(bearing, "Race complete");
+  if (lesson) setText(bearing, "");
+  else if (boat.finished) setText(bearing, "Race complete");
   else if (challenge && !challenge.target) setText(bearing, "Hold your reach");
   else {
-    const point = challenge?.target ?? (club ? clubTarget(boat, state.sailors[0].recalled, state.countdown) : raceTarget(boat));
+    const point = challenge?.target ?? clubTarget(boat, state.sailors[0].recalled, state.countdown);
     const target = bearingTo(boat.x, boat.z, point);
-    const delta = difference(target, boat.heading);
-    const turn = Math.abs(delta) <= 5 ? "Steer" : delta < 0 ? "← Port to" : "Starboard to →";
-    setText(bearing, turn + " " + bearingText(target) + " · Bow " + bearingText(boat.heading));
+    const aim = challenge || club ? target : sailingHeading(boat, point);
+    const delta = difference(aim, boat.heading);
+    const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
+      : delta < 0 ? "← Left · port" : "Right · starboard →";
+    const metres = Math.round(Math.hypot(boat.x - point.x, boat.z - point.z));
+    setText(bearing, turn + " · " + (aim !== target ? "Sail upwind" : metres + " m") + (club ? " · " + bearingText(target) : ""));
   }
-  const tip = challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
-    challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine);
+  const prompt = lesson ? lessonPrompt(challenge.index, boat) : undefined;
+  let tip = prompt?.line ?? (challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
+    challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine));
+  const key = prompt?.key ?? "";
+  if (byId("controls").dataset.lit !== key) {
+    byId("controls").dataset.lit = key;
+    const symbol = ({ ArrowRight: "→", ArrowDown: "↓", ArrowUp: "↑", c: "C" } as Record<string,string>)[key];
+    for (const node of document.querySelectorAll<HTMLElement>("kbd,.pad"))
+      node.classList.toggle("lit", !!key && (node.dataset.key === key || node.textContent === symbol));
+  }
   const message = byId("message");
+  if (!challenge && !club && state.mode === "sailing") {
+    if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
+    if (tip.startsWith("Started!")) tip = "Good start! Pass left of the orange buoy.";
+    if (tip.startsWith("Top mark rounded")) tip = "Top mark rounded! Head back past the yellow buoys.";
+    if (tip.startsWith("Bottom mark rounded")) tip = "Lap 2! Back to the top mark.";
+    if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
+    if (!tip && !boat.recover) {
+      if (boat.trimState === "tight") tip = "Ease the sheet ↓ until the sail fills.";
+      else if (boat.trimState === "flapping") tip = "Pull the sheet in ↑ to stop the flapping.";
+      else if (boat.trimState === "into wind") tip = "Turn out of the orange zone to catch the wind.";
+      else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
+    }
+  }
+  message.classList.toggle("cheer", /^(Good start!|Top mark rounded!|Lap 2!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
-  setText(message, tip);
+  setText(message, controlNames(tip));
 
   const result = byId("result");
   if (state.mode === "finished" && !challenge) {
@@ -186,11 +227,12 @@ export function syncHud(
       const complete = state.raceNumber === SERIES_WINDS.length;
       setText(byId("result-copy"), (complete ? "Club series complete" : "Club race " + state.raceNumber + " of " + SERIES_WINDS.length)
         + " · " + state.wind.speed + " kn" + (boat.finished ? " · " + fmtTime(time) : ""));
-      setText(byId("again"), complete ? "New club series (R)" : "Next club race (R)");
+      setText(byId("again"), controlNames(complete ? "New club series (R)" : "Next club race (R)"));
     } else {
       setText(byId("result-copy"), fmtTime(time) + (best !== null && time <= best ? " · Personal best" : best ? " · Best " + fmtTime(best) : ""));
-      setText(byId("again"), "Race again (R)");
+      setText(byId("again"), controlNames("Race again (R)"));
     }
+    setText(byId("logbook"), logbook ?? "");
     renderSeries(state);
     result.hidden = false;
   } else result.hidden = true;

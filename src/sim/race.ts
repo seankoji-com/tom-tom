@@ -5,7 +5,7 @@ import {
   checkRaceProgress, coursePosition, lapCourse, makeBoat, raceProgress, rivalEntries, steadyWind,
   updateBoat, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
 } from "./boat";
-import { pickRivals, type FleetBoat } from "./fleet";
+import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
 import { difference } from "./math";
 import { fleetInput } from "./pilot";
@@ -49,6 +49,7 @@ export interface RaceEvent {
   protest?: { boat: number; rule: Rule };
 }
 export interface RaceOptions {
+  player?: string;
   startMode?: StartMode;
   series?: SeriesState;
   /** The course to sail; by default laps of the top and bottom marks (LEARN_LAPS or CLUB_LAPS). */
@@ -110,18 +111,18 @@ function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
  * draw five boats at their own pace; the same five sail every race of a series, because series
  * results are indexed by fleet position, and the next series brings a new line-up.
  */
-export function raceEntries(startMode: StartMode, seriesSeed = 1): RivalEntry[] {
+export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM): RivalEntry[] {
   if (startMode === "learn") {
-    return pickRivals(LEARN_SEED, rivalEntries.length).map((fleet, i) =>
+    return pickRivals(LEARN_SEED, rivalEntries.length, player).map((fleet, i) =>
       asEntry(fleet, rivalEntries[i].lane, rivalEntries[i].pace));
   }
-  return pickRivals(CLUB_SEED + seriesSeed, CLUB_RIVALS).map((fleet, i) => asEntry(fleet, CLUB_LANES[i], fleet.pace));
+  return pickRivals(CLUB_SEED + seriesSeed, CLUB_RIVALS, player).map((fleet, i) => asEntry(fleet, CLUB_LANES[i], fleet.pace));
 }
 
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
-export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? "Tom Tom";
+export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
 
-export function createRace({ startMode = "learn", series: saved, course: given }: RaceOptions = {}): RaceState {
+export function createRace({ player, startMode = "learn", series: saved, course: given }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -129,11 +130,13 @@ export function createRace({ startMode = "learn", series: saved, course: given }
   const series = club ? activeSeries : null;
   const wind = series ? seriesWind(series) : steadyWind;
   const raceNumber = series ? series.results.length + 1 : 1;
-  const entries = [null, ...raceEntries(startMode, series?.seed)];
+  const selected = fleetBoat(player);
+  const entries = [null, ...raceEntries(startMode, series?.seed, selected)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
     ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
   }));
+  boats[0].playerName = selected.name;
   const encounters: Encounter[] = [];
   for (let a = 0; a < boats.length; a++) {
     for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
@@ -247,7 +250,7 @@ export function stepRace(state: RaceState, dt = TICK) {
   const event = events[0];
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
     announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
-  if (event) announce(state, event, event.startsWith("Tom Tom capsized") ? 1.9 : 2.4);
+  if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
   boats.forEach((sailing, i) => {
     const rules = state.sailors[i];
     const normal = !sailing.finished && sailing.recover <= 0 && before[i].recover <= 0 && events[i] !== "Back on the course.";

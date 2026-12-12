@@ -24,6 +24,13 @@ export class MomentLog {
   private loss?: Moment;
   private speeds = new Float64Array(TICK_RATE);
   private samples = 0;
+  private full = 0;
+  private peak = 0;
+  summary() {
+    if (!this.samples) return "";
+    const highlight = `Top speed ${(this.peak * 1.944).toFixed(1)} kn · Sail full ${Math.round(100 * this.full / this.samples)}%`;
+    return highlight + "\n" + (this.loss?.note ?? "Try following your wake in the replay.");
+  }
   private largestLoss = 0;
   private previousTack: RaceState["boat"]["tack"];
   private previousPhase: number;
@@ -38,7 +45,9 @@ export class MomentLog {
   }
   observe(state: RaceState) {
     const { boat, tick } = state;
-    if (state.countdown > 0) return;
+    if (state.countdown > 0 || boat.finished) return;
+    if (boat.recover <= 0 && boat.trimState === 'drawing') this.full++;
+    this.peak = Math.max(this.peak, boat.speed);
     if (this.goTick === 0) this.goTick = tick;
     if (this.previousPhase === 0 && boat.phase === 1) {
       this.events.push({ tick, label: "Start", note: `You crossed ${boat.time.toFixed(1)} s after the gun. Aim to reach the line at Go with speed.` });

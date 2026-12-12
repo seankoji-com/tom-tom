@@ -40,6 +40,7 @@ function watchErrors(page: Page) {
 
 async function sailTo(page: Page, url: string, events: InputEvent[], tick: number) {
   await page.goto(url);
+  if (!url.includes("debugCam=")) await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.sailor()?.rigged === true);
   await page.evaluate((script) => window.__tomtom.replay(script as never), [...opening, ...events]);
   await page.waitForFunction((until) => window.__tomtom.state().tick >= until, tick, { timeout: 60_000 });
@@ -329,6 +330,7 @@ test.describe("rigged sailor", () => {
     expect(cost.boatMs).toBeLessThan(1.0);
     // Rivals wear their own colours on the same model.
     await page.goto("/");
+    await page.locator("#sail").click();
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.sailor(3)?.rigged === true);
     await page.waitForFunction(() => window.__tomtom.state().tick >= 150);
     await page.screenshot({ path: shots + "fleet-start.png" });

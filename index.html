@@ -3,113 +3,106 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tom Tom: club race</title>
+  <title>Tom Tom · Lane Cove Sabot Sailing</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M15 3v20H5z' fill='%23eef1f4' stroke='%23246986' stroke-width='1.5'/%3E%3Cpath d='M3 25h26l-3 4H7z' fill='%23e2562b'/%3E%3C/svg%3E">
-  <style>
-    :root {
-      --ink: #0f2430;
-      --panel: rgba(250, 252, 252, 0.86);
-      --accent: #e2562b;
-      font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; background: #0b1c24; color: var(--ink); overflow: hidden; }
-    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-    .hud { position: fixed; pointer-events: none; }
-    .card { background: var(--panel); border-radius: 12px; padding: 8px 12px; backdrop-filter: blur(6px);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15); }
-    #top { top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
-    #top .card { display: grid; gap: 2px; min-width: 88px; }
-    .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
-    .value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
-    #wind-card { display: flex !important; grid-auto-flow: column; align-items: center; gap: 10px; }
-    #wind-arrow { width: 34px; height: 34px; transition: transform .2s linear; }
-    #top #sound-card { display: flex; align-items: center; gap: 4px; min-width: 0; pointer-events: auto; }
-    #top #start-flags[hidden] { display: none; }
-    .flag { display: inline-block; border: 1px solid #526775; width: 23px; height: 15px; vertical-align: middle; margin-right: 4px; }
-    .flag-class { background: #fff; color: #b82030; text-align: center; font: bold 10px/13px system-ui; }
-    .flag-p { box-shadow: inset 0 0 0 3px #164886; background: #fff; }
-    .flag-x { background: linear-gradient(transparent 38%, #164886 38% 62%, transparent 62%),
-      linear-gradient(90deg, #fff 41%, #164886 41% 59%, #fff 59%); }
-    #race-mode { pointer-events: auto; border: 0; font: inherit; font-weight: 700; cursor: pointer; color: var(--ink); }
-    #speaker { border: 0; background: transparent; font-size: 18px; cursor: pointer; padding: 4px; }
-    #volume { width: 50px; accent-color: var(--accent); }
-    #bearing { top: 76px; left: 50%; transform: translateX(-50%); font-weight: 700; white-space: nowrap; }
-    #message { bottom: 132px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px));
-      text-align: center; font-size: 18px; font-weight: 700; }
-    #controls { bottom: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-    #controls .card { display: grid; gap: 4px; min-width: 150px; }
-    .rudder { position: relative; height: 10px; border-radius: 5px; background: rgba(15, 36, 48, .15); }
-    #rudder-mark { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px;
-      background: var(--accent); }
-    meter { width: 100%; height: 10px; }
-    .keys { font-size: 12px; opacity: .75; }
-    #result { inset: 0; display: grid; place-items: center; pointer-events: auto; background: rgba(8, 20, 28, .35); }
-    #result[hidden], #message[hidden] { display: none; }
-    /* Map data credit, required by the OpenStreetMap licence. It links to the licence and to the
-       full credits page (public/credits.html). See docs/CREDITS-environment.md. */
-    #credit { right: 8px; bottom: 2px; font-size: 10px; color: rgba(255, 255, 255, .78); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
-    #credit a { pointer-events: auto; color: inherit; }
-    #result .card { text-align: center; padding: 20px 28px; }
-    #result h1 { margin: 0 0 6px; font-size: 28px; }
-    #series-table { border-collapse: collapse; margin: 14px auto 0; font-variant-numeric: tabular-nums; }
-    #series-table th, #series-table td { padding: 5px 8px; border-bottom: 1px solid #ccd5d9; }
-    #series-table th[scope="row"] { text-align: left; }
-    #again { margin-top: 12px; font: inherit; font-weight: 700; padding: 8px 18px; border-radius: 999px; border: 0;
-      background: var(--accent); color: white; cursor: pointer; }
-    @media (max-width: 640px) {
-      #bearing { top: auto; bottom: 168px; font-size: 13px; }
-      .value { font-size: 15px; }
-    }
-    /* Wind clock: points of sail, top right. */
-    #windclock { top: 12px; right: 12px; width: 132px; padding: 6px 6px 8px; text-align: center; }
-    #windclock svg { display: block; width: 120px; height: 126px; }
-    #windclock .windclock-name { font-size: 13px; font-weight: 700; }
-    #windclock.no-go .windclock-name { color: #c8540c; }
-    #top { right: 156px; }
-    #feel-toggle { top: 186px; right: 12px; pointer-events: auto; font: inherit; font-size: 12px; font-weight: 700;
-      border: 0; cursor: pointer; }
-    /* Feel mode: instruments off; read the wind from the water, sail, telltales and sound. */
-    body.feel #windclock, body.feel #wind-card, body.feel #bearing { display: none !important; }
-    body.feel #feel-toggle { top: 12px; }
-    @media (max-width: 640px) {
-      #windclock { width: 92px; } #windclock svg { width: 80px; height: 84px; margin: 0 auto; }
-      #top { right: 112px; } #feel-toggle { top: 140px; }
-    }
-    /* Touch pads: shown on touch screens (or ?touch=1). Two thumb diamonds like the keyboard layout. */
-    .pads { display: none; position: fixed; bottom: 14px; z-index: 2; grid-template-columns: repeat(3, 56px);
-      grid-template-rows: repeat(3, 56px); gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
-    body.touch .pads { display: grid; }
-    #pads-weight { left: 12px; }
-    #pads-helm { right: 12px; }
-    .pad { border: 0; border-radius: 14px; background: var(--panel); color: var(--ink); font: inherit; font-size: 12px;
-      font-weight: 700; line-height: 1.1; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); touch-action: none; padding: 2px; }
-    .pad[aria-pressed="true"], .pad.active { background: var(--accent); color: white; }
-    .pad .arrow { display: block; font-size: 20px; }
-    .pad.up { grid-area: 1 / 2; } .pad.left { grid-area: 2 / 1; } .pad.mid { grid-area: 2 / 2; }
-    .pad.right { grid-area: 2 / 3; } .pad.down { grid-area: 3 / 2; }
-    body.touch #controls .keys { display: none; }
-    body.touch #controls { bottom: 14px; left: 196px; right: 196px; }
-    body.touch #controls .card { min-width: 0; flex: 1 1 120px; }
-    body.touch #message { bottom: 196px; }
-    @media (max-width: 760px) { body.touch #controls { display: none; } }
-    @media (max-width: 640px) { body.touch #bearing { bottom: 266px; } }
-    /* The credit links keep clear of the thumb pads: between them where there is room, and on a
-       phone held upright, where the pads meet in the middle, up under the feel button. */
-    body.touch #credit { left: 196px; right: 196px; text-align: center; }
-    @media (max-width: 640px) {
-      body.touch #credit { left: auto; right: 12px; bottom: auto; top: 178px; width: 116px; text-align: right; line-height: 1.5;
-        padding: 3px 7px; border-radius: 8px; background: rgba(8, 20, 28, .5); }
-    }
-  </style>
+  <link rel="preload" href="/tom-tom.webp" as="image">
+  <link rel="stylesheet" href="/src/game.css">
 </head>
-<body>
-  <canvas id="scene" aria-label="Tom Tom sailing on the Lane Cove River"></canvas>
+<body class="docked">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="sound" viewBox="0 0 32 32"><path d="M3 12h6l8-7v22l-8-7H3z" fill="currentColor"/><path d="M21 11q5 5 0 10m4-14q9 9 0 18" class="waves"/><path d="m22 12 7 8m0-8-7 8" class="muted"/></symbol>
+      <symbol id="gear" viewBox="0 0 32 32"><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M13 1h6l1 4 3 1 3-1 4 5-3 3v5l3 3-4 6-4-2-3 2-1 4h-5l-1-4-3-2-4 2-4-6 3-3v-5l-3-3 4-5 4 1 3-1zm3 9a6 6 0 1 0 .01 12A6 6 0 1 0 16 10"/></symbol>
+      <symbol id="boat" viewBox="0 0 40 40"><path d="M18 3 3 25h15z" fill="#ff6545"/><path d="M22 10v15h13z" fill="#fff"/><path d="M3 29h34l-5 7H9z" fill="#42cde8"/></symbol>
+      <symbol id="flag" viewBox="0 0 40 40"><path d="M8 36 13 4"/><path d="M13 5q5-3 11 1t13 0l-3 15q-6 4-12 0t-12 0z" fill="#ff6242"/><path d="M4 36h9"/></symbol>
+      <symbol id="padlock" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="4" y="11" width="16" height="11" rx="3" fill="currentColor"/><path d="M12 15v3" stroke="#164470"/></symbol>
+    </defs>
+  </svg>
+  <main id="dock">
+    <div class="sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="launch">
+      <h1 aria-label="Tom Tom">
+        <svg viewBox="0 0 600 178" aria-hidden="true">
+          <defs>
+            <linearGradient id="paint" x2="0" y2="100%"><stop stop-color="#fff899"/><stop offset=".4" stop-color="#ffdf44"/><stop offset="1" stop-color="#ffb21d"/></linearGradient>
+            <text id="logo" x="300" y="132" text-anchor="middle" textLength="555" lengthAdjust="spacingAndGlyphs">TOM TOM</text>
+          </defs>
+          <g stroke-linejoin="round" stroke="#063260" stroke-width="19" transform="translate(29 0) skewX(-11)">
+            <use href="#logo" y="14"/><use href="#logo" y="7"/><use href="#logo"/>
+            <use href="#logo" stroke="none" fill="#d37910" y="6"/><use href="#logo" stroke="none" fill="#fffbc8" y="-3"/>
+            <use href="#logo" stroke="none" fill="url(#paint)"/>
+          </g>
+        </svg>
+        <span class="ribbon">Lane Cove 12ft Sailing Skiff Club</span>
+      </h1>
+      <nav aria-label="Choose a sail">
+        <button class="launch-btn primary" id="sail"><svg viewBox="0 0 24 24"><path d="M5 4Q5 1 8 3L21 11Q23 12 21 14L8 22Q5 23 5 20Z" fill="currentColor"/></svg>Race now</button>
+        <button class="launch-btn" id="first"><svg><use href="#boat"/></svg>First sail</button>
+        <button class="launch-btn" id="ladder-open"><svg><use href="#flag"/></svg>River ladder <span id="stars"></span></button>
+        <button id="club"><svg><use href="#padlock"/></svg><span id="race-mode">Club series</span></button>
+      </nav>
+    </div>
+    <button id="choose-boat" aria-haspopup="dialog" aria-controls="boatyard">
+      <span class="boat-badge"></span>
+      <span>Choose boat<small id="current-boat"></small></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+    </button>
+  </main>
+  <dialog id="boatyard" aria-labelledby="fleet-heading">
+    <div class="boat-stage">
+      <button class="round" id="fleet-back" aria-label="Back without changing boat"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
+      <span id="fleet-count"></span>
+      <button class="round" id="fleet-prev" aria-label="Previous boat"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <button class="round" id="fleet-next" aria-label="Next boat"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+      <div class="boat-name" aria-live="polite" aria-atomic="true"><strong></strong><span></span></div>
+    </div>
+    <section class="sail-loft">
+      <h2 id="fleet-heading">Choose your Sabot</h2>
+      <div id="fleet-list" role="group" aria-label="Club boats"></div>
+      <button class="primary" id="fleet-confirm"><svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="4"/></svg>Pick this boat</button>
+    </section>
+  </dialog>
+  <div id="tools">
+    <button class="round" id="speaker" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M"><svg><use href="#sound"/></svg></button>
+    <button class="round" id="settings" aria-label="Settings"><svg><use href="#gear"/></svg></button>
+    <button class="round" id="pause" aria-label="Pause sailing" aria-keyshortcuts="Escape"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="5"/></svg></button>
+  </div>
+  <dialog id="options" aria-labelledby="options-title">
+    <h2 id="options-title">Settings</h2>
+    <div id="sound-card">
+      <label>Sound <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
+      <button id="voice" aria-label="Spoken coach" aria-keyshortcuts="V">Voice off</button>
+      <button id="ghost" aria-label="Personal best ghost" aria-keyshortcuts="G">Ghost</button>
+      <button id="feel-toggle" aria-pressed="false" aria-keyshortcuts="H">Feel mode (H)</button>
+    </div>
+    <details open><summary>How to sail</summary>
+      <p class="lesson-help">Follow the yellow controls one at a time. Turn right, straighten up, then let the sail out until it fills.</p>
+      <p class="race-help">Cross between the yellow buoys. Keep each orange buoy on your right as you turn. Finish back through the yellow pair.</p>
+      <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
+      <dl class="keys-help">
+        <dt>← →</dt><dd>Steer left or right. Tap C to go straight.</dd>
+        <dt>↑ ↓</dt><dd>Move the sheet marker into the green band to fill the sail.</dd>
+        <dt class="weight-help">A D</dt><dd>Lean left or right to keep the boat flat.</dd>
+        <dt>W S</dt><dd>Move forwards or back.</dd>
+        <dt>Space</dt><dd>Raise or lower the centreboard.</dd>
+      </dl>
+      <dl class="pad-help">
+        <dt>Helm</dt><dd>Hold left or right to steer. Tap Centre to go straight.</dd>
+        <dt>Sheet in</dt><dd>Pull the sail in until it stops flapping.</dd>
+        <dt>Ease</dt><dd>Let the sail out if it’s too tight.</dd>
+        <dt class="weight-help">Port / Stbd</dt><dd>Lean left or right to keep the boat flat.</dd>
+        <dt>Fwd / Aft</dt><dd>Move forwards or back.</dd>
+        <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
+      </dl>
+    </details>
+    <div class="actions"><button id="resume" class="primary">Done</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
+  </dialog>
+  <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
 
   <div id="top" class="hud">
     <div class="card"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></div>
     <div class="card"><span class="label" id="place-label">Place</span><span class="value" id="race-place">4 boats</span></div>
-    <div class="card"><span class="label">Time</span><span class="value" id="clock">0:00</span></div>
+    <div class="card"><span class="label" id="clock-label">Time</span><span class="value" id="clock">0:00</span></div>
     <div class="card"><span class="label">Speed kn</span><span class="value" id="speed">0.0</span></div>
     <div class="card" id="wind-card">
       <svg id="wind-arrow" viewBox="-20 -20 40 40" aria-hidden="true">
@@ -117,14 +110,6 @@
       </svg>
       <div><span class="label">Wind</span><br><span class="value" id="wind">N 030° · 9 kn</span></div>
     </div>
-    <div class="card" id="sound-card">
-      <button id="speaker" type="button" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M" title="Mute sound (M)">🔊</button>
-      <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Master volume" title="Master volume">
-      <button id="voice" type="button" aria-label="Spoken coach" aria-keyshortcuts="V">Voice off</button>
-      <button id="ghost" type="button" aria-label="Personal best ghost" aria-keyshortcuts="G">Ghost</button>
-    </div>
-    <button id="race-mode" class="card" type="button">Start club series</button>
-    <button id="ladder-open" class="card" type="button">River ladder</button>
     <div class="card" id="start-flags" hidden aria-label="Start flags">
       <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true">9</span>Sabot flag</span>
       <span id="p-flag" hidden><span class="flag flag-p" aria-hidden="true"></span>P flag</span>
@@ -133,18 +118,18 @@
   </div>
 
   <div id="windclock" class="hud card" role="img" aria-label="Wind clock: points of sail"></div>
-  <button id="feel-toggle" class="hud card" type="button" aria-pressed="false" aria-keyshortcuts="H"
-    title="Hide instruments and sail by feel (H)">Feel mode (H)</button>
+  <button id="skills" class="hud" aria-label="River ladder"><svg><use href="#flag"/></svg>River ladder</button>
 
+  <div id="guide" aria-hidden="true"></div>
   <div id="bearing" class="hud card">Steer</div>
-  <div id="message" class="hud card" hidden></div>
+  <div id="message" role="status" class="hud card" hidden></div>
 
   <div id="controls" class="hud">
-    <div class="card"><span class="label">Helm ← →</span><div class="rudder"><span id="rudder-mark" style="left:50%"></span></div>
-      <span class="keys">C centres the rudder</span></div>
-    <div class="card"><span class="label">Mainsheet ↑ in · ↓ ease</span><meter id="sheet-load" min="0" max="1" low=".55" high=".8" optimum=".4"></meter>
+    <div class="card"><span class="label">Steer <kbd>←</kbd> <kbd>→</kbd></span><div class="rudder"><span id="rudder-mark" style="left:50%"></span></div>
+      <span class="keys"><kbd>C</kbd> Centre rudder</span></div>
+    <div class="card"><span class="label">Sheet <kbd>↑</kbd> In <kbd>↓</kbd> Ease</span><div class="trim" aria-hidden="true"><span id="good-trim"></span><span id="sheet-mark"></span></div>
       <span class="keys" id="sheet-feel">Drawing</span></div>
-    <div class="card"><span class="label">Weight WASD</span><span class="value" id="tack">Port tack</span>
+    <div class="card"><span class="label">Lean <kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> <kbd>S</kbd></span><span class="value" id="tack">Port tack</span>
       <span class="keys"><span id="board">Board down</span> · Space</span></div>
   </div>
 
@@ -167,9 +152,9 @@
     · Terrain: Mapzen · <a id="credits-link" href="credits.html" target="_blank" rel="noopener">Credits</a></div>
 
   <div id="result" class="hud" hidden>
-    <div class="card"><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
-      <table id="series-table" hidden></table>
-      <button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button></div>
+    <div class="card"><div class="trophy" aria-hidden="true">★</div><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
+      <p id="logbook"></p><table id="series-table" hidden></table>
+      <button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
   </div>
 
   <section id="review" aria-label="Race replay" hidden>

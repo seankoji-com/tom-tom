@@ -3,7 +3,7 @@ import { gates, heading, launch, origin, timeStars, type Challenge } from "./cou
 
 export const brakes: Challenge = {
   id: "brakes", title: "Bottle-top relay", skill: "Brakes", seconds: 90,
-  brief: "Pick up three bottle tops. Turn into the breeze beside each float until Tom Tom stops.",
+  brief: "Pick up three bottle tops. Turn into the breeze beside each float until your boat stops.",
   medals: "Three stops earn a star. Finish in 65 s for two or 48 s for three.",
   build(state) {
     const { boat } = state;

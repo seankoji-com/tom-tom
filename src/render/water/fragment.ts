@@ -67,13 +67,18 @@ export const waterFragment = /* glsl */ `
     float shelter = shore.g;
     float breeze = windStrength * (1.0 - 0.74 * shelter);
 
-    vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(0.76, 1.11));
+    vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(1.11, 0.78));
     float patchField = texture2D(rippleMap, (windPoint - drift * 0.38) * vec2(0.024, 0.091)).a;
     float catspaw = smoothstep(0.48, 0.80, patchField) * min(breeze, 1.0)
       * (1.0 - smoothstep(20.0, 85.0, distanceToEye));
+    // As the fine ripples shrink below a pixel, keep the wider cross-chop
+    // visible between the boat and the moorings. The two scales drift apart.
+    vec2 bend = vWaterNormal.xz * 0.42 + vec2(0.7, -0.35) * (patchField - 0.5);
+    vec2 chop = texture2D(rippleMap, (windPoint + bend - drift * 0.51) * vec2(0.31, 0.17)).rg * 2.0 - 1.0;
     vec2 ripple = detail.rg * 2.0 - 1.0;
+    ripple += chop * (0.32 + 0.43 * smoothstep(3.0, 15.0, distanceToEye));
     #ifdef HIGH_QUALITY
-      vec4 fine = texture2D(rippleMap, (windPoint - drift * 0.93).yx * vec2(1.41, 1.03));
+      vec4 fine = texture2D(rippleMap, (windPoint - drift * 0.93).yx * vec2(1.87, 1.26));
       ripple += (fine.gr * 2.0 - 1.0) * 0.43;
     #endif
     vec2 microSlope = (ripple.x * wind + ripple.y * crosswind)
@@ -93,7 +98,12 @@ export const waterFragment = /* glsl */ `
     sky /= 1.0 + 1.25 * dot(sky, vec3(0.2126, 0.7152, 0.0722));
     vec3 body = subsurface * (0.80 + 0.20 * facing + 0.60 * vWaterPosition.y);
     vec3 colour = mix(body, max(mix(horizon, sky, 0.68), horizon * 0.65), fresnel);
-    colour *= 1.0 - 0.24 * catspaw;
+    // Broken bands of reflected sky follow the wave faces, even with a
+    // prefiltered environment map rather than a raw sky cubemap.
+    colour *= 1.0 - 0.21 * catspaw;
+    float glint = smoothstep(0.08, 0.29, dot(normal.xz, view.xz));
+    colour += horizon * glint * glint * (0.11 + 0.69 * detail.b);
+    colour += vec3(0.04, 0.16, 0.16) * smoothstep(0.008, 0.09, vWaterPosition.y) * facing;
 
     float shadow = getShadowMask();
     float halfAngle = max(0.0, dot(normal, normalize(sunDirection + view)));
@@ -106,7 +116,7 @@ export const waterFragment = /* glsl */ `
     float cap = crestFoam(windPoint, detail.b, distanceToEye, breeze);
     vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
     float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
-    float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.34, 1.0, detail.b);
+    float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.58, 1.45, detail.b);
     colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
     colour = mix(colour, horizon, smoothstep(62.0, 370.0, distanceToEye));
     // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.

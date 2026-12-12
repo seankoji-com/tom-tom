@@ -15,6 +15,7 @@ test("frame rate during a learn race", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   await page.goto("/?quality=" + quality);
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), referenceScript);
   await page.waitForTimeout(5_000);

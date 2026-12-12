@@ -1,6 +1,7 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
 import { Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindAudio } from "./audio/control";
+import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
 import { releaseHelm } from "./challenges/runner";
 import { createChallengeProps } from "./render/challenge-props";
@@ -11,8 +12,8 @@ import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
 import { bindKeyboard, bindTouch, type InputSink } from "./input";
 import { bindFeelMode, syncHud } from "./hud";
-import { createBoatModel, type BoatView } from "./render/boat";
-import { ChaseCamera, debugView } from "./render/camera";
+import { createBoatModel, fleetLivery, type BoatView } from "./render/boat";
+import { ChaseCamera, debugView, frameSabot } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
 import { toWorld, type Quality } from "./render/frame";
@@ -26,11 +27,13 @@ import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, CLUB_RIVALS, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
-import { FLEET, TOM_TOM, type FleetBoat } from "./sim/fleet";
+import { clubTarget } from "./sim/pilot";
+import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries } from "./sim/series";
 
 const params = new URLSearchParams(location.search);
-const quality: Quality = params.get("quality") === "low" ? "low" : "high";
+const quality: Quality = params.get("quality") === "low" ||
+  (!params.has("quality") && matchMedia("(pointer: coarse)").matches) ? "low" : "high";
 /** Art-check views such as `?debugCam=abeam`; changes the camera only. */
 let debugCam = params.get("debugCam");
 /** Which boat an art-check view frames: a rival's number in the fleet (`&debugBoat=2`) or `ghost`. Tom Tom when absent. */
@@ -46,6 +49,13 @@ const liveries = params.get("liveries") !== "off";
 /** `?sailor=standin` keeps the procedural sailor, as when the rigged model fails to load. */
 if (params.get("sailor") === "standin") sailorModel.url = null;
 
+const optionsPanel = document.querySelector<HTMLDialogElement>("#options")!;
+let docked = !debugCam;
+function showDock(show: boolean) {
+  docked = show;
+  document.body.classList.toggle("docked", show);
+}
+showDock(docked);
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
 const renderer = new WebGLRenderer({
@@ -75,11 +85,14 @@ world.environment.ready.then(
   (error) => console.error("The river scenery failed to load:", error),
 );
 
-let race: RaceState = createRace();
+let selected = savedBoat();
+let race: RaceState = createRace({ player: liveryKey(selected) });
 const views: BoatView[] = [];
 /** Keeps the sailors in the boat models posed tick by tick, for the race sailed and for its replay. */
 const poses = new PoseTrack(() => views);
+let jump = true;
 const review = bindReview(canvas, chase, () => restart(), () => {
+  jump = true;
   hudClock = Infinity;
   sound.reset();
 }, poses.replay);
@@ -89,14 +102,32 @@ const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
 let coach = new CoachMemory();
 let moments = new MomentLog(race);
-views.push(createBoatModel({ kind: "tomtom" }, quality));
+views.push(createBoatModel(fleetLivery(selected), quality, { player: true }));
 world.scene.add(views[0].group);
 /** Sail numbers/names of the rival models currently in the scene. */
 let rivalKey = "";
 
 /** Art check: roster boats to paint the rival models as, in place of the race's own (`window.__tomtom.dress`). */
 let dressed: FleetBoat[] | null = null;
-let ownDressed: FleetBoat | undefined;
+let artBoat: FleetBoat | undefined;
+let ownDressed = selected;
+function labelBoat(boat: FleetBoat) {
+  canvas.setAttribute("aria-label", `${boat.name}, sail ${boat.sail}, sailing on the Lane Cove River`);
+}
+labelBoat(selected);
+
+function showBoat(boat: FleetBoat) {
+  if (boat === ownDressed) return;
+  ownDressed = boat;
+  labelBoat(boat);
+  const view = createBoatModel(fleetLivery(boat), quality, { player: true });
+  world.scene.remove(views[0].group);
+  views[0].dispose();
+  views[0] = view;
+  world.scene.add(view.group);
+  poses.forget();
+  jump = true;
+}
 
 /**
  * Rivals come from the club fleet and can change between races; rebuild their models when they do. Each
@@ -111,7 +142,7 @@ function syncRivalViews(state: RaceState) {
   const old = views.splice(1);
   state.rivals.forEach((rival, i) => {
     const entry = rival.entry!;
-    const view = createBoatModel({ kind: "rival", number: entry.number, colour: entry.colour, fleet: boats[i] }, quality);
+    const view = createBoatModel(boats[i] ? fleetLivery(boats[i]) : { kind: "rival", number: entry.number, colour: entry.colour }, quality);
     views.push(view);
     world.scene.add(view.group);
   });
@@ -141,27 +172,39 @@ let replaying = false;
 
 // Keys name the course: times and part-sailed series from the old one-mark course do not carry over to laps.
 const bestKey = "tom-tom-3d-best-laps";
-const seriesKey = "tom-tom-club-series-laps";
+// Results refer to rival slots, which depend on the player's boat. Keep old Tom Tom saves.
+const seriesKey = () => "tom-tom-club-series-laps" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected));
+function loadSeries() {
+  try {
+    return restoreSeries(JSON.parse(localStorage.getItem(seriesKey()) ?? "null"), CLUB_RIVALS + 1);
+  } catch { return createSeries(); }
+}
 let best: number | null = null;
-let clubSeries = createSeries();
+let clubSeries = loadSeries();
 try {
   const saved = Number(localStorage.getItem(bestKey));
   if (Number.isFinite(saved) && saved > 0) best = saved;
-  clubSeries = restoreSeries(JSON.parse(localStorage.getItem(seriesKey) ?? "null"), CLUB_RIVALS + 1);
 } catch {
   /* storage unavailable */
 }
 
 /** Options the current race was created with, so replays and the ghost re-simulate the same race. */
-let raceOptions: RaceOptions = {};
+let raceOptions: RaceOptions = { player: liveryKey(selected) };
 
 function restart(script?: InputEvent[], options?: RaceOptions) {
   if (ladder?.run || ladder?.menu) ladder.exit();
+  showDock(false);
+  optionsPanel.close();
+  accumulator = 0;
+  jump = true;
   hudClock = Infinity;
   review.close();
   const startMode = options?.startMode ?? race.startMode;
   const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
-  raceOptions = { startMode, series: options?.series ?? series };
+  const player = options?.player === undefined ? selected : fleetBoat(options.player);
+  raceOptions = { player: liveryKey(player), startMode, series: options?.series ?? series };
+  // Art checks can dress an unlabelled script. A recorded boat takes precedence.
+  showBoat(script && options?.player === undefined && artBoat ? artBoat : player);
   race = createRace(raceOptions);
   syncRivalViews(race);
   poseSailed();
@@ -180,18 +223,27 @@ let recorded: InputEvent[] = [];
 const inputSink: InputSink = {
   tick: () => ladder?.run?.state.tick ?? race.tick,
   push(event) {
-    if (ladder.menu) return;
+    if (docked || optionsPanel.open || ladder.menu) return;
     if (ladder.run) { ladder.run.input(event); return; }
     if (replaying || review.state || race.mode !== "sailing") return;
     pending.push(event);
   },
-  restart: () => { if (ladder.run) ladder.retry(); else if (!ladder.menu) restart(); },
+  restart() {
+    if (docked || optionsPanel.open || ladder.menu) return;
+    if (ladder.run) ladder.retry();
+    else restart();
+  },
 };
 bindKeyboard(inputSink);
 bindTouch(inputSink, params.get("touch") === "1");
 ladder = bindLadder({
+  player: () => selected,
+  docked: () => docked,
+  race: launchRace,
   instruments: bindFeelMode(), voice: voice.say,
   launched() {
+    showDock(false);
+    jump = true;
     review.close(); voice.clear(); sound.reset(); chase.reset(displayedRace().boat); hudClock = Infinity;
   },
   changed() {
@@ -199,8 +251,63 @@ ladder = bindLadder({
     else if (!replaying && !review.state) pending.push(...releaseHelm(race.held, pending, race.tick));
     voice.clear();
   },
-  leave() { sound.reset(); voice.clear(); chase.reset(race.boat); hudClock = Infinity; },
+  leave() {
+    // Take the first resumed step before drawing the shared models again.
+    accumulator = TICK;
+    jump = true;
+    sound.reset(); voice.clear(); chase.reset(race.boat); hudClock = Infinity;
+  },
 }, params.get("unlockClub") === "1");
+
+function launchRace(club: boolean) {
+  if (club && !ladder.club) { ladder.showMenu(); return; }
+  restart(undefined, { startMode: club ? "club" : "learn" });
+}
+
+function pause() {
+  if (optionsPanel.open || document.querySelector("#river-dialog[open]")) return;
+  if (ladder.run) ladder.run.pause();
+  else if (!replaying && !review.state) pending.push(...releaseHelm(race.held, pending, race.tick));
+  voice.clear();
+  document.querySelector("#options-title")!.textContent = docked ? "Settings" : "Sailing paused";
+  document.querySelector("#resume")!.textContent = docked ? "Done" : "Keep sailing";
+  document.querySelector("#retry")!.textContent = ladder.run ? "Retry" : "Restart race";
+  optionsPanel.showModal();
+}
+function home() {
+  restart(undefined, { startMode: "learn" });
+  showDock(true);
+  document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
+}
+const boatyard = bindBoatyard(selected, showBoat, boat => {
+  selected = boat;
+  clubSeries = loadSeries();
+  home();
+});
+document.querySelector("#pause")!.addEventListener("click", pause);
+document.querySelector("#settings")!.addEventListener("click", pause);
+document.querySelector("#home")!.addEventListener("click", home);
+document.querySelector("#finish-home")!.addEventListener("click", home);
+document.querySelector("#sail")!.addEventListener("click", () => launchRace(false));
+document.querySelector("#club")!.addEventListener("click", () => launchRace(true));
+document.querySelector("#resume")!.addEventListener("click", () => optionsPanel.close());
+document.querySelector("#retry")!.addEventListener("click", () => {
+  optionsPanel.close();
+  inputSink.restart();
+});
+optionsPanel.addEventListener("close", () => {
+  // Give Space back to the helm on resume. Home and Settings keep their dock focus.
+  document.querySelector<HTMLButtonElement>("#pause")!.blur();
+});
+window.addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.key !== "Escape" || e.repeat || docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null) return;
+  if (race.mode === "finished" && !review.state && !ladder.run) return;
+  e.preventDefault();
+  pause();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && !docked && !replaying && (ladder.run || review.state || race.mode === "sailing")) pause();
+});
 
 function step() {
   if (ladder.menu || ladder.run) { ladder.step(); return; }
@@ -219,7 +326,7 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    ghost.save({ finishTime: race.boat.finishTime, events: recorded });
+    ghost.save({ player: raceOptions.player, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
@@ -234,18 +341,20 @@ function step() {
   if ((race.mode as RaceState["mode"]) === "finished" && race.series && !replaying) {
     clubSeries = race.series;
     try {
-      localStorage.setItem(seriesKey, JSON.stringify(clubSeries));
+      localStorage.setItem(seriesKey(), JSON.stringify(clubSeries));
     } catch {
       /* Series still works for this session. */
     }
   }
 }
 
+let resized = false;
 function resize() {
   const { clientWidth: width, clientHeight: height } = canvas;
   renderer.setSize(width, height, false);
   chase.camera.aspect = width / height;
   chase.camera.updateProjectionMatrix();
+  resized = true;
 }
 new ResizeObserver(resize).observe(canvas);
 resize();
@@ -260,43 +369,78 @@ let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
 let renderMs = 0;
 let lastShownTick = 0;
+const guide = document.querySelector<HTMLElement>("#guide")!;
+const projected = new Vector3();
 function frame(now: number) {
-  const dt = Math.min((now - previous) / 1000, 0.25);
+  const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
+  sound.soften(paused);
+  const dt = Math.max(0, Math.min((now - previous) / 1000, 0.25));
   previous = now;
+  // Let the first frame compile under the title, then leave the GPU idle in menus.
+  const preview = boatyard.open;
+  if (paused && !preview) {
+    accumulator = 0;
+    if (hudClock === Infinity || !frames) {
+      syncHud(displayedRace(), chase.heading, best, { savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club });
+      hudClock = 0;
+    }
+    if (frames) {
+      // setSize clears the drawing buffer. Repaint the last pose without advancing time.
+      if (resized && !docked) {
+        renderer.render(world.scene, chase.camera);
+        frames++;
+        resized = false;
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
+  }
   elapsed += dt;
-  if (review.state) { if (!ladder.menu) review.advance(dt); }
-  else accumulator += dt;
-  let steps = 0;
-  while (accumulator >= TICK && steps < 8) {
+  if (review.state) review.advance(dt);
+  else if (!docked) accumulator += dt;
+  // dt already caps a stall at 250 ms (15 ticks). Keep the fractional tick
+  // so slower screens don't lose race time or fall behind the sail animation.
+  while (accumulator >= TICK) {
     step();
     // The sailors are posed for every sim tick, not once a frame, so a pose never depends on the display rate.
     poseSailed();
     accumulator -= TICK;
-    steps++;
   }
-  if (steps === 8) accumulator = 0; // drop time rather than spiral after a long stall
   // A race or challenge run that has only just come on is posed as it stands; a replay poses its own ticks.
   if (!review.state) poseSailed();
 
   // Camera first: the water grid and wake mask are positioned around it.
   const shown = displayedRace();
-  const rivals = ladder.run?.rivals ?? shown.rivals;
+  const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
   const sceneTime = review.state ? shown.tick * TICK : elapsed;
   const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
   lastShownTick = shown.tick;
   const heading = review.orbitHeading();
-  if (heading === undefined) {
+  if (preview) frameSabot(chase.camera, shown.boat);
+  else if (heading === undefined) {
     chase.update(shown.boat, dt, rivals);
-    // Look past the sail so Toby can see a small pickup directly ahead of the bow.
-    if (ladder.run) chase.camera.translateX(-1.65);
+    // A little space beside the mast keeps the next mark visible over the bow.
+    if (!debugCam) chase.camera.translateX(-Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7));
     const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
     debugView(debugCam, chase.camera, framed ?? shown.boat);
   }
+  // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
+  const goal = ladder.run ? ladder.run.target : shown.startMode === "learn" ? clubTarget(shown.boat, false, shown.countdown) : null;
+  guide.hidden = true;
+  if (!preview && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
+    chase.camera.updateMatrixWorld();
+    toWorld(goal.x, goal.z, 0.95, projected).project(chase.camera);
+    if (projected.z < 1 && projected.z > 0 && Math.abs(projected.x) < .95 && Math.abs(projected.y) < .68) {
+      guide.hidden = false;
+      guide.style.left = (50 + projected.x * 50) + "%";
+      guide.style.top = (50 - projected.y * 50) + "%";
+    }
+  }
   sound.update(chase.camera);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
-  const ghostVisible = !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
+  const ghostVisible = !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt);
-  world.follow(shown.boat.x, shown.boat.z);
+  world.follow(shown.boat.x, shown.boat.z, sceneTime);
   const boats = [shown.boat, ...rivals];
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
   drawTargets(ladder.run, sceneTime);
@@ -308,25 +452,27 @@ function frame(now: number) {
   const boatsFrom = performance.now();
   boats.forEach((boat, i) => {
     const drawn = i === 0 && debugHeel !== null ? { ...boat, heel: debugHeel } : boat;
-    views[i].update(drawn, { time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
+    views[i].update(drawn, { jump, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
   });
+  jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   for (const bob of world.markBobs) {
-    bob.mesh.visible = !ladder.run;
+    bob.mesh.visible = !preview && !ladder.run;
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
   }
-  world.environment.update(elapsed, race.boat.from);
+  world.environment.update(sceneTime, shown.boat.from);
   const renderFrom = performance.now();
   if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
   else renderer.render(world.scene, chase.camera);
   renderMs += (performance.now() - renderFrom - renderMs) * 0.05;
   frames++;
+  resized = false;
 
   hudClock += dt;
-  if (hudClock > 0.075) {
+  if (!preview && hudClock > 0.075) {
     syncHud(shown, heading ?? chase.heading, best, {
-      coachLine: coach.active?.say, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
+      coachLine: coach.active?.say, logbook: shown.mode === "finished" ? moments.summary() : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
     });
     hudClock = 0;
   }
@@ -336,6 +482,7 @@ requestAnimationFrame(frame);
 
 document.getElementById("again")!.addEventListener("click", () => restart());
 document.getElementById("watch")!.addEventListener("click", () => {
+  jump = true;
   review.open(recorded, race.tick, moments.list(), moments.goTick, raceOptions);
   hudClock = Infinity;
   voice.clear();
@@ -350,12 +497,6 @@ for (const control of document.querySelectorAll("#review, #voice, #ghost, #resul
         event.target instanceof HTMLInputElement))) event.stopPropagation();
   });
 }
-document.getElementById("race-mode")!.addEventListener("click", (event) => {
-  (event.currentTarget as HTMLButtonElement).blur();
-  if (race.startMode === "learn" && !ladder.club) { ladder.showMenu(); return; }
-  restart(undefined, { startMode: race.startMode === "learn" ? "club" : "learn" });
-});
-
 // The credit links open in a new tab. Give the keyboard back to the helm afterwards: a link left
 // focused would be followed again by the next Enter.
 for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a")) {
@@ -426,7 +567,7 @@ declare global {
        * Art check: paints the rival models as these roster boats, by name in fleet order, whatever boats
        * the race drew. The sim is untouched. No names restores the race's own boats. `own` paints the
        * player's model as a roster boat too, so a livery can be seen under the player's hand (hiked out,
-       * say); absent, the player's boat is Tom Tom in its own livery, as it always is in play.
+       * say). When absent, use the boat chosen on the start screen.
        */
       dress: (names?: string[], own?: string) => void;
       /** Art check: points an art-check view (as `?debugCam=`) at a boat (as `&debugBoat=`) without reloading. */
@@ -567,17 +708,8 @@ window.__tomtom = {
   dress: (names, own) => {
     dressed = names?.length ? names.map((name) => FLEET.find((entry) => entry.name === name)!).filter(Boolean) : null;
     syncRivalViews(race);
-    const boat = FLEET.find((entry) => entry.name === own && entry !== TOM_TOM);
-    if (boat === ownDressed) return;
-    ownDressed = boat;
-    const view = createBoatModel(
-      boat ? { kind: "rival", number: boat.sail, colour: boat.livery.sail, fleet: boat } : { kind: "tomtom" }, quality,
-    );
-    world.scene.remove(views[0].group);
-    views[0].dispose();
-    views[0] = view;
-    world.scene.add(view.group);
-    poses.forget();
+    artBoat = FLEET.find(entry => entry.name === own);
+    showBoat(artBoat ?? fleetBoat(raceOptions.player));
   },
   look: (view, boat) => {
     debugCam = view;

@@ -8,7 +8,7 @@
 #review { position: fixed; inset: 0; pointer-events: none; }
 .reviewing #controls, .reviewing #message, .reviewing #result { display: none; }
 #review .card { pointer-events: auto; }
-#review-playback { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+#review-playback { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
   width: min(630px, calc(100% - 24px)); padding: 10px 14px; }
 .review-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; }
 #review-time { font-variant-numeric: tabular-nums; margin-left: auto; }
@@ -16,17 +16,25 @@
 #scrub { width: 100%; margin: 0; accent-color: var(--accent); }
 #markers { height: 4px; position: relative; margin: 0 8px; }
 #markers i { position: absolute; height: 4px; border-left: 2px solid #ab411e; }
-/* Sits under the wind clock (top right, ~170 px tall) and its feel-mode button. */
-#review-notes { position: absolute; top: 222px; right: 12px; width: min(255px, 34vw);
-  max-height: calc(100% - 340px); overflow: auto; }
-.feel #review-notes { top: 56px; max-height: calc(100% - 174px); }
+/* Keep the notes below the wind clock and above the transport. */
+#review-notes { position: absolute; top: 244px; padding: 12px; right: 12px; width: min(255px, 34vw);
+  max-height: calc(100% - 410px); overflow: auto; }
+.feel #review-notes { top: 80px; max-height: calc(100% - 240px); }
 #review-notes summary { font-weight: 700; cursor: pointer; }
 #moments { list-style: none; padding: 0; margin: 6px 0 0; }
 #review #moments button { width: 100%; text-align: left; margin-top: 4px; line-height: 1.3; }
 #moments span { display: block; font-size: 13px; margin-top: 2px; }
 #moments [aria-current=true] { border-color: var(--accent); background: white; }
 @media (max-width: 640px) {
-  #review-notes { top: auto; bottom: 128px; width: 185px; max-height: 24vh; }
+  #review-notes { top: auto; bottom: 186px; width: 185px; max-height: 24vh; }
   .review-row { gap: 5px; }
   .reviewing #bearing { display: none; }
+}
+
+#review #play {background:var(--gold);font-weight:950}
+#review #moments [aria-current=true] {background:#fff3b3;border-color:#e9ad14}
+@media(max-height:540px){
+  #review-notes,.feel #review-notes{left:8px;top:104px;width:190px;max-height:calc(100% - 255px);font-size:13px}
+  .review-row{font-size:12px}
+  #review-playback{padding:6px 10px}
 }

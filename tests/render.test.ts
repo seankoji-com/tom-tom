@@ -56,6 +56,21 @@ describe("sail cloth", () => {
     expect(belly(settledSail({ boom: -0.4 }).sail)).toBeLessThan(-0.05);
   });
 
+  it("billows visibly under steady load without pulling free of the boom or mast", () => {
+    const { sail, boat, time } = settledSail({ boom: 0.4, trimState: "drawing" });
+    const cloth = sail.mesh.geometry.attributes.position;
+    const depths: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      sail.update(boat, time + i / 60, 1 / 60);
+      depths.push(belly(sail));
+      for (let col = 0; col <= COLUMNS; col++) expect(cloth.getX(col)).toBeCloseTo(0, 6);
+      for (let row = 0; row <= ROWS; row++) expect(cloth.getX(row * (COLUMNS + 1))).toBeCloseTo(0, 6);
+    }
+    expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(0.04);
+    expect(Math.min(...depths)).toBeGreaterThan(0.05);
+    sail.dispose();
+  });
+
   it("is flatter when overtrimmed", () => {
     const drawing = belly(settledSail({ boom: 0.2, sheet: 0.2, trimState: "drawing" }).sail);
     const tight = belly(settledSail({ boom: 0.2, sheet: 0.2, trimState: "tight" }).sail);
@@ -63,7 +78,7 @@ describe("sail cloth", () => {
     expect(tight).toBeLessThan(drawing * 0.75);
   });
 
-  it("flogs when eased too far and holds still when drawing", () => {
+  it("flogs when eased too far and keeps a steady leech when drawing", () => {
     const travel = (change: Partial<Boat>) => {
       const { sail, boat, time } = settledSail(change);
       const leech = (ROWS / 2) * (COLUMNS + 1) + COLUMNS;

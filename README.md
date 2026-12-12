@@ -1,6 +1,6 @@
 # Tom Tom
 
-A 3D dinghy race in the browser. You sail Tom Tom, an Australian Sabot (sail 7000, hull 9), on the Lane Cove River in Sydney against three other Sabots. Start between the two yellow buoys and sail laps round the two orange marks, keeping each to starboard: the top mark out past the line, then the bottom mark behind it. After the last lap's top mark, finish back through the start line. A learn race is 2 laps and a club race 3.
+A 3D dinghy race in the browser. Sail one of 20 Australian Sabots on the Lane Cove River in Sydney against three other boats. Start between the two yellow buoys and sail laps round the two orange marks, keeping each to starboard: the top mark out past the line, then the bottom mark behind it. After the last lap's top mark, finish back through the start line. A learn race is 2 laps and a club race 3.
 
 The game is built for a 10-year-old who is learning to sail. The wind is a steady 9-knot north-easterly, the controls never swap hands, and coaching tips use Australian sailing terms.
 
@@ -11,7 +11,17 @@ npm ci
 npm run dev
 ```
 
-Open the address Vite prints (usually http://localhost:5173). Press any key to start the sound.
+Open the address Vite prints (usually http://localhost:5173).
+
+Select **Choose boat** on the start screen to try the club’s Sabots. Pick one from the list or use the arrows, then press **Pick this boat**. The game remembers your choice in this browser. Each boat handles the same way. Your stars and best time carry over, and each boat keeps its own club series. The default is Tom Tom (sail 7000, hull 9).
+
+Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
+
+**Race now** starts a two-lap race. Follow the yellow pointer. On a keyboard, move the sheet marker into the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind.
+
+**River ladder** has six short games. Read the goal before you press **Set sail**. Earn at least one star in each game to unlock the club series. Stars and race times stay in this browser.
+
+Choose **Spot the sail** in the River ladder to find ten sail numbers in photos taken at the club. Look for the digits that face you. You can play this game at any time without using or earning stars.
 
 | Control | Keyboard | Touch |
 | --- | --- | --- |
@@ -21,9 +31,10 @@ Open the address Vite prints (usually http://localhost:5173). Press any key to s
 | Move your weight | W A S D | Fwd / Port / Stbd / Aft |
 | Raise or lower the centreboard | Space | Board |
 | Mute | M | Speaker button |
-| Restart | R | Race again |
+| Pause and see controls | Escape | Pause button |
+| Restart | R | Pause, then Restart |
 
-Add `?quality=low` to the address for tablets and older laptops. Touch pads appear on touch screens; `?touch=1` forces them on.
+Touch devices default to low quality. Add `?quality=low` for older laptops or `?quality=high` for full detail. Touch pads appear on touch screens; `?touch=1` forces them on.
 
 ## How it is built
 
@@ -49,4 +60,4 @@ The browser tests use the installed Google Chrome and start their own preview se
 
 ## Assets and credits
 
-Everything is free to use. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.
+The owner supplied the ten sail photos and the view from the boat shed in `public/fleet/` for this game. They are cropped to exclude faces. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.

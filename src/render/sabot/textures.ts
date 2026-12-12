@@ -1,6 +1,8 @@
 // Canvas-generated textures for the Sabot: hull livery atlas, sail cloth and rope.
 // Everything is drawn procedurally at load, so no image files ship with the boat.
 import { CanvasTexture, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import type { ClubRig } from "../../sim/fleet";
+import { paintClubSail } from "./club-sail";
 import { INK_DARK, inkFor, mixHex, parseHex } from "./colour";
 import { LOA, SAIL, sailChord, seeded } from "./dims";
 
@@ -195,6 +197,7 @@ export interface SailArt {
    * the numbers are printed in whichever of black and white reads better on it. Plain silver-white when absent.
    */
   cloth?: string;
+  rig?: ClubRig;
 }
 
 /** The plain laminate's colour. */
@@ -238,7 +241,7 @@ export function sailTexture(art: SailArt): Texture {
   const ink = tinted ? inkFor(cloth) : "#121214";
 
   // Laminate: translucent film, silver-white unless the sail is a coloured one.
-  ctx.globalAlpha = 0.93;
+  ctx.globalAlpha = art.rig ? { black: 1, woven: 0.97, smoke: 0.73, film: 0.68 }[art.rig.cloth] : 0.93;
   ctx.fillStyle = cloth;
   ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 1;
@@ -256,7 +259,8 @@ export function sailTexture(art: SailArt): Texture {
     ctx.fill();
   }
   // Scrim: the reinforcing grid inside the laminate.
-  const pitch = 8 * scale;
+  const pitch = (art.rig ? 12 : 8) * scale;
+  if (art.rig?.cloth === "black" || art.rig?.cloth === "woven") ctx.globalAlpha = 0.12;
   ctx.lineWidth = 1;
   ctx.strokeStyle = "rgba(118,130,142,0.2)";
   ctx.beginPath();
@@ -276,6 +280,12 @@ export function sailTexture(art: SailArt): Texture {
     ctx.lineTo(d + H * 0.55, H);
   }
   ctx.stroke();
+
+  if (art.rig) {
+    ctx.globalAlpha = 1;
+    paintClubSail(ctx, art.number, art.rig);
+    return finish(canvas);
+  }
 
   // Radial panel seams fanning from the clew, as on the real sail.
   ctx.lineCap = "round";

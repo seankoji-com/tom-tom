@@ -11,7 +11,7 @@ const muteKey = "tom-tom-audio-muted";
 export function bindAudio(quality: Quality, race: () => RaceState) {
   const button = document.querySelector<HTMLButtonElement>("#speaker")!;
   const slider = document.querySelector<HTMLInputElement>("#volume")!;
-  let volume = 0.75, muted = false;
+  let volume = 0.75, muted = false, soft = false;
   try {
     const saved = localStorage.getItem(volumeKey);
     if (saved?.trim() && Number.isFinite(Number(saved))) {
@@ -30,13 +30,13 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   let cpuMs = 0, frames = 0;
 
   function syncVolume() {
-    button.textContent = muted || volume === 0 ? "🔇" : "🔊";
+    button.classList.toggle("silent", muted || volume === 0);
     button.setAttribute("aria-pressed", String(muted));
     const action = muted ? "Unmute sound" : "Mute sound";
     button.setAttribute("aria-label", action);
     button.title = action + " (M)";
     slider.value = String(volume);
-    engine?.setVolume(muted ? 0 : volume);
+    engine?.setVolume(muted ? 0 : soft ? volume * 0.12 : volume);
   }
   syncVolume();
   function persist() {
@@ -84,6 +84,11 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
     void change.catch(() => {});
   });
   return {
+    soften(paused: boolean) {
+      if (paused === soft) return;
+      soft = paused;
+      syncVolume();
+    },
     reset() {
       prev = snapshot(race());
       levels = {};

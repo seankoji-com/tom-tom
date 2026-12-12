@@ -41,9 +41,9 @@ export const coachRules: CoachRule[] = [
     m.gybe?.signal === "gybe" && s.tick - m.gybe.tick < 4 * TICK_RATE,
     say: "Nice gybe! You sheeted in and moved your weight across as the boom came over." },
   { id: "hike", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) < -23,
-    say: "Hike out to windward to bring Tom Tom flat." },
+    say: "Hike out to windward to bring your boat flat." },
   { id: "move-in", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) > 23,
-    say: "Move in a little. Tom Tom is heeling towards you." },
+    say: "Move in a little. Your boat is heeling towards you." },
   { id: "bear-away", priority: 90, cooldownS: 12, when: ({ boat }) => boat.trimState === "into wind",
     say: "Bear away until the mainsail fills. Your bow is too close to the wind." },
   { id: "round", priority: 80, cooldownS: 30, when: ({ boat }) =>

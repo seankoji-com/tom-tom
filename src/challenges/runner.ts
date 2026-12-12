@@ -1,5 +1,7 @@
+import { liveryKey, type FleetBoat } from "../sim/fleet";
 import { applyEvent, createRace, TICK, type InputEvent, type Key } from "../sim/race";
 import { updateBoat, type BoatInput } from "../sim/boat";
+import { firstSail, lessonInput } from "./first";
 import { points } from "./points";
 import { brakes } from "./brakes";
 import { irons } from "./irons";
@@ -25,7 +27,7 @@ export function releaseHelm(held: ReadonlySet<Key>, queued: readonly InputEvent[
 }
 
 export class ChallengeRun {
-  readonly state = createRace();
+  readonly state;
   readonly course;
   readonly rivals;
   index = 0;
@@ -36,7 +38,8 @@ export class ChallengeRun {
   private cursor = 0;
   private readonly scripted: boolean;
 
-  constructor(readonly challenge: Challenge, script: readonly InputEvent[] = []) {
+  constructor(readonly challenge: Challenge, script: readonly InputEvent[] = [], player?: FleetBoat) {
+    this.state = createRace({ player: player && liveryKey(player) });
     this.scripted = script.length > 0;
     const s = this.state;
     s.countdown = 0;
@@ -52,17 +55,28 @@ export class ChallengeRun {
   pause() {
     if (!this.scripted) this.events.push(...releaseHelm(this.state.held, this.events.slice(this.cursor), this.state.tick));
   }
+  get lesson() { return this.challenge === firstSail; }
   get target() { return this.course.targets[this.index]; }
   step() {
     if (this.stars !== null) return;
     const s = this.state, boat = s.boat;
-    while (this.cursor < this.events.length && this.events[this.cursor].tick <= s.tick)
-      applyEvent(s, this.events[this.cursor++]);
+    let centreTap = false;
+    while (this.cursor < this.events.length && this.events[this.cursor].tick <= s.tick) {
+      const event = this.events[this.cursor++];
+      applyEvent(s, event);
+      if (this.lesson && event.type === "down" && event.key === "c") centreTap = true;
+    }
     const axis = (positive: Key, negative: Key) => Number(s.held.has(positive)) - Number(s.held.has(negative));
     // A zero lean requests the race's assisted hike. In the hiking game release means sit amidships.
-    const input: BoatInput = { turn: axis("ArrowRight", "ArrowLeft"), lean: axis("d", "a") ||
+    let input: BoatInput = { turn: axis("ArrowRight", "ArrowLeft"), lean: axis("d", "a") ||
       (this.challenge.manualWeight ? Number.EPSILON : 0), sheet: axis("ArrowDown", "ArrowUp"),
-      fore: axis("w", "s"), center: s.held.has("c") };
+      fore: axis("w", "s"), center: centreTap || s.held.has("c") };
+    if (this.lesson) {
+      const guided = lessonInput(this.index, boat, input);
+      if (this.cursor) { this.events.splice(0, this.cursor); this.cursor = 0; }
+      if (!guided) return;
+      input = guided;
+    }
     const before = { x: boat.x, z: boat.z, heading: boat.heading };
     ++s.tick;
     const reset = updateBoat(boat, input, TICK, s.wind, false);

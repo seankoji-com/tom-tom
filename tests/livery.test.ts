@@ -41,6 +41,7 @@ function recordingCanvas() {
       if (key === "fillText") {
         return (text: string, x: number, y: number) => {
           const origin = origins[origins.length - 1];
+          paints.add(String(target.fillStyle));
           texts.push({ text, font: String(target.font), fill: String(target.fillStyle), x: origin[0] + x, y: origin[1] + y });
         };
       }
@@ -78,6 +79,17 @@ describe("sail ink", () => {
     }
   });
 
+  it("keeps the photographed sail numbers legible on their actual cloth", () => {
+    const photos = FLEET.filter(b => b.livery.rig);
+    expect(photos.map(b => b.sail).sort()).toEqual(["1477", "1490", "1585", "7014", "7021", "7043", "7081", "7115", "7116", "7123"]);
+    for (const boat of photos) {
+      const { rig, sail } = boat.livery;
+      expect(contrast(shadeHex(sail, 0.8), rig!.ink), boat.name).toBeGreaterThanOrEqual(4.5);
+      expect(rig!.cockpit).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    expect(FLEET.find(b => b.sail === "7017")!.livery.rig).toBeUndefined();
+  });
+
   it("mixes and shades colours channel by channel", () => {
     expect(parseHex("#ff8000")).toEqual([255, 128, 0]);
     expect(mixHex("#000000", "#ffffff", 0.5)).toBe("#808080");
@@ -89,9 +101,9 @@ describe("sail ink", () => {
 });
 
 describe("hull name art", () => {
-  it("has a painter for every style on the roster, and the roster uses nineteen styles", () => {
+  it("has a painter for every style on the roster, and the roster uses twenty styles", () => {
     const used = new Set<NameArt>(FLEET.map((boat) => boat.livery.nameArt));
-    expect(used.size).toBe(19);
+    expect(used.size).toBe(20);
     for (const style of used) expect(typeof NAME_ART[style]).toBe("function");
     expect(Object.keys(NAME_ART).sort()).toEqual([...used].sort());
   });
@@ -135,7 +147,7 @@ describe("hull name art", () => {
   });
 
   it("paints both sides of a boat alike: the same seed drives the random parts", () => {
-    const boat = RIVALS.find((entry) => entry.livery.nameArt === "fingerprint")!;
+    const boat = RIVALS.find((entry) => entry.livery.nameArt === "flames")!;
     const first = recordingCanvas();
     const second = recordingCanvas();
     paintHullLivery(first.ctx, boat);

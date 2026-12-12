@@ -6,12 +6,14 @@ import {
   Sphere, Vector3, type Texture,
 } from "three";
 import type { Boat } from "../../sim/boat";
+import { NUMBER_CENTRE } from "./club-sail";
 import { ease, SAIL, sailChord } from "./dims";
 
 export type TelltaleMode = "sim" | "rigid" | "none";
 
 export interface SailOptions {
   texture: Texture;
+  opaqueNumbers?: boolean;
   /** Columns along the chord and rows up the luff. */
   columns: number;
   rows: number;
@@ -19,7 +21,7 @@ export interface SailOptions {
 }
 
 /** Laminate sail material: shiny film, see-through cloth and light glowing through from the sunny side. */
-export function sailMaterial(texture: Texture) {
+export function sailMaterial(texture: Texture, opaqueNumbers = false) {
   const material = new MeshStandardMaterial({
     map: texture,
     side: DoubleSide,
@@ -28,7 +30,22 @@ export function sailMaterial(texture: Texture) {
     roughness: 0.62,
     metalness: 0,
   });
+  // Keep front/back winding available to the shader. Three flips the winding
+  // on its second transparent pass, making both sides appear front-facing.
+  material.forceSinglePass = opaqueNumbers;
   material.onBeforeCompile = (shader) => {
+    if (opaqueNumbers) {
+      // The port face looks at the back of the same panel. Reverse just the
+      // number patch there so both sides read correctly with one texture.
+      shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+        vec2 panelUv = vMapUv;
+        vec2 p = vec2((1.0 - panelUv.x) * ${SAIL.texW}, panelUv.y * ${SAIL.texH});
+        if (gl_FrontFacing && abs(p.x - ${NUMBER_CENTRE}) < 0.39 && abs(p.y - 1.39) < 0.17)
+          panelUv.x = ${2 * (1 - NUMBER_CENTRE / SAIL.texW)} - panelUv.x;
+        // Sample with the original derivatives so the patch edge never picks
+        // a coarse mip of the whole sail.
+        diffuseColor *= textureGrad(map, panelUv, dFdx(vMapUv), dFdy(vMapUv));`);
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <lights_fragment_end>",
       `#include <lights_fragment_end>
@@ -40,7 +57,7 @@ export function sailMaterial(texture: Texture) {
       #endif`,
     );
   };
-  material.customProgramCacheKey = () => "sabot-sail";
+  material.customProgramCacheKey = () => opaqueNumbers ? "sabot-sail-opaque" : "sabot-sail";
   return material;
 }
 
@@ -81,6 +98,8 @@ export class Sail {
   private side = 0;
   private fill = 0.5;
   private flat = 0;
+  private snap = 0;
+  private tack = 0;
   private luffing = 0;
   private flogging = 0;
   private readonly telltales: Telltale[] = [];
@@ -140,7 +159,7 @@ export class Sail {
     this.geometry.setIndex(index);
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
-    this.mesh = new Mesh(this.geometry, sailMaterial(options.texture));
+    this.mesh = new Mesh(this.geometry, sailMaterial(options.texture, options.opaqueNumbers));
     this.mesh.castShadow = true;
     this.mesh.renderOrder = 5;
 
@@ -189,13 +208,23 @@ export class Sail {
     this.luffing = ease(this.luffing, state === "into wind" ? 1 : 0, 5, dt);
     this.flogging = ease(this.flogging, state === "flapping" ? 1 : 0, 5, dt);
 
+    // The battens pop through once as the boom crosses. Each panel takes
+    // slightly longer to fill than the one beneath it.
+    const tack = Math.abs(boat.boom) > 0.1 ? Math.sign(boat.boom) : this.tack;
+    if (this.tack && tack !== this.tack) this.snap = 1;
+    this.tack = tack;
+    this.snap *= Math.exp(-3.2 * dt);
     const breeze = boat.wind / 9;
-    const depthScale = (0.035 + 0.095 * this.fill) * (1 - 0.5 * this.flat);
+    const depthScale = (0.032 + 0.123 * this.fill) * (1 - 0.5 * this.flat);
     // The leech opens (twists off) as the sheet is eased, and stands up straight when overtrimmed.
     const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat));
     const luffAmp = this.luffing * 0.055 * breeze;
     const flogAmp = this.flogging * 0.1 * breeze;
-    const breathe = 1 + 0.03 * Math.sin(time * 1.7);
+    // A moving pocket of pressure, not a rigid scaling of the whole rig.
+    // The phases depend on position so a fleet doesn't breathe in unison.
+    const puff = time * 2.15 + 0.13 * boat.x + 0.18 * boat.z;
+    const load = this.fill * (1 - 0.76 * this.flat) * Math.min(1, breeze);
+    const ripple = load * (0.005 + boat.sheet * 0.012);
     const t1 = time * 15;
     const t2 = time * 4.3;
     const t3 = time * 11.5;
@@ -205,7 +234,9 @@ export class Sail {
     for (let j = 0; j <= rows; j++) {
       const v = j / rows;
       const chord = chords[j];
-      const belly = this.side * chord * depthScale * depth[j] * breathe;
+      const swell = 0.19 * Math.sin(puff - 3.7 * v) + 0.085 * Math.sin(1.73 * puff - 5.3 * v);
+      const refill = this.snap * Math.sin(5.8 * (1 - this.snap) - 1.7 * v);
+      const belly = this.side * chord * depthScale * depth[j] * (1 + load * swell + 0.54 * refill);
       const angle = twist * v ** 1.3;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
@@ -216,7 +247,8 @@ export class Sail {
       const y = SAIL.tackY + v * SAIL.luff;
       for (let i = 0; i <= columns; i++) {
         const along = us[i] * chord;
-        let x = belly * camber[i];
+        // Confine travelling folds to the panel, leaving the foot and mast fixed.
+        let x = camber[i] * (belly + ripple * depth[j] * us[i] * Math.sin(t3 - 10 * us[i] - 4 * v));
         if (luffRow > 1e-4) x += luffRow * luffEnvelope[i] * Math.sin(t1 - 9 * along + 5.3 * v);
         if (flogRow > 1e-4) {
           x += flogRow * flogEnvelope[i] * (Math.sin(t3 - 6.5 * along + 3.1 * v) + 0.45 * Math.sin(t4 - 13 * along - 4 * v));

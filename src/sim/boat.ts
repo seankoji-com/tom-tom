@@ -127,6 +127,7 @@ export interface Boat {
   leg: number;
   lane: number;
   entry: RivalEntry | null;
+  playerName?: string;
   finishTime: number | null;
   wind: number;
   from: number;
@@ -445,7 +446,7 @@ export function updateBoat(
   boat.spill = Math.abs(boat.heel) > 48 ? boat.spill + dt : Math.max(0, boat.spill - dt * 2);
   if (boat.spill > 0.68) {
     boat.recover = 1.85;
-    return "Tom Tom capsized. Righting the dinghy…";
+    return `${boat.playerName ?? "Tom Tom"} capsized. Righting the dinghy…`;
   }
   if (distance(boat.x, boat.z, raceTarget(boat)) > 100) {
     resetToCourse(boat);

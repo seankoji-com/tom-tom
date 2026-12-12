@@ -12,16 +12,16 @@ type Shape = "gum" | "round" | "spire" | "tier" | "palm";
 
 /** Crown width as a share of height, the shape each kind uses and its foliage colour. */
 const KINDS: { name: string; shape: Shape; aspect: number; colour: number }[] = [
-  { name: "gum", shape: "gum", aspect: 0.62, colour: 0x6f8548 },
-  { name: "broadleaf", shape: "round", aspect: 0.86, colour: 0x4a7338 },
+  { name: "gum", shape: "gum", aspect: 0.62, colour: 0x5a774f },
+  { name: "broadleaf", shape: "round", aspect: 0.86, colour: 0x426745 },
   { name: "jacaranda", shape: "round", aspect: 1.08, colour: 0x8f7fc6 },
-  { name: "deciduous", shape: "round", aspect: 0.8, colour: 0x7d9f47 },
+  { name: "deciduous", shape: "round", aspect: 0.8, colour: 0x78924e },
   { name: "casuarina", shape: "spire", aspect: 0.42, colour: 0x4a6247 },
   { name: "norfolk", shape: "tier", aspect: 0.4, colour: 0x35573a },
   { name: "cypress", shape: "spire", aspect: 0.25, colour: 0x345238 },
   { name: "palm", shape: "palm", aspect: 0.52, colour: 0x64883e },
   { name: "mangrove", shape: "round", aspect: 1.5, colour: 0x5d7843 },
-  { name: "fig", shape: "round", aspect: 1.15, colour: 0x3c6532 },
+  { name: "fig", shape: "round", aspect: 1.15, colour: 0x34573b },
 ];
 const TRUNK = new Color(0x574d41);
 const PALE_TRUNK = new Color(0x9c9484);

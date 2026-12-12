@@ -25,10 +25,12 @@ test("spoken coach follows available English voices and remembers V", async ({ p
     });
   });
   await page.goto("/?quality=" + info.project.name);
+  await page.locator("#settings").click();
   const voice = page.getByRole("button", { name: "Spoken coach" });
   await expect(voice).toHaveAttribute("aria-pressed", "false");
   await voice.click();
   await page.reload();
+  await page.locator("#settings").click();
   await expect(voice).toHaveAttribute("aria-pressed", "true");
   const testTrim = () => page.evaluate(() =>
     window.__tomtom.replay([{ tick: 0, type: "down", key: "ArrowDown" }]));
@@ -38,6 +40,7 @@ test("spoken coach follows available English voices and remembers V", async ({ p
   await testTrim();
   await expect(page.locator("html")).toHaveAttribute("data-spoken", "en-GB", { timeout: 20_000 });
   await page.keyboard.press("v");
+  await page.locator("#pause").click();
   await expect(voice).toHaveAttribute("aria-pressed", "false");
   await page.evaluate(() => window.dispatchEvent(new Event("remove-voice")));
   await expect(voice).toBeDisabled();
@@ -51,6 +54,7 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   page.on("pageerror", err => errors.push(err.message));
   const quality = info.project.name;
   await page.goto("/?quality=" + quality);
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 1);
   await page.evaluate(events => window.__tomtom.replay(events), script);
   await expect(page.locator("#result")).toBeVisible({ timeout: 200_000 });
@@ -83,6 +87,7 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   expect(await page.evaluate(() => window.__tomtom.state().boat.finishTime)).toBe(finished.time);
   await page.getByRole("button", { name: "Race again", exact: true }).click();
   await page.reload();
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.ghost().tick > 230);
   await page.keyboard.down("ArrowRight");
   await page.waitForFunction(() => window.__tomtom.ghost().tick > 480);

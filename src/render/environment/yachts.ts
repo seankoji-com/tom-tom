@@ -10,8 +10,8 @@ const HULLS = [0xf4f4ee, 0xf4f4ee, 0xe9e2cc, 0x27405f, 0xdfe9ee];
 const DECK = 0xe6e2d6;
 const CABIN = 0xf2f0e8;
 const GLASS = 0x2a3238;
-const SPAR = 0xc9cdd0;
-const COVER = 0x35507a;
+const SPAR = 0x8a99a5;
+const COVER = 0x243e65;
 
 /**
  * Unit-length hull: bow toward −Z, waterline at y = 0. `beam` and heights are shares of length.
@@ -35,6 +35,8 @@ function hull(builder: MeshBuilder, beam: number, freeboard: number, transom: nu
   builder.tint = 1;
   builder.quad(chine(last, -1), chine(last, 1), deck(last, 1), deck(last, -1), 0xffffff, new Vector3(0, 0, 1));
   builder.tint = 0;
+  // The buoy is fixed at the mooring centre as the hull swings around it.
+  builder.cylinder(new Vector3(0, -0.008, -0.9), 0.026, 0.033, 0xfff5de, 6, 0.018);
   return sheer;
 }
 
@@ -44,8 +46,23 @@ function sloop() {
   // Coachroof with dark windows, mast, boom with the mainsail stowed under a blue cover.
   builder.box(new Vector3(0, sheer(0) + 0.03, -0.02), new Vector3(0.2, 0.06, 0.34), 0, CABIN);
   builder.box(new Vector3(0, sheer(0) + 0.035, -0.02), new Vector3(0.205, 0.022, 0.26), 0, GLASS);
-  builder.cylinder(new Vector3(0, sheer(0), -0.12), 0.011, 1.22, SPAR, 5, 0.008);
+  builder.cylinder(new Vector3(0, sheer(0), -0.12), 0.014, 1.22, SPAR, 5, 0.010);
   builder.box(new Vector3(0, sheer(0) + 0.17, 0.09), new Vector3(0.03, 0.035, 0.42), 0, COVER);
+  // The spreaders and the dark sail cover break up the line of the mast against the trees.
+  builder.box(new Vector3(0, 0.76, -0.12), new Vector3(0.34, 0.012, 0.015), 0, SPAR);
+  for (const side of [-1, 1]) {
+    const out = new Vector3(side, 0, 0);
+    for (const end of [-0.48, 0.48]) {
+      const base = new Vector3(0, sheer(end), end);
+      const top = new Vector3(0, 1.3, -0.12);
+      const offset = new Vector3(0, 0, 0.007);
+      builder.quad(base, top, top.clone().add(offset), base.clone().add(offset), 0x687681, out);
+    }
+  }
+  // A navy canvas canopy over the cockpit.
+  builder.box(new Vector3(0, 0.215, 0.25), new Vector3(0.215, 0.022, 0.22), 0, COVER);
+  for (const x of [-0.094, 0.094])
+    builder.box(new Vector3(x, 0.16, 0.24), new Vector3(0.01, 0.11, 0.01), 0, SPAR);
   return builder.build();
 }
 

@@ -13,7 +13,9 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     // Installed Google Chrome: real GPU path, no browser download.
     channel: "chrome",
-    launchOptions: { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] },
+    launchOptions: { args: process.platform === "darwin"
+      ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+      : ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"] },
   },
   // The spec reads the project name to pick ?quality=.
   projects: [

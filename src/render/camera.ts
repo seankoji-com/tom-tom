@@ -6,10 +6,10 @@ import { bearingTo, clamp, difference, wrap } from "../sim/math";
 import { toWorld, yawFor } from "./frame";
 
 const BACK = 8.4;
-const UP = 3.6;
+const UP = 3.05;
 /** Aim point ahead of the boat. Low and close, so Tom Tom sits above the control panel, not under it. */
 const LOOK_AHEAD = 4.5;
-const LOOK_UP = 0.55;
+const LOOK_UP = 0.64;
 /** A rival this close to the sight line (m) lifts the camera so we look over its sail. */
 const CLEAR_RADIUS = 1.8;
 const MAX_LIFT = 2.6;
@@ -36,7 +36,7 @@ export class ChaseCamera {
   update(boat: Boat, dt: number, others: readonly Boat[] = []) {
     const goal = boat.finished ? null : raceTarget(boat);
     const bias = goal ? clamp(difference(bearingTo(boat.x, boat.z, goal), boat.heading), -7, 7) : 0;
-    const viewHeading = wrap(boat.heading + bias * 0.66);
+    const viewHeading = wrap(boat.heading + bias * 0.66 + clamp(boat.boom * 10, -8, 8));
     this.heading = wrap(this.heading + difference(viewHeading, this.heading) * (1 - Math.exp(-2.6 * dt)));
     const yaw = yawFor(this.heading);
     toWorld(boat.x, boat.z, 0, this.target);
@@ -69,6 +69,15 @@ export function sightLineLift(tx: number, tz: number, backX: number, backZ: numb
     lift = Math.max(lift, MAX_LIFT * (1 - across / CLEAR_RADIUS) * Math.min(1, t / 0.25));
   }
   return lift;
+}
+
+/** Keep space below the hull for the boat name, even in a narrow preview. */
+export function frameSabot(camera: PerspectiveCamera, boat: Boat) {
+  const yaw = yawFor(boat.heading) - 0.24;
+  const distance = Math.max(5.62, 4.1 / camera.aspect);
+  const x = boat.x, z = -boat.z;
+  camera.position.set(x - Math.cos(yaw) * distance, 1.88, z + Math.sin(yaw) * distance);
+  camera.lookAt(x, 1.39, z);
 }
 
 /** Fixed views of the player's boat for art checks: `?debugCam=abeam` and friends. Camera only. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FLEET, pickRivals, RIVALS, TOM_TOM } from "../src/sim/fleet";
+import { boatName, createRace } from "../src/sim/race";
+import { FLEET, liveryKey, pickRivals, RIVALS, TOM_TOM } from "../src/sim/fleet";
 
 describe("club fleet", () => {
   it("matches the owner's list exactly", () => {
@@ -18,6 +19,21 @@ describe("club fleet", () => {
     expect(TOM_TOM.name).toBe("Tom Tom");
     expect(RIVALS).toHaveLength(19);
     expect(RIVALS.some((entry) => entry.name === "Tom Tom")).toBe(false);
+  });
+
+  it("keeps the player out of the draw and in the player lane in every Sabot", () => {
+    for (const startMode of ["learn", "club"] as const) {
+      const baseline = createRace({ startMode });
+      for (const boat of FLEET) {
+        const race = createRace({ startMode, player: liveryKey(boat) });
+        expect(boatName(race.boat)).toBe(boat.name);
+        expect(race.boat.entry).toBeNull();
+        expect(race.boat.lane).toBe(baseline.boat.lane);
+        expect(race.rivals.map(boatName)).toEqual(baseline.rivals.map(rival =>
+          rival.entry?.fleet === boat ? TOM_TOM.name : boatName(rival)));
+      }
+    }
+    expect(boatName(createRace({ player: "unknown" }).boat)).toBe("Tom Tom");
   });
 
   it("picks the same rivals for the same seed, different rivals across seeds, never Tom Tom", () => {

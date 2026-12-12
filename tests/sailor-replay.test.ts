@@ -10,6 +10,17 @@ import { Playback } from "../src/replay/playback";
 import { applyEvent, createRace, stepRace, TICK, type InputEvent } from "../src/sim/race";
 import { GO, hold, posedSailor } from "./helpers/sailor-harness";
 
+it("spaces out old checkpoints in a long race and can still seek back to them", () => {
+  const state = createRace();
+  const poses = new PoseTrack(() => []);
+  for (let i = 1; i <= 260; i++) {
+    state.tick = i * MARK_TICKS;
+    poses.sail(state, [], true);
+  }
+  expect(poses.replay.resume!(1, 255 * MARK_TICKS)).toBe(254 * MARK_TICKS);
+  expect(poses.replay.resume!(1, 260 * MARK_TICKS)).toBe(260 * MARK_TICKS);
+});
+
 const T0 = GO + 470;
 const opening: InputEvent[] = [
   ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
@@ -63,7 +74,7 @@ function sailed(script: InputEvent[], tick: number, hz: number) {
     }
     poses.sail(race, race.rivals, true);
   }
-  return { sailor, poses };
+  return { sailor, poses, race };
 }
 /** The sailor as drawn on the frame that shows `tick` of a race sailed at a display rate. */
 const live = (script: InputEvent[], tick: number, hz = 60): Seen => sailed(script, tick, hz).sailor.seen();
@@ -123,6 +134,17 @@ describe("the sailor at a sim tick", () => {
       expect(off.grip).toBeLessThanOrEqual(SAME);
     });
   }
+
+  it("keeps the hiked sailor's grip across an excursion to a river skill", () => {
+    const at = T0 + 141;
+    const { sailor, poses, race } = sailed(tack, at, 60);
+    poses.sail(createRace(), []);
+    stepRace(race);
+    poses.sail(race, race.rivals, true);
+    const off = apart(sailor.seen(), live(tack, at + 1));
+    expect(off.cap).toBeLessThan(SAME);
+    expect(off.grip).toBeLessThan(SAME);
+  });
 
   it("is drawn the same at 30, 60 and 144 Hz for the ghost", () => {
     for (const tick of [T0 + 40, T0 + 150]) {

@@ -19,6 +19,7 @@ function watchErrors(page: Page) {
 
 async function open(page: Page, query: string) {
   await page.goto("/?" + query);
+  if (!query.includes("debugCam=")) await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.environment().ready && window.__tomtom.frames() > 20, null, { timeout: 30_000 });
   // Let the first frames with scenery compile their shaders before the picture is taken.
   await page.waitForTimeout(700);
@@ -170,6 +171,7 @@ test("the game runs without scenery when the baked data is invalid", async ({ pa
     await route.fulfill({ response, json: { ...(await response.json()), version: 99 } });
   });
   await page.goto("/?quality=low");
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 60, null, { timeout: 30_000 });
   const before = await page.evaluate(() => ({ frames: window.__tomtom.frames(), environment: window.__tomtom.environment() }));
   expect(before.environment.ready).toBe(false);

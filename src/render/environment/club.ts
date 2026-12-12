@@ -60,7 +60,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
   box(0, FLOOR - 0.18, 0, w + 0.3, 0.36, d + 0.3, DARK_TIMBER);
 
   // Lower storey: boat storage behind weatherboards and a band of white-framed windows.
-  box(0, FLOOR + 1.5, 0, w, 3, d, WEATHERBOARD);
+  box(0, FLOOR + 1.5, 0, w, 3, d, 0x848887);
   box(1.5, FLOOR + 1.75, frontFace + 0.03, w * 0.66, 1.9, 0.1, WHITE);
   const panes = 6;
   for (let k = 0; k < panes; k++) {
@@ -69,6 +69,25 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
   }
   box(-w / 2 + 1.6, FLOOR + 1.75, frontFace + 0.03, 1.5, 1.9, 0.1, WHITE);
   box(-w / 2 + 1.6, FLOOR + 1.75, frontFace + 0.07, 1.2, 1.6, 0.1, GLASS);
+
+  // Yellow mesh walkway along the shed. Leave a gap in the rails at the rigging deck.
+  const walkway = frontFace + 1.02;
+  box(0, FLOOR - 0.08, walkway, w, 0.18, 2.04, 0xd59d12, 0xffca18);
+  for (const h of [0.48, 1.02]) box(0, FLOOR + h, frontFace + 2, w, 0.07, 0.07, WHITE);
+  for (let i = 0; i <= 10; i++) {
+    const u = w * (i / 10 - 0.5);
+    box(u, FLOOR + 0.54, frontFace + 2, 0.09, 1.08, 0.09, WHITE);
+    box(u, FLOOR + 1.1, frontFace + 2, 0.11, 0.05, 0.11, GLASS);
+  }
+  // The orange life ring is mounted flat against the shed wall.
+  const ringPoint = (k: number, r: number) => {
+    const a = k * Math.PI / 8;
+    return at(-w / 2 + 3.55 + r * Math.cos(a), FLOOR + 1.31 + r * Math.sin(a), frontFace + 0.17);
+  };
+  for (let k = 0; k < 16; k++) {
+    builder.quad(ringPoint(k, 0.45), ringPoint(k + 1, 0.45), ringPoint(k + 1, 0.25), ringPoint(k, 0.25),
+      k % 4 === 0 ? WHITE : 0xff5218, at(0, 0, 1).sub(at(0, 0, 0)));
+  }
 
   // Balcony slab across the front, with a stainless rail.
   const upper = FLOOR + 3;
@@ -127,7 +146,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
   const deckCentre = deckFrom + (deckSide * deckLength) / 2;
   const deckDepth = d * 0.72;
   const deckF = frontFace + balcony - deckDepth / 2;
-  box(deckCentre, FLOOR - 0.12, deckF, deckLength, 0.24, deckDepth, DARK_TIMBER, DECK);
+  box(deckCentre, FLOOR - 0.12, deckF, deckLength, 0.24, deckDepth, DARK_TIMBER, 0x72777a);
   for (let u = 1; u < deckLength; u += 3.3) {
     for (let f = deckF + deckDepth / 2 - 0.4; f > deckF - deckDepth / 2; f -= 3.4) pile(deckFrom + deckSide * u, f, FLOOR - 0.2, 0.3, DARK_TIMBER);
   }
@@ -137,11 +156,28 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
   const gapFrom = deckCentre - 1.6;
   const gapTo = deckCentre + 1.6;
   for (const [from, to] of [[Math.min(deckFrom, deckEnd), gapFrom], [gapTo, Math.max(deckFrom, deckEnd)]]) {
-    for (const height of [0.55, 1.05]) box((from + to) / 2, FLOOR + height, deckFront, to - from, 0.05, 0.05, STEEL);
-    for (let u = from; u <= to + 0.01; u += (to - from) / 3) box(u, FLOOR + 0.55, deckFront, 0.05, 1.1, 0.05, STEEL);
+    for (const height of [0.55, 1.05]) box((from + to) / 2, FLOOR + height, deckFront, to - from, 0.07, 0.07, WHITE);
+    for (let u = from; u <= to + 0.01; u += (to - from) / 3) box(u, FLOOR + 0.55, deckFront, 0.08, 1.1, 0.08, WHITE);
   }
-  for (const height of [0.55, 1.05]) box(deckEnd, FLOOR + height, deckF, 0.05, 0.05, deckDepth, STEEL);
+  for (const height of [0.55, 1.05]) box(deckEnd, FLOOR + height, deckF, 0.07, 0.07, deckDepth, WHITE);
 
+  // Irregular sandstone ledges where the shed meets the bank. Follow the
+  // landward end of the building, since the rigging deck stands over deep water.
+  const frontNormal = at(0, 0, 1).sub(at(0, 0, 0));
+  const shelf = (i: number, j: number) => {
+    const u = -0.6 + 1.7 * i + j * 0.45;
+    const f = frontFace + 6.2 + Math.sin(i * 2.3) * 0.45 - 0.52 * j;
+    return at(-deckSide * u, -0.45 + 0.47 * i + 0.78 * j + 0.16 * Math.sin(i + j), f);
+  };
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 3; j++) {
+      const a = shelf(i, j), b = shelf(i + 1, j);
+      const c = shelf(i + 1, j + 1), d = shelf(i, j + 1);
+      builder.quad(a, b, c, d, [0x866649, 0xa5815b, 0xb99b74][j], frontNormal);
+      if (j === 2) builder.quad(c, d, at(-deckSide * (i * 1.7 + 0.75), d.y, frontFace + 2.12),
+        at(-deckSide * (i * 1.7 + 2.45), c.y, frontFace + 2.12), SANDSTONE, new Vector3(0, 1, 0));
+    }
+  }
   // Ramp down to a floating pontoon for launching.
   const rampLength = 6;
   const pontoonLength = 9;
@@ -149,7 +185,11 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
   const rampTopB = at(deckCentre + 1.3, FLOOR, deckFront);
   const rampFoot = at(deckCentre - 1.3, 0.42, deckFront + rampLength);
   const rampFootB = at(deckCentre + 1.3, 0.42, deckFront + rampLength);
-  builder.quad(rampTop, rampTopB, rampFootB, rampFoot, DECK, new Vector3(0, 1, 0));
+  builder.quad(rampTop, rampTopB, rampFootB, rampFoot, 0x676d6e, new Vector3(0, 1, 0));
+  for (let i = 1; i < 16; i++) {
+    box(deckCentre, FLOOR + (0.42 - FLOOR) * i / 16, deckFront + rampLength * i / 16,
+      2.6, 0.05, 0.065, 0xaeb2ab);
+  }
   box(deckCentre, 0.12, deckFront + rampLength + pontoonLength / 2 - 0.6, 3.4, 0.6, pontoonLength, PONTOON, 0x9c9f99);
   for (const side of [-1, 1]) {
     const u = deckCentre + side * 1.95;
@@ -165,7 +205,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
     box(u, FLOOR + 0.42, f, 1.15, 0.34, 2.4, 0xf1f1ec);
     builder.cylinder(at(u, FLOOR + 0.5, f + 0.8), 0.03, 3.9, STEEL, 5);
     const tack = at(u, FLOOR + 1.15, f + 0.78);
-    builder.quad(tack, at(u, FLOOR + 1.15, f - 1.05), at(u, FLOOR + 1.4, f - 1.05), at(u, FLOOR + 4.3, f + 0.78), k === 1 ? 0xbfd3e6 : 0xf6f6f2);
+    builder.quad(tack, at(u, FLOOR + 1.15, f - 1.05), at(u, FLOOR + 1.4, f - 1.05), at(u, FLOOR + 4.3, f + 0.78), [0xf6f6f2, 0x485a72, 0xe3e9ef, 0x181723][k]);
   }
 
   // Longueville Wharf: the mapped deck on timber piles with white caps and white rails.

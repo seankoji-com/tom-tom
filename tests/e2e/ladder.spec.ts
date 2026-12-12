@@ -10,7 +10,7 @@ test("sails the river ladder and unlocks the club series", async ({ page }, info
   const quality = info.project.name;
   const shot = (id: string) => page.screenshot({ path: ".artifacts/screens/" + quality + "-river-" + id + ".png" });
   await page.goto("/?quality=" + quality);
-  await page.waitForFunction(() => window.__tomtom?.frames() > 3);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 0);
   await page.locator("#race-mode").click();
   await expect(page.locator("#river-dialog")).toBeVisible();
   await expect(page.locator("#river-cards button:disabled")).toHaveCount(5);
@@ -19,6 +19,8 @@ test("sails the river ladder and unlocks the club series", async ({ page }, info
   for (const [i, challenge] of challenges.entries()) {
     const card = page.locator('[data-course="' + challenge.id + '"]');
     await card.click();
+    await expect(page.locator("#river-dialog")).toContainText(challenge.brief);
+    await page.getByRole("button", { name: "Set sail" }).click();
     await expect(page.locator("#race-stage")).toHaveText(challenge.skill);
     await shot(challenge.id);
     const { events, run } = sail(challenge);
@@ -37,6 +39,8 @@ test("sails the river ladder and unlocks the club series", async ({ page }, info
   await expect(page.locator("body")).toHaveClass(/feel/);
   await page.keyboard.press("h");
   await expect(page.locator("#windclock")).toBeVisible();
+  await page.locator("#pause").click();
+  await page.locator("#home").click();
   await page.getByRole("button", { name: "Start club series" }).click();
   await expect(page.locator("#class-flag")).toBeVisible();
   expect(errors).toEqual([]);

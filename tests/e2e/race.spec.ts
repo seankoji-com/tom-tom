@@ -29,6 +29,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
 
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   await page.goto("/?quality=" + quality);
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), learnScript);
 
@@ -117,6 +118,7 @@ test("a fully eased Club gybe cracks the boom and can capsize Tom Tom", async ({
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/?quality=" + testInfo.project.name);
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 2);
   await page.keyboard.press("Shift");
   await page.waitForFunction(() => window.__tomtom.audio().state === "running");

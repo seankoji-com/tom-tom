@@ -3,7 +3,7 @@ import { KEYS, type InputEvent } from "../sim/race";
 // v2: the race course became laps of two marks; a v1 ghost sailed the one-mark course.
 const KEY = "tom-tom-ghost-v2";
 const MAX_CHARS = 128 * 1024;
-export interface BestRace { finishTime: number; events: InputEvent[] }
+export interface BestRace { player?: string; finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 function validEvent(e: InputEvent) {
@@ -17,7 +17,7 @@ export function loadBest(storage?: Store): BestRace | null {
     const r = JSON.parse(raw);
     if (!r || !Number.isFinite(r.finishTime) || r.finishTime <= 0 ||
         !Array.isArray(r.events) || !r.events.every(validEvent)) return null;
-    return { finishTime: r.finishTime, events: r.events };
+    return { finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined };
   } catch { return null; }
 }
 

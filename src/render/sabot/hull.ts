@@ -4,6 +4,7 @@ import {
   BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Float32BufferAttribute, Matrix4,
   Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3,
 } from "three";
+import type { ClubRig } from "../../sim/fleet";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, LOA, MAST_FOOT,
@@ -244,7 +245,7 @@ export const MAST_RADIUS = 0.046;
 const solidBox = (solid: Solid) => new BoxGeometry(...solid.size);
 const solidAt = (solid: Solid) => at(...solid.centre);
 
-export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET): HullParts {
+export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET, rig?: ClubRig): HullParts {
   const painted = new Bucket();
   const soft = new Bucket();
   const metal = new Bucket();
@@ -290,7 +291,7 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
       const [x, y] = section(t, SHELL)[inner[c]];
       return [(c < 5 ? -1 : 1) * x, y, zAt(t, y)];
     }),
-    GRP_INSIDE,
+    rig?.cockpit ?? GRP_INSIDE,
   );
   // Foredeck with a little camber, and its bulkhead.
   const deck = Math.max(4, Math.round(stations * 0.25));
@@ -329,7 +330,9 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   );
   painted.add(new TorusGeometry(0.055, 0.008, 6, 20), 0xd9d9d6, at(0.2, tankTop - 0.1, zAt(TANK_T, tankTop - 0.1) - 0.008));
 
-  // Timber gunwale rubbing strips.
+  // White moulded gunwales on the photographed boats. Tom Tom has timber strips.
+  const railColour = rig ? GRP : TIMBER;
+  const railMap = rig ? ATLAS.white : ATLAS.timber;
   const rail = [[-0.02, 0.01], [0.017, 0.01], [0.017, -0.028], [-0.02, -0.028], [-0.02, 0.01]];
   for (const side of [1, -1]) {
     painted.add(
@@ -338,11 +341,11 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
         const S = sheer(t);
         return [side * (beam(t) + rail[c][0]), S + rail[c][1], zAt(t, S), t * 6, c / 4];
       }),
-      TIMBER, undefined, ATLAS.timber,
+      railColour, undefined, railMap,
     );
   }
-  painted.add(new BoxGeometry(beam(0) * 2 + 0.03, 0.038, 0.034), TIMBER, at(0, sheer(0) - 0.009, zAt(0, sheer(0)) - 0.004), ATLAS.timber);
-  painted.add(new BoxGeometry(beam(1) * 2 + 0.03, 0.038, 0.034), TIMBER, at(0, sheer(1) - 0.009, zAt(1, sheer(1)) + 0.004), ATLAS.timber);
+  painted.add(new BoxGeometry(beam(0) * 2 + 0.03, 0.038, 0.034), railColour, at(0, sheer(0) - 0.009, zAt(0, sheer(0)) - 0.004), railMap);
+  painted.add(new BoxGeometry(beam(1) * 2 + 0.03, 0.038, 0.034), railColour, at(0, sheer(1) - 0.009, zAt(1, sheer(1)) + 0.004), railMap);
 
   // Timber thwart and the centreboard case in front of it.
   painted.add(solidBox(THWART), TIMBER, solidAt(THWART), ATLAS.timber);

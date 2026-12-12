@@ -4,7 +4,7 @@
 // for every sim tick, in order, and never by rendered frame: what is drawn at a tick is then the same at any
 // display rate. A replay has to land on that same pose wherever it is taken to. So while a race is sailed,
 // how every sailor stood is kept at every MARK_TICKS-th tick, and a replay jumping about picks up from the
-// nearest of those marks and poses the few ticks from there, as live play did.
+// nearest retained mark and poses the ticks from there, as live play did.
 import type { Follower } from "../replay/playback";
 import type { Boat } from "../sim/boat";
 import type { RaceState } from "../sim/race";
@@ -22,7 +22,7 @@ export interface Posable<Memory = unknown> {
   recall(memory: Memory): void;
 }
 
-/** Ticks between the marks kept of a race (2 s): the most a replay poses afresh after a jump. */
+/** Ticks between the marks kept of a race (2 s). Thin these in very long races. */
 export const MARK_TICKS = 120;
 
 export class PoseTrack {
@@ -31,6 +31,8 @@ export class PoseTrack {
   private tick = -1;
   /** The race the marks are of, and how the models stood at each marked tick of it. */
   private marked: RaceState | null = null;
+  private suspended?: { tick: number; memories: unknown[] };
+  private interval = MARK_TICKS;
   private readonly marks = new Map<number, unknown[]>();
 
   /** @param models the boat models as they are now: the race's own boat first, then its rivals in order */
@@ -44,11 +46,22 @@ export class PoseTrack {
    */
   sail(state: RaceState, rivals: readonly Boat[] = state.rivals, replayable = false) {
     if (state === this.sailed && state.tick === this.tick) return;
-    if (state !== this.sailed) for (const model of this.models()) model.restart();
+    if (state !== this.sailed) {
+      const models = this.models();
+      if (!replayable && this.sailed && this.sailed === this.marked)
+        this.suspended = { tick: this.tick, memories: models.map(model => model.remember()) };
+      const saved = replayable && state === this.marked ? this.suspended : undefined;
+      if (saved && saved.tick + 1 === state.tick && saved.memories.length === models.length &&
+          saved.memories.every((pose, i) => models[i].recalls(pose))) {
+        saved.memories.forEach((pose, i) => models[i].recall(pose));
+      } else for (const model of models) model.restart();
+      if (replayable) this.suspended = undefined;
+    }
     this.sailed = state;
     this.tick = state.tick;
     if (replayable && state !== this.marked) {
       this.marks.clear();
+      this.interval = MARK_TICKS;
       this.marked = state;
     }
     this.pose(state, rivals);
@@ -67,7 +80,7 @@ export class PoseTrack {
     },
     resume: (from, to) => {
       const models = this.models();
-      for (let tick = to - (to % MARK_TICKS); tick >= from && tick > 0; tick -= MARK_TICKS) {
+      for (let tick = to - (to % this.interval); tick >= from && tick > 0; tick -= this.interval) {
         const mark = this.marks.get(tick);
         if (!mark || mark.length !== models.length || !mark.every((memory, i) => models[i].recalls(memory))) continue;
         mark.forEach((memory, i) => models[i].recall(memory));
@@ -79,7 +92,8 @@ export class PoseTrack {
 
   /** The models are not the ones they were: nothing kept of them is of use, and the next tick poses them afresh. */
   forget() {
-    this.sailed = null;
+    this.sailed = this.marked = null;
+    this.suspended = undefined;
     this.marks.clear();
   }
 
@@ -90,6 +104,11 @@ export class PoseTrack {
   }
 
   private mark(tick: number) {
-    if (tick > 0 && tick % MARK_TICKS === 0) this.marks.set(tick, this.models().map((model) => model.remember()));
+    if (tick <= 0 || tick % this.interval) return;
+    this.marks.set(tick, this.models().map(model => model.remember()));
+    if (this.marks.size > 256) {
+      this.interval *= 2;
+      for (const key of this.marks.keys()) if (key % this.interval) this.marks.delete(key);
+    }
   }
 }

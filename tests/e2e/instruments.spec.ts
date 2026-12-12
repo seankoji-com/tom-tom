@@ -4,14 +4,15 @@ import { expect, test } from "@playwright/test";
 
 const referenceScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
 
-test("wind clock tracks the point of sail; feel mode hides instruments; wind is heard from its side", async ({ page }) => {
+test("wind clock tracks the point of sail; feel mode hides instruments; wind is heard from its side", async ({ page }, info) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.goto("/");
+  await page.goto("/?quality=" + info.project.name);
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.keyboard.press("Shift"); // user gesture so audio can start
   await page.evaluate((script) => window.__tomtom.replay(script as never), referenceScript);
@@ -38,6 +39,7 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   await expect(page.locator("#feel-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: ".artifacts/screens/feel-mode.png" });
   await page.reload();
+  await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await expect(page.locator("#windclock")).toBeHidden();
   await page.keyboard.press("h");
