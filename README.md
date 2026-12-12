@@ -4,6 +4,12 @@ A 3D dinghy race in the browser. Sail one of 20 Australian Sabots on the Lane Co
 
 The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Darker, rippled patches of water are gusts and lighter, glassy patches are lulls, and they drift slowly downwind. Faint arrows drifting just above the water show which way the wind blows and how hard. The controls never swap hands, and coaching tips use Australian sailing terms.
 
+## Production
+
+GitHub Actions deploys [Tom Tom](https://tomtom.seankoji.com) after the build and tests pass on `main`. The deploy job uploads the checkout directly to Vercel. Pull requests skip deployment.
+
+Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-tom` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
+
 ## Play
 
 ```sh
