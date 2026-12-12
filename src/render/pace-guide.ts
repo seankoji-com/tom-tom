@@ -1,5 +1,6 @@
 import { Vector3, type Group, type PerspectiveCamera } from "three";
 import type { Boat } from "../sim/boat";
+import { chevrons } from "./chevrons";
 import { clamp } from "../sim/math";
 
 /** Wait for sustained speed, then keep the star through small dips. Use race
@@ -26,7 +27,8 @@ export function createFastPace() {
 
 export function createPaceGuide(svg: SVGSVGElement) {
   const drive = svg.querySelector("#boat-drive")!, arrow = drive.querySelector("#drive-arrow")!;
-  const line = drive.querySelector("#drive-line")!, pace = drive.querySelector("#boat-pace")!;
+  const trail = chevrons(22);
+  const pace = drive.querySelector("#boat-pace")!;
   const label = pace.querySelector("text")!, card = document.querySelector("#speed-card")!;
   const fastPace = createFastPace();
   const bow = new Vector3(), stern = new Vector3();
@@ -41,12 +43,12 @@ export function createPaceGuide(svg: SVGSVGElement) {
   new ResizeObserver(measureMessage).observe(message);
   window.addEventListener("resize", measureMessage);
 
-  return (boat: Boat, hull: Group, camera: PerspectiveCamera, scale: number, enabled: boolean) => {
+  return (boat: Boat, hull: Group, camera: PerspectiveCamera, scale: number, enabled: boolean, phase: number) => {
     const fast = fastPace(boat, enabled);
     card.classList.toggle("fast", fast);
     drive.classList.toggle("fast", fast);
     drive.setAttribute("display", enabled ? "inline" : "none");
-    if (!enabled) return;
+    if (!enabled) return -Math.PI / 2;
 
     // Display drive parallel to the keel, on the water opposite the sail.
     // The arrow responds to power immediately. Speed takes time to catch up.
@@ -67,10 +69,13 @@ export function createPaceGuide(svg: SVGSVGElement) {
     const room = Math.min(maxLength, Math.max(50, Math.hypot(dx, dy) / scale));
     const length = 15 + power * Math.max(18, room - (baseY - y) / scale);
     arrow.setAttribute("display", power > 0.12 ? "inline" : "none");
-    arrow.setAttribute("transform", `translate(${x} ${y}) rotate(${angle * 180 / Math.PI}) scale(${scale}) translate(${length} 0)`);
-    line.setAttribute("d", `M${-length} 0H-8`);
+    arrow.setAttribute("transform", `translate(${x} ${y}) rotate(${angle * 180 / Math.PI}) scale(${scale})`);
+    trail.start(0, 0, phase);
+    trail.line(length, 0);
+    arrow.setAttribute("d", trail.path());
     pace.setAttribute("transform", `translate(${clamp(x, margin, innerWidth - margin)} ${y + 24 * scale}) scale(${scale})`);
     const speed = (boat.speed * 1.944).toFixed(1) + " kn";
     if (label.textContent !== speed) label.textContent = speed;
+    return angle;
   };
 }

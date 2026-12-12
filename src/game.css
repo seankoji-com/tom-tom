@@ -129,10 +129,14 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   font:clamp(17px,2vw,34px)/1.1 var(--display);paint-order:stroke fill;-webkit-text-stroke:4px var(--ink)}
 #guide:not(:empty)::after{margin:0 auto 5px}
 #sail-guide{inset:0;width:100%;height:100%;text-anchor:middle;font:950 16px "Nunito Variable",sans-serif}
-#airflow,#trim-cue,#boat-drive{filter:drop-shadow(0 1px 2px #002349)}
-#sail-streams{filter:drop-shadow(0 0 1.5px #003455) drop-shadow(0 1px 1px #055281)}
-#boat-drive{color:#79ffcb;stroke:currentColor}
-#drive-arrow path:last-child,#pace-stars{fill:currentColor}
+#trim-cue,#boat-drive{filter:drop-shadow(0 1px 2px #002349)}
+#airflow,#sail-streams{filter:drop-shadow(0 0 1px #004265)}
+#boat-drive,#sail-force{color:#79ffcb;stroke:currentColor}
+#airflow,#outside-air,#inside-air{color:#c6fcff;opacity:.88}
+#outside-air,#inside-air{filter:drop-shadow(0 .4px .55px #006283)}
+#sail-guide .arrows{fill:currentColor;stroke:currentColor;stroke-width:.35px}
+#sail-force text{font-size:15px;fill:currentColor;stroke:#032b48;stroke-width:3px;paint-order:stroke fill}
+#pace-stars{fill:currentColor}
 #boat-pace text{font-size:22px;fill:white;stroke:#032b48;stroke-width:5px;paint-order:stroke fill;font-variant-numeric:tabular-nums}
 #pace-stars{display:none}
 #boat-drive.fast{color:#ffdb44}

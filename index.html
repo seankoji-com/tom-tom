@@ -140,14 +140,13 @@
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <g id="sail-streams" stroke="#79ffff">
-      <path/><path/>
+    <g id="sail-streams">
+      <path id="outside-air" class="arrows"/>
+      <path id="inside-air" class="arrows"/>
+      <g id="sail-force"><path class="arrows"/><text></text></g>
     </g>
     <g id="boat-drive">
-      <g id="drive-arrow">
-        <path id="drive-line" stroke-width="5"/>
-        <path d="M-14 -10 0 0 -14 10 -11 0Z" stroke-width="2"/>
-      </g>
+      <path id="drive-arrow" class="arrows"/>
       <g id="boat-pace">
         <text y="7"></text>
         <g id="pace-stars">
@@ -156,10 +155,7 @@
         </g>
       </g>
     </g>
-    <g id="airflow">
-      <path d="M-102 0H0 M-13 -10L0 0L-13 10" stroke="#ecffff" stroke-width="5"/>
-      <path id="gust" d="M-110 -12H-25 M-95 12H-23" stroke="#87ffff" stroke-width="3.5" stroke-dasharray="20 13"/>
-    </g>
+    <path id="airflow" class="arrows"/>
     <g id="air-speed">
       <rect x="-35" y="-16" width="70" height="32" rx="16" fill="#073357" stroke="#83ffff" stroke-width="2"/>
       <text y="6" fill="white"></text>
