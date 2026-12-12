@@ -6,7 +6,7 @@
 //   BoatView.update(boat, frame): called once per rendered frame with the latest sim state. It draws.
 // Orientation rules are in ./frame.ts. The parts live in ./sabot/.
 import {
-  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   ReplaceStencilOp, Vector3,
   type BufferGeometry, type Texture,
 } from "three";
@@ -24,6 +24,7 @@ import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
 import { Ropes } from "./sabot/rope";
 import { Sail } from "./sabot/sail";
+import { mastRibbon } from "./sabot/ribbon";
 import { Sailor, TOBY_KIT, type SailorKit, type SailorMemory } from "./sabot/sailor";
 import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
@@ -49,6 +50,7 @@ export interface BoatFrame {
 
 export interface BoatView {
   group: Group;
+  rig: Group;
   /** The boat's sailor, for checks: whether the rigged model has loaded and what it is doing. */
   sailor: Sailor;
   /** The second child in a two-up boat, sitting forward; null in a single-hander. */
@@ -209,10 +211,15 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     opaqueNumbers: fleet?.livery.rig?.cloth === "black",
     columns: high ? (detailed ? 14 : 10) : 6,
     rows: high ? (detailed ? 26 : 18) : 10,
-    telltales: detailed ? (high ? "sim" : "rigid") : "none",
+    telltales: detailed ? "sim" : "none",
   });
   boomPivot.add(sail.mesh);
   if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
+  const ribbon = options.player && !options.seeThrough ? mastRibbon() : null;
+  if (ribbon) {
+    rig.add(ribbon.mesh);
+    owned.push(ribbon.mesh.geometry, ribbon.mesh.material);
+  }
 
   // Mainsheet through four blocks, two under the boom and two on the boat (layout above): tied to the after boom
   // block → down under the plain boat block → up over the forward boom block → down through the ratchet block →
@@ -262,6 +269,20 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     if (child !== sail.mesh) child.renderOrder = -2;
     if (child.material instanceof MeshStandardMaterial) dimSkyLight(child);
   });
+  // Mark visible player cloth in a separate stencil bit. Both yarns can
+  // show through the laminate, but never through a hull or a nearer sail.
+  if (ribbon && sail.telltaleMesh) {
+    const clothBit = 2;
+    sail.mesh.renderOrder = 5.5;
+    Object.assign(sail.mesh.material, {
+      stencilWrite: true, stencilRef: clothBit, stencilWriteMask: clothBit, stencilZPass: ReplaceStencilOp,
+    });
+    sail.telltaleMesh.renderOrder = 6;
+    Object.assign(sail.telltaleMesh.material, {
+      transparent: true, depthWrite: false, depthTest: false, stencilWrite: true,
+      stencilRef: clothBit, stencilFunc: EqualStencilFunc, stencilFuncMask: clothBit, stencilWriteMask: 0,
+    });
+  }
   const lidMaterial = new MeshBasicMaterial({
     colorWrite: false, depthWrite: false, side: DoubleSide,
     stencilWrite: true, stencilRef: COCKPIT_STENCIL, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
@@ -290,6 +311,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
 
   return {
     group,
+    rig,
     sailor,
     crew,
     hullMap: atlas,
@@ -366,6 +388,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       }
       rig.rotation.x = pitch;
       rig.rotation.z = roll;
+      ribbon?.update(boat, time);
 
       boomPivot.rotation.y = boat.boom;
       const helm = boat.steer * RUDDER_MAX;

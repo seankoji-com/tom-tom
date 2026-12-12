@@ -45,7 +45,7 @@ export const coachRules: CoachRule[] = [
   { id: "move-in", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) > 23,
     say: "Move in a little. Your boat is heeling towards you." },
   { id: "bear-away", priority: 90, cooldownS: 12, when: ({ boat }) => boat.trimState === "into wind",
-    say: "Bear away until the mainsail fills. Your bow is too close to the wind." },
+    say: "Turn your bow away from the wind until the sail fills." },
   { id: "round", priority: 80, cooldownS: 30, when: ({ boat }) =>
     boat.phase === 1 && markDistance(boat) < 10,
     say: "Round the mark to starboard. Keep it on your right." },
@@ -53,9 +53,9 @@ export const coachRules: CoachRule[] = [
     when: s => !!dirtyAirLine(s),
     say: dirtyAirLine },
   { id: "sheet-in", priority: 70, cooldownS: 12, when: ({ boat }) => boat.trimState === "flapping",
-    say: "Sheet in a little. See the front of the mainsail luffing?" },
+    say: "See the ribbon flick up? Pull the sheet in a little." },
   { id: "ease", priority: 70, cooldownS: 12, when: ({ boat }) => boat.trimState === "tight",
-    say: "Ease the sheet a little. The mainsail is pulled in too tight." },
+    say: "One ribbon is hanging down. Ease the sheet a little." },
   { id: "after-tack", priority: 75, cooldownS: 10, when: (s, m) => s.tick - m.tackedAt < 5 * TICK_RATE,
     say: "Across on the new tack! Centre the rudder and settle on the windward side." },
   { id: "board-upwind", priority: 65, cooldownS: 20, when: s => slowBoardUp(s) && offWind(s) < 70,
@@ -64,7 +64,7 @@ export const coachRules: CoachRule[] = [
     say: "Wind on the beam. Lower the board for grip across the breeze." },
   { id: "drawing", priority: 10, cooldownS: 25, when: ({ boat }) =>
     boat.trimState === "drawing" && boat.sheetLoad > 0.16 && Math.abs(boat.heel) < 14 && boat.speed > 1.65,
-    say: "Nice — sail’s drawing, telltales streaming!" },
+    say: "Nice! Both ribbons are streaming back. Sailors call them telltales." },
 ];
 
 /** Call once after each sim tick. A condition must settle, clear and recur to earn another call. */

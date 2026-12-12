@@ -77,11 +77,12 @@
     </div>
     <details open><summary>How to sail</summary>
       <p class="lesson-help">Follow the yellow controls one at a time. Turn right, straighten up, then let the sail out until it fills.</p>
-      <p class="race-help">Cross between the yellow buoys. Keep each orange buoy on your right as you turn. Finish back through the yellow pair.</p>
+      <p class="race-help">Start between the yellow buoys. Keep each orange buoy on your right as you turn. Only the chequered line counts as the finish.</p>
+      <p>The red flag flies where the wind blows. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
       <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
         <dt>← →</dt><dd>Steer left or right. Tap C to go straight.</dd>
-        <dt>↑ ↓</dt><dd>Move the sheet marker into the green band to fill the sail.</dd>
+        <dt>↑ ↓</dt><dd>Pull the sheet in with ↑ or ease it out with ↓. Watch the ribbons.</dd>
         <dt class="weight-help">A D</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>W S</dt><dd>Move forwards or back.</dd>
         <dt>Space</dt><dd>Raise or lower the centreboard.</dd>
@@ -98,6 +99,24 @@
     <div class="actions"><button id="resume" class="primary">Done</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
+  <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g id="airflow">
+      <path d="M-102 0H0 M-13 -10L0 0L-13 10" stroke="#ecffff" stroke-width="5"/>
+      <path id="gust" d="M-110 -12H-25 M-95 12H-23" stroke="#87ffff" stroke-width="3.5" stroke-dasharray="20 13"/>
+    </g>
+    <g id="air-speed">
+      <rect x="-35" y="-16" width="70" height="32" rx="16" fill="#073357" stroke="#83ffff" stroke-width="2"/>
+      <text y="6" fill="white"></text>
+    </g>
+    <g id="trim-cue">
+      <path id="boom-target" stroke="#82ffcf" stroke-width="5" stroke-dasharray="8 7"/>
+      <path id="trim-pointer" stroke="#ffdf42" stroke-width="3"/>
+      <g id="trim-action">
+        <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#ffdf42" stroke="#072f59" stroke-width="2"/>
+        <text y="6" fill="#072f59"></text>
+      </g>
+    </g>
+  </svg>
 
   <div id="top" class="hud">
     <div class="card"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></div>
@@ -108,7 +127,7 @@
       <svg id="wind-arrow" viewBox="-20 -20 40 40" aria-hidden="true">
         <path d="M0 -16 L0 14 M-7 6 L0 15 L7 6" stroke="#0f2430" stroke-width="3.5" fill="none" stroke-linecap="round"/>
       </svg>
-      <div><span class="label">Wind</span><br><span class="value" id="wind">N 030° · 9 kn</span></div>
+      <div><span class="label">Wind from</span><br><span class="value" id="wind">N 030° · 9 kn</span></div>
     </div>
     <div class="card" id="start-flags" hidden aria-label="Start flags">
       <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true">9</span>Sabot flag</span>

@@ -4,11 +4,33 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import type { InputEvent } from "../../src/sim/race";
+import { coursePoint, startLine } from "../../src/sim/boat";
 
 const learnScript = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
 const clubScript = JSON.parse(readFileSync("tests/fixtures/club-script.json", "utf8")) as InputEvent[];
 
 const shots = ".artifacts/screens/";
+
+test("missed gate stays actionable, then a clean approach shows the finish and scores", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  await page.locator("#sail").click();
+  const approach = (along: number, across: number) => page.evaluate(position => {
+    window.__tomtom.replay([]);
+    const race = window.__tomtom.state();
+    race.countdown = 0;
+    Object.assign(race.boat, position, { phase: 2, leg: 3, heading: 265, sheet: 0.8, tack: "starboard" });
+  }, coursePoint(startLine.along + along, across));
+  await approach(1, startLine.halfWidth + 2);
+  await page.waitForFunction(() => window.__tomtom.state().boat.time > 4);
+  await expect(page.locator("#message")).toContainText("Go back");
+  await expect(page.locator("#result")).toBeHidden();
+  await approach(12, 0);
+  await expect(page.locator("#guide")).toBeVisible();
+  await expect(page.locator("#guide")).toHaveText("Finish");
+  await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
+  await expect(page.locator("#sail-guide")).toBeHidden();
+  expect(await page.evaluate(() => window.__tomtom.state().log.filter(e => e.text === "Finished!").length)).toBe(1);
+});
 
 async function waitForLog(page: Page, pattern: string, timeout = 90_000) {
   await page.waitForFunction(

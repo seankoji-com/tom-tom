@@ -1,11 +1,42 @@
 // Course marks: inflatable cylinder-cone buoys like the ones the club lays on the river.
 // Each mark's origin is at its waterline so main.ts can bob it by moving the group.
 import {
-  CanvasTexture, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshStandardMaterial, PlaneGeometry,
+  CanvasTexture, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
   RepeatWrapping, SRGBColorSpace, Vector2,
 } from "three";
 import { seeded } from "./sabot/dims";
 import { dimSkyLight } from "./sabot/skylight";
+import { courseHeading, coursePoint, startLine } from "../sim/boat";
+import { toWorld, yawFor } from "./frame";
+
+/** A low ribbon between the pins. Depth testing keeps it behind passing hulls. */
+export function raceLine(finish: boolean) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  if (finish) {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = "#072f59";
+    ctx.fillRect(0, 0, 64, 32);
+    ctx.fillRect(64, 32, 64, 32);
+  } else {
+    ctx.fillStyle = "#ffe047";
+    ctx.fillRect(0, 16, 96, 32);
+  }
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  map.wrapS = RepeatWrapping;
+  map.repeat.x = 16;
+  const mesh = new Mesh(new PlaneGeometry(startLine.halfWidth * 2, 0.44),
+    new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false }));
+  const centre = coursePoint(startLine.along);
+  toWorld(centre.x, centre.z, 0.26, mesh.position);
+  mesh.rotation.y = yawFor(courseHeading);
+  mesh.visible = false;
+  return mesh;
+}
 
 /** Outline of the turning mark, as (radius, height): a fat collar at the water, straight sides, a cone top. */
 const PROFILE: [number, number][] = [

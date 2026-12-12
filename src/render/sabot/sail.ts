@@ -65,10 +65,10 @@ export function sailMaterial(texture: Texture, opaqueNumbers = false) {
 const FOOT_SHELF = 0.07;
 
 const TELL_NODES = 6;
-const TELL_SEGMENT = 0.05;
-const TELL_HALF_WIDTH = 0.011;
+const TELL_SEGMENT = 0.092;
+const TELL_HALF_WIDTH = 0.039;
 /** Telltale positions as (chord fraction, height fraction). */
-const TELL_SPOTS: [number, number][] = [[0.3, 0.3], [0.34, 0.63]];
+const TELL_SPOTS: [number, number][] = [[0.3, 0.28], [0.34, 0.7]];
 
 interface Telltale {
   column: number;
@@ -176,7 +176,7 @@ export class Sail {
       const colour = new Float32Array(verts * 3);
       const tellIndex: number[] = [];
       this.telltales.forEach((tell, t) => {
-        const rgb = tell.face < 0 ? [0.86, 0.06, 0.07] : [0.05, 0.62, 0.2];
+        const rgb = tell.face < 0 ? [1, 0.012, 0.03] : [0, 0.56, 0.22];
         for (let n = 0; n < TELL_NODES * 2; n++) colour.set(rgb, (t * TELL_NODES * 2 + n) * 3);
         for (let n = 0; n < TELL_NODES - 1; n++) {
           const a = t * TELL_NODES * 2 + n * 2;
@@ -190,7 +190,7 @@ export class Sail {
       tellGeometry.setAttribute("color", new BufferAttribute(colour, 3));
       tellGeometry.setIndex(tellIndex);
       tellGeometry.boundingSphere = this.geometry.boundingSphere;
-      this.telltaleMesh = new Mesh(tellGeometry, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+      this.telltaleMesh = new Mesh(tellGeometry, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false }));
     }
   }
 
@@ -218,8 +218,8 @@ export class Sail {
     const depthScale = (0.032 + 0.123 * this.fill) * (1 - 0.5 * this.flat);
     // The leech opens (twists off) as the sheet is eased, and stands up straight when overtrimmed.
     const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat));
-    const luffAmp = this.luffing * 0.055 * breeze;
-    const flogAmp = this.flogging * 0.1 * breeze;
+    const luffAmp = (this.luffing * 0.12 + this.flogging * 0.065) * breeze;
+    const flogAmp = (this.flogging * 0.15 + this.luffing * 0.095) * breeze;
     // A moving pocket of pressure, not a rigid scaling of the whole rig.
     // The phases depend on position so a fleet doesn't breathe in unison.
     const puff = time * 2.15 + 0.13 * boat.x + 0.18 * boat.z;
@@ -300,7 +300,8 @@ export class Sail {
       const nx = normal[a] * outward;
       const nz = normal[a + 2] * outward;
       let px = position[a] + nx * 0.012;
-      let py = position[a + 1];
+      // Stagger the two faces so the yarns don't merge when seen through the cloth.
+      let py = position[a + 1] + tell.face * 0.085;
       let pz = position[a + 2] + nz * 0.012;
       let o = t * TELL_NODES * 6;
       for (let n = 0; n < TELL_NODES; n++) {

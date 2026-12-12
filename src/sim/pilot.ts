@@ -81,6 +81,26 @@ export function clubTarget(boat: Boat, recalled: boolean, countdown: number) {
   return raceTarget(boat);
 }
 
+/** The pilot aims beyond the line. Show the sailor where to cross the line
+ * itself, and don't ask for a last-second turn if already sailing through it. */
+export function raceGuide({ boat, sailors, countdown }: RaceState) {
+  const target = clubTarget(boat, sailors[0].recalled, countdown);
+  if (boat.phase === 1) return { target, line: "" };
+  const finishing = boat.phase === 2;
+  const intent = coursePosition(target);
+  if (finishing ? intent.along > startLine.along : intent.along < startLine.along)
+    return { target, line: "Return" };
+  const { along, across } = coursePosition(boat);
+  const heading = coursePosition(unit(boat.heading));
+  const distance = (startLine.along - along) / heading.along;
+  const intercept = across + distance * heading.across;
+  const onTrack = distance > 0 && distance < 12 && Math.abs(intercept) < startLine.halfWidth - 0.65;
+  return {
+    target: coursePoint(startLine.along, onTrack ? intercept : intent.across),
+    line: finishing ? "Finish" : "Start",
+  };
+}
+
 function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"], target: Point, heading: number) {
   const boat = fleet[index];
   if (boat.phase === 0 || boat.phase === 1 && markDistance(boat) < 12 ||

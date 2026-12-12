@@ -27,7 +27,9 @@ import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, CLUB_RIVALS, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
-import { clubTarget } from "./sim/pilot";
+import { raceGuide } from "./sim/pilot";
+import { raceLine } from "./render/marks";
+import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries } from "./sim/series";
 
@@ -63,6 +65,8 @@ const renderer = new WebGLRenderer({
 });
 configureRenderer(renderer, quality);
 const world = createWorld(renderer, quality, timeOfDay);
+const startRibbon = raceLine(false), finishRibbon = raceLine(true);
+world.scene.add(startRibbon, finishRibbon);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
 const spray = createSpray(world.scene, quality, water.heightAt);
@@ -370,6 +374,7 @@ let boatMs = 0;
 let renderMs = 0;
 let lastShownTick = 0;
 const guide = document.querySelector<HTMLElement>("#guide")!;
+const sailGuide = createSailGuide();
 const projected = new Vector3();
 function frame(now: number) {
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
@@ -397,8 +402,13 @@ function frame(now: number) {
   }
   elapsed += dt;
   if (review.state) review.advance(dt);
-  else if (!docked) accumulator += dt;
-  // dt already caps a stall at 250 ms (15 ticks). Keep the fractional tick
+  else if (!docked) {
+    // Club controls lock at the horn. Run out the fleet in a few seconds,
+    // preserving every fixed step, placing and replay pose.
+    const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished;
+    accumulator += waiting ? Math.min(dt * 15, 0.25) : dt;
+  }
+  // Even in fast-forward, cap work at 250 ms (15 ticks). Keep the fractional tick
   // so slower screens don't lose race time or fall behind the sail animation.
   while (accumulator >= TICK) {
     step();
@@ -420,18 +430,29 @@ function frame(now: number) {
   else if (heading === undefined) {
     chase.update(shown.boat, dt, rivals);
     // A little space beside the mast keeps the next mark visible over the bow.
-    if (!debugCam) chase.camera.translateX(-Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7));
+    if (!debugCam) {
+      // On narrow screens leave room for the boom to swing out on either tack.
+      const offset = Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7);
+      const portrait = Math.max(0, 1 - chase.camera.aspect);
+      chase.camera.translateX(-offset + portrait * (0.8 + Math.sin(shown.boat.boom)));
+    }
     const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
     debugView(debugCam, chase.camera, framed ?? shown.boat);
   }
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
-  const goal = ladder.run ? ladder.run.target : shown.startMode === "learn" ? clubTarget(shown.boat, false, shown.countdown) : null;
+  const racing = !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
+  const route = racing ? raceGuide(shown) : null;
+  const line = route?.line;
+  startRibbon.visible = racing && shown.boat.phase === 0;
+  finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
+  const goal = ladder.run ? ladder.run.target : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
   guide.hidden = true;
   if (!preview && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();
-    toWorld(goal.x, goal.z, 0.95, projected).project(chase.camera);
+    toWorld(goal.x, goal.z, line ? 0.56 : 0.95, projected).project(chase.camera);
     if (projected.z < 1 && projected.z > 0 && Math.abs(projected.x) < .95 && Math.abs(projected.y) < .68) {
       guide.hidden = false;
+      if (guide.textContent !== (line ?? "")) guide.textContent = line ?? "";
       guide.style.left = (50 + projected.x * 50) + "%";
       guide.style.top = (50 - projected.y * 50) + "%";
     }
@@ -456,6 +477,9 @@ function frame(now: number) {
   });
   jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
+  sailGuide(shown.boat, views[0].rig, chase.camera, sceneTime,
+    !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover,
+    !review.state && (!ladder.run?.lesson || ladder.run.index === 2), guide.hidden ? null : projected);
   for (const bob of world.markBobs) {
     bob.mesh.visible = !preview && !ladder.run;
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
