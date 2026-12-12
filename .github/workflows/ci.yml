@@ -34,3 +34,33 @@ jobs:
       needs_json: ${{ toJSON(needs) }}
       expected_jobs: '["game"]'
       runner-json: '["ubuntu-latest"]'
+
+  deploy:
+    needs: [game, gatekeeper]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: tom-tom-production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Skip superseded commits and old reruns
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          echo "sha=$tip" >> "$GITHUB_OUTPUT"
+      - name: Deploy to tomtom.seankoji.com
+        if: steps.tip.outputs.sha == github.sha
+        env:
+          VERCEL_ORG_ID: team_lL5cbocK0AzfyTQrZyBF9HWh
+          VERCEL_PROJECT_ID: prj_RaGxUVPS0y8AnFy708GCgUVdwg5X
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          : "${VERCEL_TOKEN:?Set VERCEL_TOKEN in GitHub Actions secrets}"
+          npx --yes vercel@65.9.0 deploy --prod --yes --archive=tgz --scope seankoji --token="$VERCEL_TOKEN"
