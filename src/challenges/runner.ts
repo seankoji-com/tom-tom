@@ -67,6 +67,8 @@ export class ChallengeRun {
     this.options = { side: challenge.coached?.mirror ? options.side ?? 1 : 1, guided: options.guided ?? true };
     const s = this.state;
     s.countdown = 0;
+    // Lessons and challenges sail in a steady breeze: no gust or lull patches.
+    s.gusts = null;
     s.wind = { ...s.wind, speed: challenge.wind ?? s.wind.speed };
     s.boat.wind = s.wind.speed;
     this.rivals = s.rivals.slice(0, challenge.rivals ?? 0);

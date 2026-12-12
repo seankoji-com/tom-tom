@@ -2,7 +2,7 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePosition, lapCourse, makeBoat, raceProgress, rivalEntries, steadyWind,
+  checkRaceProgress, coursePosition, lapCourse, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, steadyWind,
   updateBoat, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
@@ -16,17 +16,21 @@ import {
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { windShadowAt } from "./wind-shadow";
+import { gustFactor, gustField, type GustField } from "./gusts";
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 export const COUNTDOWN_SECONDS = 2.7;
 export const CLUB_COUNTDOWN_SECONDS = 60;
 /** A club race is called off this long after the start, and ends this long after Tom Tom finishes. */
-export const RACE_LIMIT = 500;
-const FINISH_WINDOW = 90;
-/** Laps round the top and bottom marks. */
+export const RACE_LIMIT = 900;
+const FINISH_WINDOW = 150;
+/**
+ * Laps of the river course (four marks). Two laps take the autopilot about 350 s in a learn race and 360 to 430 s
+ * in a club race; three laps took a club race about 600 s, with rivals still out when the race closed.
+ */
 export const LEARN_LAPS = 2;
-export const CLUB_LAPS = 3;
+export const CLUB_LAPS = 2;
 
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
@@ -53,8 +57,13 @@ export interface RaceOptions {
   player?: string;
   startMode?: StartMode;
   series?: SeriesState;
-  /** The course to sail; by default laps of the top and bottom marks (LEARN_LAPS or CLUB_LAPS). */
+  /** The course to sail; by default laps of the river course (LEARN_LAPS or CLUB_LAPS). */
   course?: Course;
+  /**
+   * Gust and lull patches on the water (src/sim/gusts.ts). On by default, except on the prototype's one-mark course,
+   * which keeps its steady breeze for the parity check; tests of exact rules can turn them off.
+   */
+  gusts?: boolean;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
@@ -77,6 +86,8 @@ export interface RaceState {
   startMode: StartMode;
   flags: { class: boolean; preparatory: boolean; recall: boolean };
   wind: Wind;
+  /** Patches of stronger and weaker breeze, or null for a steady breeze everywhere (lessons, ladder runs). */
+  gusts: GustField | null;
   series: SeriesState | null;
   raceNumber: number;
   /** Number of fixed steps taken since the race was created. Tick 0 is the first countdown step. */
@@ -101,6 +112,8 @@ const CLUB_LANES = [-5.8, 2.7, 4.8, -3.9, 0.6];
 /** Seeds for choosing which club boats race; fixed so recorded races replay against the same boats. */
 const LEARN_SEED = 1;
 const CLUB_SEED = 100;
+/** Seed for the learn race's gust and lull patches. */
+const LEARN_GUST_SEED = 3;
 
 function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
   return { number: fleet.sail, colour: fleet.livery.sail, lane, pace, name: fleet.name, fleet };
@@ -123,7 +136,7 @@ export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_T
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
 export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
 
-export function createRace({ player, startMode = "learn", series: saved, course: given }: RaceOptions = {}): RaceState {
+export function createRace({ player, startMode = "learn", series: saved, course: given, gusts = given !== PROTOTYPE_COURSE }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -147,6 +160,8 @@ export function createRace({ player, startMode = "learn", series: saved, course:
     startMode,
     flags: { class: club, preparatory: false, recall: false },
     wind,
+    // Each club race of a series has its own patches; the learn race always has the same ones, so its ghost matches.
+    gusts: gusts ? gustField(series ? (series.seed ?? 1) * 10 + raceNumber : LEARN_GUST_SEED, wind) : null,
     series,
     raceNumber,
     tick: 0,
@@ -209,7 +224,11 @@ function measureShadows(boats: RaceBoat[], from: number, club: boolean) {
 function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: ReturnType<typeof boatFrame>,
   input: BoatInput, dt: number, club: boolean) {
   const shadow = boat.windShadow;
-  const wind = shadow ? { ...state.wind, speed: state.wind.speed * (1 - 0.55 * shadow) } : state.wind;
+  // The breeze where this boat is: a gust or lull patch, then the shadow of a sail upwind. A steady race wind
+  // with no patch and no shadow is passed unchanged, so a steady race replays exactly as before.
+  const gust = gustFactor(state.gusts, boat.x, boat.z, state.tick * TICK);
+  const local = gust * (1 - 0.55 * shadow);
+  const wind = local !== 1 ? { ...state.wind, speed: state.wind.speed * local } : state.wind;
   const event = updateBoat(boat, input, dt, wind, !club);
   const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
     ? classifyGybe(before, boat, boat.boomSide)
@@ -221,6 +240,9 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   }
   // The prototype uses wind speed for sail loading and leeway. Add the lost drive here.
   if (shadow) boat.speed -= Math.max(0, boat.speed - 0.16) * shadow * 0.48 * dt;
+  // Race boat speed doesn't follow wind strength (the prototype's model), so a patch adds or takes drive here:
+  // about 18% faster in the strongest gust and 13% slower in the deepest lull once the speed settles.
+  if (gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
   if (gybe) {
     boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club) : 0;
     announce(state, gybe === "gybe" ? "Gybe!" : "Crash gybe! Duck and get your weight across.",

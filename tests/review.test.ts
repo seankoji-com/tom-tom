@@ -33,8 +33,8 @@ it("seeks both ways and reproduces the live finish and every announced event", (
   while (replay.state.tick < live.tick) { replay.step(); log.observe(replay.state); }
   const moments = log.list();
   expect(moments.map(m => m.label)).toEqual(expect.arrayContaining(["Start", "Top mark", "Bottom mark", "Biggest speed loss"]));
-  // Every rounding of the two laps: top, bottom, then the top mark again before the finish.
-  expect(moments.filter(m => m.label.endsWith(" mark")).map(m => m.label)).toEqual(["Top mark", "Bottom mark", "Top mark"]);
+  // Every rounding of the two laps: round the four marks, then the top mark again before the finish.
+  expect(moments.filter(m => m.label.endsWith(" mark")).map(m => m.label)).toEqual(["Top mark", "Reach mark", "Bottom mark", "Wing mark", "Top mark"]);
   for (const moment of moments.reverse()) {
     replay.seek(moment.tick);
     expect(replay.state).toEqual(runScript(events, moment.tick));
@@ -42,7 +42,7 @@ it("seeks both ways and reproduces the live finish and every announced event", (
   replay.seek(live.tick);
   expect(replay.state.boat.finishTime).toBeCloseTo(live.boat.finishTime!, 10);
   expect(replay.state.log).toEqual(live.log);
-});
+}, 30_000);
 
 it("replays a club race as a club race, not a learn race", () => {
   const club = clubScript as InputEvent[];

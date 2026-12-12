@@ -1,8 +1,10 @@
 import { KEYS, type InputEvent } from "../sim/race";
 
 // v2: the race course became laps of two marks; a v1 ghost sailed the one-mark course.
-const KEY = "tom-tom-ghost-v2";
-const MAX_CHARS = 128 * 1024;
+// v3: the course follows the river round four marks, with gusts; a v2 ghost would sail off the course.
+const KEY = "tom-tom-ghost-v3";
+// A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
+const MAX_CHARS = 384 * 1024;
 export interface BestRace { player?: string; finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;
 

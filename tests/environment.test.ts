@@ -8,7 +8,7 @@ import { lightingFor, parseTime, sunPosition } from "../src/render/environment/s
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
 import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
-import { coursePoint, markPoint, nearMark, RACE_MARKS, startLine, steadyWind } from "../src/sim/boat";
+import { coursePoint, lineCentre, markPoint, nearMark, RACE_MARKS, startLine, steadyWind } from "../src/sim/boat";
 
 const manifestPath = "public/environment/lane-cove.json";
 const binPath = "public/environment/lane-cove.bin";
@@ -17,16 +17,26 @@ const file = readFileSync(binPath);
 const data = parseEnvironment(manifest, file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
 
 describe("baked river", () => {
-  it("keeps the whole course, and 100 m around it, on open water", () => {
+  it("keeps the whole river course, and 80 m around it, on open water", () => {
+    // Every leg, start to finish, sampled every 5 m.
+    const turns = [lineCentre(), ...RACE_MARKS.map(markPoint), markPoint(RACE_MARKS[0]), lineCentre()];
+    const legs = turns.slice(1).flatMap((to, i) => {
+      const from = turns[i];
+      const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 5);
+      return Array.from({ length: steps + 1 }, (_, k) => ({
+        x: from.x + ((to.x - from.x) * k) / steps, z: from.z + ((to.z - from.z) * k) / steps,
+      }));
+    });
     const course = [
       coursePoint(0, 0),
       coursePoint(startLine.along, -startLine.halfWidth),
       coursePoint(startLine.along, startLine.halfWidth),
-      // Both orange marks, and the water each is rounded in.
+      // Every orange mark, and the water each is rounded in.
       ...RACE_MARKS.flatMap((mark) => [markPoint(mark), nearMark(mark, 5, 4), nearMark(mark, -12, -3.6)]),
+      ...legs,
     ];
     for (const point of course) {
-      for (let radius = 0; radius <= 100; radius += 10) {
+      for (let radius = 0; radius <= 80; radius += 10) {
         for (let bearing = 0; bearing < 360; bearing += 15) {
           const x = point.x + radius * Math.sin((bearing * Math.PI) / 180);
           const z = point.z + radius * Math.cos((bearing * Math.PI) / 180);

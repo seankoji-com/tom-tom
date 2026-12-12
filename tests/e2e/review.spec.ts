@@ -47,13 +47,13 @@ test("spoken coach follows available English voices and remembers V", async ({ p
 });
 
 test("reviews the rounding and races the saved ghost", async ({ page }, info) => {
-  // Two laps of the course in real time, then the review and the ghost.
+  // Two laps round the bend at four sim ticks per real tick, then the review and the ghost.
   test.setTimeout(360_000);
   const errors: string[] = [];
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
   page.on("pageerror", err => errors.push(err.message));
   const quality = info.project.name;
-  await page.goto("/?quality=" + quality);
+  await page.goto("/?timeScale=4&quality=" + quality);
   await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.frames() > 1);
   await page.evaluate(events => window.__tomtom.replay(events), script);
@@ -86,7 +86,8 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
   expect(await page.evaluate(() => window.__tomtom.state().boat.finishTime)).toBe(finished.time);
   await page.getByRole("button", { name: "Race again", exact: true }).click();
-  await page.reload();
+  // Back to real time: the ghost's cost is measured per frame at one sim tick per real tick.
+  await page.goto("/?quality=" + quality);
   await page.locator("#sail").click();
   await page.waitForFunction(() => window.__tomtom?.ghost().tick > 230);
   await page.keyboard.down("ArrowRight");

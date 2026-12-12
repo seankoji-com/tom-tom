@@ -111,11 +111,12 @@ export function coachingTip(state: RaceState, coachLine = "") {
     return "Come back behind the yellow buoys, then cross the start line.";
   if (boat.phase === 1 && !boat.recover) {
     const mark = courseMark(boat);
-    const { along } = coursePosition(boat);
-    if (mark.facing < 0 && Math.abs(along - startLine.along) < 6)
-      return "Keep going! Round the bottom mark before your next lap.";
-    if (mark.facing > 0 && along < startLine.along && boat.leg === 0)
-      return "Round the top mark first. Keep the orange buoy on your right.";
+    const first = boat.course.marks[0];
+    const { along, across } = coursePosition(boat);
+    if (mark !== first && Math.abs(along - startLine.along) < 6 && Math.abs(across) < startLine.halfWidth + 4)
+      return `Keep going! Round the ${mark.name} before your next lap.`;
+    if (mark === first && along < startLine.along && boat.leg === 0)
+      return `Round the ${first.name} first. Keep the orange buoy on your right.`;
   }
   return coachLine || dirtyAirLine(state);
 }
@@ -243,8 +244,11 @@ export function syncHud(
   if (!challenge && !club && state.mode === "sailing") {
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
     if (tip.startsWith("Started!")) tip = "Good start! Pass left of the orange buoy.";
-    if (tip.startsWith("Top mark rounded")) tip = "Top mark rounded! Sail past the yellow buoys to the bottom mark.";
-    if (tip.startsWith("Bottom mark rounded")) tip = "Lap 2! Back to the top mark.";
+    const rounded = /^(Top|Reach|Bottom|Wing) mark rounded\. (Lap (\d))?/.exec(tip);
+    if (rounded?.[2]) tip = `Lap ${rounded[3]}! Back up to the top mark.`;
+    else if (rounded?.[1] === "Top") tip = "Top mark rounded! Reach across to the next orange buoy.";
+    else if (rounded?.[1] === "Reach") tip = "Reach mark rounded! Run back down the river to the bottom mark.";
+    else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Out to the wing mark.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {
       if (boat.trimState === "tight") tip = "Let the sail out until both ribbons stream back.";
@@ -254,7 +258,7 @@ export function syncHud(
     }
   }
   if (coached) syncLessonPanels(state, coached);
-  message.classList.toggle("cheer", /^(Finished in |Good start!|Top mark rounded!|Lap 2!|Last turn!|Nice |Nice!)/.test(tip));
+  message.classList.toggle("cheer", /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
   setText(message, controlNames(tip));
 

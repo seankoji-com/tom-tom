@@ -53,7 +53,7 @@ describe("coach", () => {
     const run = new Playback(script as InputEvent[]);
     const memory = new CoachMemory();
     const calls: number[] = [];
-    while (run.state.mode === "sailing" && run.state.tick < 60 * 300) {
+    while (run.state.mode === "sailing" && run.state.tick < 60 * 600) {
       run.step();
       if (updateCoach(run.state, memory)) calls.push(run.state.tick);
     }

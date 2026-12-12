@@ -140,13 +140,7 @@
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <g id="sail-streams">
-      <path id="outside-air" class="arrows"/>
-      <path id="inside-air" class="arrows"/>
-      <g id="sail-force"><path class="arrows"/><text></text></g>
-    </g>
     <g id="boat-drive">
-      <path id="drive-arrow" class="arrows"/>
       <g id="boat-pace">
         <text y="7"></text>
         <g id="pace-stars">
@@ -155,18 +149,9 @@
         </g>
       </g>
     </g>
-    <path id="airflow" class="arrows"/>
-    <g id="air-speed">
-      <rect x="-35" y="-16" width="70" height="32" rx="16" fill="#073357" stroke="#83ffff" stroke-width="2"/>
-      <text y="6" fill="white"></text>
-    </g>
-    <g id="trim-cue">
-      <path id="boom-target" stroke="#82ffcf" stroke-width="5" stroke-dasharray="8 7"/>
-      <path id="trim-pointer" stroke="#ffdf42" stroke-width="3"/>
-      <g id="trim-action">
-        <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#ffdf42" stroke="#072f59" stroke-width="2"/>
-        <text y="6" fill="#072f59"></text>
-      </g>
+    <g id="trim-action">
+      <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#ffdf42" stroke="#072f59" stroke-width="2"/>
+      <text y="6" fill="#072f59"></text>
     </g>
   </svg>
 

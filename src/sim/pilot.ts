@@ -1,5 +1,5 @@
 import {
-  courseHeading, courseMark, coursePoint, coursePosition, fromMark, nearMark, raceProgress, raceTarget, startLine,
+  courseHeading, courseMark, coursePoint, coursePosition, fromMark, headingTo, nearMark, raceProgress, raceTarget, startLine,
   steerToHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
@@ -35,10 +35,14 @@ function roundingTarget(boat: Boat) {
     // If we overshot the entrance, come back on the same side of the buoy.
     if (ahead > 0 || ahead >= -4 && abeam > track) return nearMark(mark, -8, abeam > 0 ? 4 : track - 1);
     const offWind = difference(bearingTo(boat.x, boat.z, target), boat.from);
-    if (mark.facing === 1 && Math.abs(offWind) < closeHauled && abeam > track + 0.15) {
-      // Reaching the top mark, the port layline runs nearly parallel to the course. Tack early and build
-      // speed across it on a starboard reach, then tack back into the entrance on the port side.
-      const reach = unit(boat.from - 76);
+    // Only near the mark: further out a river beat is sailed on the tacks (sailingHeading).
+    const nearEntrance = mark.approach === undefined || markDistance(boat) < 15;
+    if (mark.facing !== -1 && nearEntrance && Math.abs(offWind) < closeHauled && abeam > track + 0.15) {
+      // Beating up to a mark from its starboard side, the layline into the entrance runs nearly parallel to the
+      // approach. Build speed across it on a reach toward the entrance's side, then tack back into the entrance.
+      const port = unit(headingTo(mark) - 90);
+      const left = unit(boat.from - 76), right = unit(boat.from + 76);
+      const reach = dot(left, port) >= dot(right, port) ? left : right;
       return { x: boat.x + 9 * reach.x, z: boat.z + 9 * reach.z };
     }
   } else if (boat.roundStep === 1 && abeam > 0 && ahead < 3.5) {

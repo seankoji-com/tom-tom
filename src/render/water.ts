@@ -4,6 +4,7 @@ import {
   type ColorRepresentation, type Scene,
 } from "three";
 import type { Boat } from "../sim/boat";
+import { GUST_PATCHES, GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/gusts";
 import { COCKPIT_STENCIL, type Quality } from "./frame";
 import { createRippleTexture } from "./water/detail";
 import { waterFragment } from "./water/fragment";
@@ -20,6 +21,9 @@ export interface WaterFrame {
   /** Player first, then rivals. Read-only. */
   boats: readonly Boat[];
   camera: Camera;
+  /** The race's gust and lull patches and the race time (tick × TICK) they are drawn at; null for a steady breeze. */
+  gusts?: GustField | null;
+  raceSeconds?: number;
 }
 
 export type { ShoreMask } from "./water/shore";
@@ -38,6 +42,15 @@ export interface WaterView {
   /** Water surface height in metres at a sim-space position and render time. */
   heightAt(x: number, z: number, time: number): number;
   dispose(): void;
+}
+
+/** Fills the shaders' gust uniforms from the sim's own patch states, so the water shows the breeze the boats feel. */
+export function setGustUniforms(uniforms: { gustPatches: { value: Vector4[] }; gustRange: { value: number } },
+  field: GustField | null, seconds: number, scratch: PatchState[] = []) {
+  uniforms.gustRange.value = field ? GUST_RANGE : 0;
+  if (!field) return;
+  patchState(field, seconds, scratch).forEach((s, i) =>
+    uniforms.gustPatches.value[i].set(s.x, s.z, s.inverseRadiusSquared, s.amplitude));
 }
 
 function shoreTexture(data: Uint8Array, width: number, height: number) {
@@ -85,7 +98,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     rippleMap: { value: ripple },
     wakeMap: { value: wake.texture },
     wakeOrigin: { value: wake.origin },
+    gustPatches: { value: Array.from({ length: GUST_PATCHES }, () => new Vector4()) },
+    gustRange: { value: 0 },
   };
+  const patches: PatchState[] = [];
   const material = new ShaderMaterial({
     uniforms,
     defines,
@@ -115,6 +131,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       chop.setWind(wind.from, wind.speed);
       chop.centre.copy(camera.position);
       wake.update(frame.boats, camera.position.x, camera.position.z, time);
+      setGustUniforms(uniforms, frame.gusts ?? null, frame.raceSeconds ?? 0, patches);
     },
     heightAt: chop.heightAt,
     setShore(mask) {

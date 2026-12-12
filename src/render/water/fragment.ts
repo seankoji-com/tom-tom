@@ -1,8 +1,10 @@
+import { gustGlsl } from "../../sim/gusts";
 import { WAKE_SPAN } from "./wake";
 
 export const waterFragment = /* glsl */ `
   #include <common>
   #include <packing>
+  ${gustGlsl}
   uniform bool receiveShadow;
   #include <shadowmap_pars_fragment>
   #include <shadowmask_pars_fragment>
@@ -63,14 +65,20 @@ export const waterFragment = /* glsl */ `
     vec2 shore = texture2D(shoreMap, shoreUV).rg;
     float offshore = shore.r * shoreRange;
     // Wind shadow: calmer, glassier water in the lee of the windward bank. Looks only; the sim's
-    // breeze is steady everywhere.
+    // breeze has no bank shelter.
     float shelter = shore.g;
-    float breeze = windStrength * (1.0 - 0.74 * shelter);
+    // Race gusts and lulls (src/sim/gusts.ts): the same patches the boats sail through. gustRange is 0
+    // in lessons, whose breeze is steady.
+    float gust = gustRange > 0.0 ? gustSum(vec2(p.x, -p.y)) : 0.0;
+    float breeze = windStrength * (1.0 - 0.74 * shelter) * (1.0 + gustRange * gust);
 
     vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(1.11, 0.78));
     float patchField = texture2D(rippleMap, (windPoint - drift * 0.38) * vec2(0.024, 0.091)).a;
-    float catspaw = smoothstep(0.48, 0.80, patchField) * min(breeze, 1.0)
-      * (1.0 - smoothstep(20.0, 85.0, distanceToEye));
+    // Without patches the cat's-paws are scenery; with them they mark the gusts, and are seen from further off.
+    float catspaw = gustRange > 0.0
+      ? smoothstep(0.05, 0.75, gust) * (0.75 + 0.25 * patchField) * (1.0 - smoothstep(120.0, 260.0, distanceToEye))
+      : smoothstep(0.48, 0.80, patchField) * min(breeze, 1.0) * (1.0 - smoothstep(20.0, 85.0, distanceToEye));
+    float lull = smoothstep(0.05, 0.75, -gust) * (1.0 - smoothstep(120.0, 260.0, distanceToEye));
     // As the fine ripples shrink below a pixel, keep the wider cross-chop
     // visible between the boat and the moorings. The two scales drift apart.
     vec2 bend = vWaterNormal.xz * 0.42 + vec2(0.7, -0.35) * (patchField - 0.5);
@@ -100,7 +108,9 @@ export const waterFragment = /* glsl */ `
     vec3 colour = mix(body, max(mix(horizon, sky, 0.68), horizon * 0.65), fresnel);
     // Broken bands of reflected sky follow the wave faces, even with a
     // prefiltered environment map rather than a raw sky cubemap.
-    colour *= 1.0 - 0.21 * catspaw;
+    colour *= 1.0 - (gustRange > 0.0 ? 0.34 : 0.21) * catspaw;
+    // A lull: smooth water mirrors more of the bright sky.
+    colour = mix(colour, max(mix(horizon, sky, 0.75), horizon * 0.8) * 1.08, 0.34 * lull);
     float glint = smoothstep(0.08, 0.29, dot(normal.xz, view.xz));
     colour += horizon * glint * glint * (0.11 + 0.69 * detail.b);
     colour += vec3(0.04, 0.16, 0.16) * smoothstep(0.008, 0.09, vWaterPosition.y) * facing;
