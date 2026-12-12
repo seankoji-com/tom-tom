@@ -4,7 +4,11 @@
 import type { FleetBoat } from "./fleet";
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
-export interface Wind { speed: number; from: number }
+/**
+ * The breeze. In races heel and boat speed come from the angle to the wind alone, as in the prototype. Lesson
+ * winds set `responsive` so that a stronger breeze heels the boat more and drives it faster (updateBoat).
+ */
+export interface Wind { speed: number; from: number; responsive?: boolean }
 export const steadyWind = { speed: 9, from: 30 } as const;
 export const courseHeading = 85;
 const courseForward = unit(courseHeading);
@@ -117,6 +121,8 @@ export interface Boat {
   fore: number;
   /** Heel in game degrees; positive = to starboard. */
   heel: number;
+  /** Extra bow-down trim in degrees from a lesson's passing wave; drawn only. Absent in races. */
+  trimPitch?: number;
   speed: number;
   time: number;
   phase: Phase;
@@ -380,6 +386,15 @@ function settle(boat: Boat) {
   boat.wake.length = 0;
 }
 
+/**
+ * Speed lost to fore-and-aft trim, as a factor (1 = none). Slow boats want the sailor forward to lift the
+ * transom clear; fast ones want the weight aft to keep the bow up.
+ */
+export function trimDrag(fore: number, speed: number) {
+  const bestFore = mix(0.36, -0.23, clamp((speed - 1.7) / 1.25, 0, 1));
+  return 1 - 0.16 * Math.max(0, Math.abs(fore - bestFore) - 0.25);
+}
+
 /** Advances one boat by dt seconds. Returns an announcement, or "" when nothing happened. */
 export function updateBoat(
   boat: Boat, input: BoatInput, dt: number, wind: Wind = steadyWind, trackProgress = true,
@@ -409,14 +424,15 @@ export function updateBoat(
   const sail = sailForWind(boat, offWind, wind, dt);
   const leeward = apparent < 0 ? 1 : -1;
   boat.boom = approach(boat.boom, leeward * boomAngle(boat.sheet), boat.sheetLoad < 0.15 ? 2.4 : 4.8, dt);
-  const windHeel = leeward * sail.pressure * 15;
+  // A responsive (lesson) wind scales heel and speed with its strength; race winds multiply by exactly 1.
+  const strength = wind.responsive ? clamp(wind.speed / steadyWind.speed, 0.3, 1.8) : 1;
+  const windHeel = leeward * sail.pressure * 15 * (wind.responsive ? strength ** 1.5 : 1);
   const heelTarget = windHeel + boat.weight * 33;
   boat.heel = approach(boat.heel, heelTarget, 2.4, dt);
   boat.drive = sail.drive * (1 - 0.55 * clamp((Math.abs(boat.heel) - 13) / 40, 0, 1));
   const lessDrag = 0.25 * boat.board * clamp((offWind - 110) / 50, 0, 1);
-  const bestFore = mix(0.36, -0.23, clamp((boat.speed - 1.7) / 1.25, 0, 1));
-  const trimDrag = 1 - 0.16 * Math.max(0, Math.abs(boat.fore - bestFore) - 0.25);
-  const targetSpeed = 0.16 + boat.drive * (2.35 + lessDrag) * trimDrag * (boat.entry?.pace ?? 1);
+  const targetSpeed = 0.16 + boat.drive * (2.35 + lessDrag) * trimDrag(boat.fore, boat.speed) * (boat.entry?.pace ?? 1) *
+    (wind.responsive ? strength ** 0.5 : 1);
   boat.speed = approach(boat.speed, targetSpeed, boat.drive > 0.15 ? 1.18 : 0.72, dt);
   // A nearly stopped boat still turns slowly, so an inexperienced sailor can recover from a stall.
   const rudderRate = 12 + 27 * clamp(boat.speed / 2.6, 0, 1);

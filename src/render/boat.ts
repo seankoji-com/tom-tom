@@ -356,7 +356,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
 
       // Trim: bow down with the weight forward, bow lifting as she gets going, plus a bob on the waves.
       const going = Math.min(1, boat.speed / 2.6);
-      let pitchTarget = -0.045 * boat.fore + 0.025 * going;
+      // A lesson's passing wave can push the bow down further (balance lessons only).
+      let pitchTarget = -0.045 * boat.fore + 0.025 * going - ((boat.trimPitch ?? 0) * Math.PI) / 180;
       let rollTarget = 0;
       if (frame.waterHeight === undefined) {
         pitchTarget += 0.007 * (0.4 + going) * Math.sin(time * 2.3 + phase);

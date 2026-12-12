@@ -271,3 +271,48 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #credit{font-size:8px}
   .touch #message{font-size:13px;bottom:174px}
 }
+
+/* Coach lessons: no clock, a camera switch, and each lesson's own panel. */
+.coached #top .card:nth-child(3){display:none}
+#view-toggle,#lab,#balance,#pads-wind{display:none}
+.coached #view-toggle{display:block;top:290px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;font-size:14px}
+.coached #view-toggle[aria-pressed=true]{background:#ffcf2c;color:var(--ink)}
+.feel.coached #view-toggle{top:127px}
+.coached #bearing:empty{display:none}
+@media(min-width:951px) and (min-height:650px){
+  .coached #view-toggle{top:calc(142px + 190 * var(--gauge));font-size:calc(15 * var(--gauge))}
+}
+.wind-lab #lab,.balance #balance{display:grid}
+#lab,#balance{top:88px;left:16px;padding:10px 14px;gap:6px;width:min(300px,calc(100% - 170px))}
+.lab-row{display:grid;gap:2px}
+.lab-row .label,#balance-text{font-size:12px}
+.lab-row strong{font-size:17px}
+.lab-bar{display:block;height:8px;border-radius:4px;background:#d8e7eb;overflow:hidden}
+.lab-bar span{display:block;height:100%;width:0;background:var(--blue)}
+#lab-boat-bar{background:#068267}
+#balance svg{width:100%;font-size:9px;text-anchor:middle;fill:var(--ink)}
+#balance .sea{stroke:#087ab9;stroke-width:2.5}
+#balance .hull{fill:#fffef7;stroke:var(--ink);stroke-width:2}
+#balance .mast,#balance .bow-tag{stroke:var(--ink);stroke-width:2.5}
+#balance .sailor{fill:#d7452b;stroke:none}
+#balance .wave{fill:none;stroke:#087ab9;stroke-width:3}
+#predict{top:30%;left:50%;transform:translateX(-50%);pointer-events:auto;padding:14px 18px;text-align:center;width:min(440px,calc(100% - 24px));z-index:4}
+#predict p{margin:0 0 10px;font-weight:900;font-size:17px}
+.predict-row{display:flex;gap:10px;justify-content:center;margin-bottom:8px}
+.predict-row button{background:var(--gold);border:2px solid var(--ink);border-radius:14px;padding:8px 14px;font-weight:900;box-shadow:0 3px var(--ink)}
+#predict-skip{font-size:13px;text-decoration:underline}
+.touch.wind-lab #pads-wind{display:grid;grid-template-columns:repeat(2,var(--pad));grid-template-rows:repeat(2,calc(var(--pad) * .8));
+  right:10px;bottom:calc(3 * var(--pad) + 40px)}
+#pads-wind .pad{font-size:12px}
+/* Below 690 px the wind card drops under the top bar; keep the lesson panel clear of it. */
+@media(max-width:690px){#lab,#balance{top:124px}}
+@media(max-width:640px){
+  #lab,#balance{top:auto;bottom:calc(3 * clamp(44px,14vw,56px) + 100px);left:6px;width:min(250px,calc(100% - 12px))}
+  body:not(.touch) :is(#lab,#balance){bottom:150px}
+  .coached #view-toggle{top:auto;bottom:calc(3 * clamp(44px,14vw,56px) + 40px);right:auto;left:50%;transform:translateX(-50%)}
+  body:not(.touch).coached #view-toggle{bottom:96px}
+}
+@media(max-height:550px) and (orientation:landscape){
+  #lab,#balance{top:60px;width:220px;padding:6px 10px}
+  .coached #view-toggle{top:60px;right:180px}
+}

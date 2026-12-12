@@ -22,7 +22,13 @@ export function controlNames(line: string) {
   return line.replace("Hold →", "Hold ▶ Helm").replace("Tap C to", "Tap Centre to")
     .replace("Tap A ", "Tap Port ").replace("Press R for another go.", "Tap Retry.")
     .replace("Hold ↓ to ease the sheet.", "Hold Ease to let the sail out.")
-    .replace("with ↑", "with Sheet in").replace(/ \([RH]\)$/, "");
+    .replace("with ↑", "with Sheet in").replace(/ \([RHO]\)$/, "")
+    // The coach lessons name keys too: say the pad instead.
+    .replace(/Hold ← /g, "Hold ◀ Helm ").replace(/Hold → /g, "Hold ▶ Helm ").replace("Hold ↑", "Hold Sheet in")
+    .replace(/\b([Tt]ap) A\b/g, "$1 Port").replace(/\b([Tt]ap) D\b/g, "$1 Stbd")
+    .replace(/\b([Tt]ap) W\b/g, "$1 Fwd").replace(/\b([Tt]ap) S\b/g, "$1 Aft")
+    .replace(/Q (or|and) E/g, "the Wind ⟲ ⟳ buttons").replace("Z and X", "Lighter and Stronger")
+    .replace("Hold X", "Hold Stronger").replace("Hold Z", "Hold Lighter").replace(/← (and )?→/g, "the Helm pads");
 }
 
 export function bindKeyboard(sink: InputSink) {

@@ -2,7 +2,7 @@
 // look slightly toward the next race target and ease toward it at rate 2.6.
 import { PerspectiveCamera, Vector3 } from "three";
 import { markPoint, raceTarget, TOP_MARK, type Boat } from "../sim/boat";
-import { bearingTo, clamp, difference, wrap } from "../sim/math";
+import { bearingTo, clamp, difference, unit, wrap } from "../sim/math";
 import { toWorld, yawFor } from "./frame";
 
 const BACK = 8.4;
@@ -47,8 +47,26 @@ export class ChaseCamera {
     this.offset.set(backX, UP + this.lift, backZ);
     this.camera.position.copy(this.target).add(this.offset);
     this.look.set(-Math.sin(yaw) * LOOK_AHEAD, LOOK_UP, -Math.cos(yaw) * LOOK_AHEAD).add(this.target);
+    // The overhead view turns the camera's up; the chase view always keeps the sky up.
+    this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.look);
   }
+}
+
+/** Height of the lessons' overhead view: high enough to see the boat, the buoy and the wind together. */
+export const OVERHEAD_HEIGHT = 26;
+
+/**
+ * Looks straight down on the boat from above, with `up` (a compass heading: the wind's source, or the bow) at
+ * the top of the picture. The boat sits a little below the middle so more water shows ahead of it.
+ */
+export function overheadView(camera: PerspectiveCamera, boat: Boat, up: number) {
+  const ahead = unit(up);
+  const at = toWorld(boat.x + ahead.x * 3, boat.z + ahead.z * 3, 0);
+  camera.position.set(at.x, OVERHEAD_HEIGHT, at.z);
+  // Sim z is north and Three's −Z is north, so a compass direction (x, z) is (x, 0, −z) in the scene.
+  camera.up.set(ahead.x, 0, -ahead.z);
+  camera.lookAt(at);
 }
 
 /**

@@ -1,8 +1,8 @@
 import { RIVALS, type FleetBoat } from "../sim/fleet";
 import { controlNames } from "../input";
-import { ChallengeRun, challenges } from "./runner";
+import { ChallengeRun, challenges, lessons } from "./runner";
 import { firstSail } from "./first";
-import type { Challenge } from "./course";
+import type { Challenge, LessonOptions } from "./course";
 import { LadderProgress } from "./progress";
 import type { InputEvent } from "../sim/race";
 import "./ladder.css";
@@ -46,10 +46,35 @@ export function bindLadder(hooks: {
     const b = el("button", name, "river-button" + (secondary ? " secondary" : ""));
     b.onclick = click; parent.append(b); return b;
   }
-  function launch(challenge: Challenge, events: readonly InputEvent[] = []) {
-    if (challenge !== firstSail && !progress.unlocked(challenges.indexOf(challenge))) return;
+  /** How the next coached lesson is sailed: from which tack, and guided or on your own. Retries keep it. */
+  let lessonOptions: LessonOptions = { side: 1, guided: true };
+  const predict = document.querySelector<HTMLElement>("#predict")!;
+  function syncQuestion() {
+    const question = run?.question;
+    predict.hidden = !question || menu;
+    if (!question || menu) return;
+    const [a, b] = question.options;
+    document.querySelector("#predict-question")!.textContent = "Predict first: " + question.question;
+    document.querySelector("#predict-a")!.textContent = "1 · " + a;
+    document.querySelector("#predict-b")!.textContent = "2 · " + b;
+  }
+  function answer(choice: 0 | 1 | null) {
+    run?.predict(choice);
+    syncQuestion();
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+  document.querySelector<HTMLButtonElement>("#predict-a")!.onclick = () => answer(0);
+  document.querySelector<HTMLButtonElement>("#predict-b")!.onclick = () => answer(1);
+  document.querySelector<HTMLButtonElement>("#predict-skip")!.onclick = () => answer(null);
+  window.addEventListener("keydown", e => {
+    if (!run?.question || menu || e.repeat) return;
+    if (e.key === "1" || e.key === "2") { e.preventDefault(); answer(e.key === "1" ? 0 : 1); }
+  });
+  function launch(challenge: Challenge, events: readonly InputEvent[] = [], options?: Partial<LessonOptions>) {
+    if (challenge !== firstSail && !challenge.coached && !progress.unlocked(challenges.indexOf(challenge))) return;
     close();
-    run = new ChallengeRun(challenge, events, hooks.player());
+    if (options) lessonOptions = { ...lessonOptions, ...options };
+    run = new ChallengeRun(challenge, events, hooks.player(), lessonOptions);
     document.body.classList.remove("river-pop");
     document.body.classList.add("river-run");
     if (window.AudioContext) {
@@ -57,19 +82,62 @@ export function bindLadder(hooks: {
       if (sound.state !== "running") void sound.resume().catch(() => {});
     }
     document.body.classList.toggle("lesson", run.lesson);
+    document.body.classList.toggle("coached", run.coached);
+    document.body.classList.toggle("wind-lab", challenge.id === "wind-lab");
+    document.body.classList.toggle("balance", challenge.coached?.weight === "notches");
     hooks.launched();
-    hooks.voice(controlNames(run.challenge.brief));
+    syncQuestion();
+    const step = run.stepInfo;
+    hooks.voice(controlNames(run.coached && step && run.options.guided ? step.line : run.challenge.brief));
   }
   function retry(events: readonly InputEvent[] = []) {
     if (run) launch(run.challenge, events);
   }
-  function exit() { close(); run = null; document.body.classList.remove("river-run", "lesson", "river-pop"); hooks.leave(); }
+  function exit() {
+    close(); run = null; syncQuestion();
+    document.body.classList.remove("river-run", "lesson", "river-pop", "coached", "wind-lab", "balance");
+    hooks.leave();
+  }
+  /** The coach lessons: tacking, the wind lab, gybing and three balance lessons. No stars, no clock. */
+  function showLessons() {
+    menu = true;
+    hooks.changed();
+    syncQuestion();
+    const panel = modal(), header = el("header", "", "river-header");
+    header.append(el("h1", "Coach lessons"));
+    panel.append(header, el("p", "Step-by-step lessons with no clock. Try each one guided, then on your own and from the other tack."));
+    const cards = el("div"); cards.id = "lesson-cards"; panel.append(cards);
+    for (const lesson of lessons) {
+      const b = el("button", "", "river-card");
+      b.dataset.lesson = lesson.id;
+      const icon = el("span", lesson.coached?.group ? "⚖️" : lesson.id === "wind-lab" ? "🌬️" : "⛵", "river-icon");
+      icon.setAttribute("aria-hidden", "true");
+      b.append(icon, el("strong", lesson.title), el("small", lesson.skill + (lesson.coached?.mirror ? " · both tacks" : "")));
+      b.onclick = () => brief(lesson);
+      cards.append(b);
+    }
+    const bottom = el("div", "", "river-bottom"); panel.append(bottom);
+    button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
+    button(bottom, "River ladder", showMenu, true);
+  }
   function brief(c: Challenge) {
     menu = true;
     const panel = modal(true);
     panel.append(el("h2", c.title), el("p", controlNames(c.brief)), el("p", c.medals));
     const row = el("div", "", "river-bottom");
     panel.append(row);
+    if (c.coached) {
+      let side = lessonOptions.side;
+      const tack = c.coached.mirror ? el("p", "", "lesson-tack") : null;
+      const showTack = () => { if (tack) tack.textContent = "Starting on " + (side > 0 ? "port" : "starboard") + " tack."; };
+      showTack();
+      if (tack) panel.insertBefore(tack, row);
+      button(row, "Guided", () => launch(c, [], { side, guided: true })).focus();
+      button(row, "On your own", () => launch(c, [], { side, guided: false }));
+      if (c.coached.mirror) button(row, "Other tack", () => { side = side > 0 ? -1 : 1; showTack(); }, true);
+      button(row, "Back", showLessons, true);
+      return;
+    }
     button(row, "Set sail", () => launch(c)).focus();
     button(row, "Back", showMenu, true);
   }
@@ -145,7 +213,10 @@ export function bindLadder(hooks: {
     const photos = el("button", "", "fleet-link");
     photos.append(el("strong", "Spot the sail"), el("span", "Club photos ›"));
     photos.onclick = spotSails;
-    panel.append(photos);
+    const coach = el("button", "", "fleet-link");
+    coach.append(el("strong", "Coach lessons"), el("span", "Tack, gybe, wind and balance ›"));
+    coach.onclick = showLessons;
+    panel.append(coach, photos);
     const bottom = el("div", "", "river-bottom"); panel.append(bottom);
     button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
     if (progress.club) button(bottom, "Club series", () => hooks.race(true));
@@ -161,8 +232,25 @@ export function bindLadder(hooks: {
       const actions = el("div", "", "river-bottom");
       panel.append(actions);
       button(actions, "Race now", () => hooks.race(false)).focus();
+      button(actions, "Coach lessons", showLessons, true);
       button(actions, "River ladder", showMenu, true);
       button(actions, "Try again", () => retry(), true);
+      return;
+    }
+    if (run.coached && c.coached) {
+      const { side, guided } = run.options;
+      const header = el("header", "", "river-header");
+      header.append(el("h1", n ? c.coached.done : "Another go?"));
+      panel.append(header, el("p", controlNames(run.line)));
+      if (n) panel.append(el("p", c.coached.mirror
+        ? "Now try it from " + (side > 0 ? "starboard" : "port") + " tack" + (guided ? ", or on your own." : ".")
+        : guided ? "Now try it on your own, without the coach's hints." : "Pick another lesson, or run it again."));
+      const row = el("div", "", "river-bottom"); panel.append(row);
+      if (n && c.coached.mirror) button(row, "Other tack", () => launch(c, [], { side: side > 0 ? -1 : 1 })).focus();
+      button(row, guided ? "On your own" : "Guided", () => launch(c, [], { guided: !guided }), !!n && c.coached.mirror);
+      button(row, controlNames("Retry (R)"), () => retry(), true);
+      button(row, "Lessons", showLessons, true);
+      if (!row.querySelector(":focus")) row.querySelector("button")?.focus();
       return;
     }
     const title = el("header", "", "river-header");
@@ -198,20 +286,22 @@ export function bindLadder(hooks: {
   dialog.addEventListener("keydown", e => { if (e.key !== "r" && e.key !== "R") e.stopPropagation(); });
   return {
     get run() { return run; }, get menu() { return menu; }, get club() { return clubOverride || progress.club; },
-    showMenu, retry, exit,
+    showMenu, showLessons, retry, exit,
     step() {
       if (!run || menu || run.stars !== null) return;
       const before = run.index;
       run.step();
+      syncQuestion();
       if (before !== run.index) {
-        pop(); hooks.voice(controlNames(run.line));
+        const next = run.stars === null && run.options.guided ? run.stepInfo?.line : undefined;
+        pop(); hooks.voice(controlNames(run.line + (run.coached && next ? " " + next : "")));
         document.body.classList.remove("river-pop");
         void document.body.offsetWidth;
         document.body.classList.add("river-pop");
       }
       if (run.stars !== null) {
         if (run.stars && before === run.index) { pop(); hooks.voice("Time! You kept her flat."); }
-        if (!run.lesson) { progress.award(run.challenge.id, run.stars); starsChanged(); }
+        if (!run.lesson && !run.coached) { progress.award(run.challenge.id, run.stars); starsChanged(); }
         result();
       }
     },

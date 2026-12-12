@@ -11,6 +11,8 @@ import { createWindClock } from "./windclock";
 import type { ChallengeRun } from "./challenges/runner";
 import { lessonPrompt, lessonSteps } from "./challenges/first";
 import { bindWindSector } from "./challenges/wind-sector";
+import { WIND_RANGE } from "./challenges/wind-lab";
+import { dragShare } from "./challenges/balance";
 
 const byId = (id: string) => document.getElementById(id)!;
 
@@ -144,19 +146,22 @@ export function syncHud(
   const { boat } = state;
   const club = state.startMode === "club";
   const lesson = challenge?.lesson;
+  const coached = challenge?.coached ? challenge : undefined;
+  const steps = coached?.course.steps ?? [];
   const prestart = !challenge && club && state.countdown > 0;
   byId("top").toggleAttribute("data-prestart", prestart);
   setText(byId("clock-label"), prestart ? "Starts in" : "Time");
-  setText(byId("stage-label"), lesson ? "First sail" : challenge ? "Skill" : "Leg");
-  setText(byId("place-label"), lesson ? "Step" : challenge ? "Collected" : "Place");
-  setText(byId("race-stage"), lesson ? lessonSteps[challenge.index] ?? "Ready!" : challenge ? challenge.challenge.skill : boat.finished ? "Finished" : prestart
-    ? "Pre-start" : legText(boat));
+  setText(byId("stage-label"), lesson ? "First sail" : coached ? coached.challenge.title : challenge ? "Skill" : "Leg");
+  setText(byId("place-label"), lesson || coached ? "Step" : challenge ? "Collected" : "Place");
+  setText(byId("race-stage"), lesson ? lessonSteps[challenge.index] ?? "Ready!" : coached ? coached.stepInfo?.name ?? "Done!"
+    : challenge ? challenge.challenge.skill : boat.finished ? "Finished" : prestart ? "Pre-start" : legText(boat));
   // Four boats in a learn race, six in a club race.
   const fleet = state.rivals.length + 1;
-  setText(byId("race-place"), lesson ? Math.min(3, challenge.index + 1) + "/3" : challenge ? challenge.index + "/" + challenge.course.targets.length
-    : state.countdown > 0 ? fleet + " boats" : state.mode === "finished" && !boat.finished
-      ? "DNF" : racePlace(state) + "/" + fleet);
-  setText(byId("clock"), lesson ? "" : fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
+  setText(byId("race-place"), lesson ? Math.min(3, challenge.index + 1) + "/3" : coached ? Math.min(steps.length, coached.index + 1) + "/" + steps.length
+    : challenge ? challenge.index + "/" + challenge.course.targets.length
+      : state.countdown > 0 ? fleet + " boats" : state.mode === "finished" && !boat.finished
+        ? "DNF" : racePlace(state) + "/" + fleet);
+  setText(byId("clock"), lesson || coached ? "" : fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
     prestart ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
   setText(byId("race-mode"), clubLocked ? "Club series" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
     ? "Resume club series" : "Start club series");
@@ -192,11 +197,11 @@ export function syncHud(
   if (challenge?.challenge.id === "points") windSector ??= bindWindSector(byId("windclock"));
   windSector?.(boat, challenge?.challenge.id === "points");
   const bearing = byId("bearing");
-  if (lesson) setText(bearing, "");
+  if (lesson || (coached && !coached.goal)) setText(bearing, "");
   else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
-  else if (challenge && !challenge.target) setText(bearing, "Hold your reach");
+  else if (challenge && !challenge.goal) setText(bearing, "Hold your reach");
   else {
-    const point = challenge?.target ?? raceGuide(state).target;
+    const point = challenge?.goal ?? raceGuide(state).target;
     const target = bearingTo(boat.x, boat.z, point);
     const aim = challenge || club ? target : sailingHeading(boat, point);
     const delta = difference(aim, boat.heading);
@@ -206,12 +211,19 @@ export function syncHud(
     setText(bearing, turn + " · " + (aim !== target ? "Sail upwind" : metres + " m") + (club ? " · " + bearingText(target) : ""));
   }
   const prompt = lesson ? lessonPrompt(challenge.index, boat) : undefined;
-  let tip = prompt?.line ?? (challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
+  // Coached lessons: a recent checkpoint line, else a warning, else the coach's instruction (guided) or the step name.
+  const coachTip = () => {
+    const c = coached!, guided = c.options.guided;
+    if (state.tick < c.lineUntil || c.stars !== null) return c.line;
+    if (c.question) return "";
+    return c.course.hint(c.index) || (guided ? c.stepInfo?.line ?? "" : "Next: " + (c.stepInfo?.name ?? ""));
+  };
+  let tip = prompt?.line ?? (coached ? coachTip() : challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
     challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine));
-  const key = prompt?.key ?? "";
+  const key = prompt?.key ?? (coached?.options.guided && coached.stars === null ? coached.stepInfo?.key ?? "" : "");
   if (byId("controls").dataset.lit !== key) {
     byId("controls").dataset.lit = key;
-    const symbol = ({ ArrowRight: "→", ArrowDown: "↓", ArrowUp: "↑", c: "C" } as Record<string,string>)[key];
+    const symbol = ({ ArrowRight: "→", ArrowLeft: "←", ArrowDown: "↓", ArrowUp: "↑", c: "C" } as Record<string,string>)[key] ?? key.toUpperCase();
     for (const node of document.querySelectorAll<HTMLElement>("kbd,.pad"))
       node.classList.toggle("lit", !!key && (node.dataset.key === key || node.textContent === symbol));
   }
@@ -229,6 +241,7 @@ export function syncHud(
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }
   }
+  if (coached) syncLessonPanels(state, coached);
   message.classList.toggle("cheer", /^(Finished in |Good start!|Top mark rounded!|Lap 2!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
   setText(message, controlNames(tip));
@@ -253,6 +266,32 @@ export function syncHud(
     renderSeries(state);
     result.hidden = false;
   } else result.hidden = true;
+}
+
+/**
+ * The wind lab's two separate numbers (the wind's and the boat's), and the balance lessons' hull pictures:
+ * the hull from the side (bow-down trim, with the waterline) and from behind (heel), with the sailor's seat.
+ */
+function syncLessonPanels(state: RaceState, run: ChallengeRun) {
+  const { boat } = state;
+  if (run.challenge.id === "wind-lab") {
+    setText(byId("lab-wind"), "From " + compassPoint(state.wind.from) + " " + bearingText(state.wind.from) + " · " + state.wind.speed.toFixed(0) + " kn");
+    setText(byId("lab-boat"), (boat.speed * 1.944).toFixed(1) + " kn · heading " + bearingText(boat.heading));
+    byId("lab-wind-bar").style.width = (state.wind.speed / WIND_RANGE[1] * 100).toFixed(1) + "%";
+    byId("lab-boat-bar").style.width = Math.min(100, boat.speed * 1.944 / 8 * 100).toFixed(1) + "%";
+  }
+  if (run.challenge.coached?.weight !== "notches") return;
+  // The same trim the boat model draws (render/boat.ts), plus any wave, in degrees bow down.
+  const bowDown = (0.045 * boat.fore - 0.025 * Math.min(1, boat.speed / 2.6)) * 180 / Math.PI + (boat.trimPitch ?? 0);
+  byId("balance-side").setAttribute("transform", `rotate(${(bowDown * 1.6).toFixed(1)} 55 44)`);
+  byId("balance-side-sailor").setAttribute("cx", (55 + boat.fore * 30).toFixed(1));
+  // Seen from behind, starboard is on the right and a starboard heel turns the picture clockwise.
+  byId("balance-back").setAttribute("transform", `rotate(${boat.heel.toFixed(1)} 170 44)`);
+  byId("balance-back-sailor").setAttribute("cx", (170 + boat.weight * 22).toFixed(1));
+  byId("balance-wave").toggleAttribute("hidden", !(boat.trimPitch && boat.trimPitch > 0.3));
+  const drag = Math.round(dragShare(boat.fore, boat.speed) * 100);
+  setText(byId("balance-text"), "Heel " + Math.abs(boat.heel).toFixed(0) + "°" + (Math.abs(boat.heel) >= 1 ? boat.heel > 0 ? " to starboard" : " to port" : "") +
+    " · bow " + Math.abs(bowDown).toFixed(1) + "° " + (bowDown >= 0 ? "down" : "up") + " · trim drag " + drag + "% · " + (boat.speed * 1.944).toFixed(1) + " kn");
 }
 
 let renderedResult: RaceState | undefined;

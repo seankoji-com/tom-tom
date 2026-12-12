@@ -21,6 +21,17 @@ Choose **First sail** to practise turning to starboard, centring the rudder and 
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. Earn at least one star in each game to unlock the club series. Stars and race times stay in this browser.
 
+**Coach lessons** open from the River ladder menu and from the end of First sail. Each lesson has steps and no clock, and earns no ladder stars. **Guided** stops the boat at each checkpoint until you use the control the coach names. **On your own** gives no hints and doesn't stop. R starts the lesson again in the same conditions.
+
+| Lesson | What you practise |
+| --- | --- |
+| Tack to the buoy | Point into the wind and watch the sail flap. Then sail to an upwind buoy with one tack: steer through the wind, duck the boom and move across. Try it from either tack. |
+| Wind lab | Turn the wind with Q and E and change its strength with Z and X, while the boat holds her heading. Then hold the wind steady and turn the boat. Guided runs ask you to predict what will happen first. |
+| Gybe round the buoy | Sheet in, turn your stern through the wind, stay low as the boom crosses and sail to the yellow mark. A gybe with the sheet out, or with your weight on the old side, is a crash gybe. |
+| Balance: light air, breezy upwind, downwind wave | Each tap of W, A, S or D moves the sailor one seat. Pictures of the hull from the side and from behind show the trim, the heel and the drag. |
+
+Press O, or the view button, to watch a lesson from above (heading and wind) or close behind (boom and sailor). Each step starts in the view that suits it until you choose one.
+
 Choose **Spot the sail** in the River ladder to find ten sail numbers in photos taken at the club. Look for the digits that face you. You can play this game at any time without using or earning stars.
 
 | Control | Keyboard | Touch |
@@ -30,6 +41,8 @@ Choose **Spot the sail** in the River ladder to find ten sail numbers in photos 
 | Sheet in / ease | ↑ / ↓ | Sheet in / Ease |
 | Move your weight | W A S D | Fwd / Port / Stbd / Aft |
 | Raise or lower the centreboard | Space | Board |
+| Turn the wind / change its strength (wind lab) | Q E / Z X | Wind ⟲ ⟳ / Lighter, Stronger |
+| View from above or close (lessons) | O | View button |
 | Mute | M | Speaker button |
 | Pause and see controls | Escape | Pause button |
 | Restart | R | Pause, then Restart |

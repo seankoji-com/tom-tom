@@ -194,6 +194,30 @@
   <div id="guide" aria-hidden="true"></div>
   <div id="bearing" class="hud card">Steer</div>
   <div id="message" role="status" class="hud card" hidden></div>
+  <button id="view-toggle" class="hud" type="button" aria-pressed="false" aria-keyshortcuts="O">From above (O)</button>
+  <div id="predict" class="hud card" role="group" aria-labelledby="predict-question" hidden>
+    <p id="predict-question"></p>
+    <div class="predict-row"><button id="predict-a" type="button"></button><button id="predict-b" type="button"></button></div>
+    <button id="predict-skip" type="button">Skip the question</button>
+  </div>
+  <div id="lab" class="hud card">
+    <div class="lab-row"><span class="label">Wind · <kbd>Q</kbd> <kbd>E</kbd> turn it · <kbd>Z</kbd> <kbd>X</kbd> strength</span>
+      <strong id="lab-wind"></strong><span class="lab-bar"><span id="lab-wind-bar"></span></span></div>
+    <div class="lab-row"><span class="label">Boat speed · the boat's own number</span>
+      <strong id="lab-boat"></strong><span class="lab-bar"><span id="lab-boat-bar"></span></span></div>
+  </div>
+  <div id="balance" class="hud card">
+    <svg viewBox="0 0 220 74" aria-hidden="true">
+      <text x="55" y="11">From the side</text><text x="170" y="11">From behind</text>
+      <path class="sea" d="M2 46H108M122 46H218"/>
+      <g id="balance-side"><path class="hull" d="M14 36H96L90 50Q55 56 20 50Z"/><path class="bow-tag" d="M96 36l6-6"/>
+        <circle id="balance-side-sailor" class="sailor" cx="55" cy="30" r="5"/></g>
+      <g id="balance-back"><path class="hull" d="M146 36H194L186 51Q170 57 154 51Z"/><path class="mast" d="M170 36V16"/>
+        <circle id="balance-back-sailor" class="sailor" cx="170" cy="30" r="5"/></g>
+      <path id="balance-wave" class="wave" d="M2 46Q20 30 40 46" hidden/>
+    </svg>
+    <span id="balance-text"></span>
+  </div>
 
   <div id="controls" class="hud">
     <div class="card"><span class="label">Steer <kbd>←</kbd> <kbd>→</kbd></span><div class="rudder"><span id="rudder-mark" style="left:50%"></span></div>
@@ -217,6 +241,13 @@
     <button class="pad mid" type="button" data-key="c" aria-label="Centre the rudder">Centre</button>
     <button class="pad right" type="button" data-key="ArrowRight" aria-label="Steer to starboard"><span class="arrow">▶</span>Helm</button>
     <button class="pad down" type="button" data-key="ArrowDown" aria-label="Ease the sheet"><span class="arrow">▼</span>Ease</button>
+  </div>
+
+  <div id="pads-wind" class="pads" role="group" aria-label="Wind lab controls">
+    <button class="pad" type="button" data-key="q" aria-label="Turn the wind anticlockwise">⟲ Wind</button>
+    <button class="pad" type="button" data-key="e" aria-label="Turn the wind clockwise">Wind ⟳</button>
+    <button class="pad" type="button" data-key="z" aria-label="Lighter wind">Lighter</button>
+    <button class="pad" type="button" data-key="x" aria-label="Stronger wind">Stronger</button>
   </div>
 
   <div id="credit" class="hud">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>

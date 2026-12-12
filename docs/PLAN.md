@@ -203,6 +203,18 @@ The owner asked for a longer course and a few laps round the buoys.
 - Use cropped photos without faces or embedded thumbnails for **River ladder → Spot the sail**. Show each sail once, let the sailor retry without penalty, and leave the race clock and stars alone. Check this in `tests/e2e/launch.spec.ts`.
 - Keep the existing rival texture sizes. Check the coloured numbers against the sailcloth in `tests/livery.test.ts`, inspect 7116 from both sides and check the walkway from the water with `?debugCam=club`.
 
+## Coach lessons, 12 December 2026 AEDT (issues #1 to #4)
+
+- **Where.** Six lessons in `src/challenges/` (`tack-lesson.ts`, `wind-lab.ts`, `gybe-lesson.ts`, `balance.ts`), opened from the River ladder menu and the end of First sail. They sit outside the star ladder, so adding them locks nobody out of the club series. No clock, no stars.
+- **Guided or on your own.** A lesson is a list of steps. In a guided run a step can hold the boat still (`wait`) until the player uses the control it names; on your own nothing waits and only warnings show. R restarts with the same conditions, side and mode.
+- **Both tacks.** The tack, gybe, breezy and wave lessons build from a `side`, so the starboard-tack run is the exact mirror of the port-tack one.
+- **Seats.** The tack and gybe lessons latch the sailor's side: A or D moves them across and they stay there, so the player has to move after the boom crosses. The balance lessons move one seat per tap along five positions across and four along.
+- **Views.** O or the view button switches between the chase camera and a view from straight above. Above, the wind's source is at the top for the tack and gybe, and the bow for the wind lab and balance lessons. The HUD's wind arrow follows the view.
+- **Sim changes, lesson-only.** A wind with `responsive: true` scales heel by (speed / 9 kn)^1.5 and boat speed by its square root. Race winds don't set it and multiply by exactly 1, so the parity and fixture replays are unchanged. The downwind wave is lesson code: it lifts the stern every 5 s, and where the sailor sits at the crest decides whether the bow buries (`trimPitch`, drawn by the boat model) or the boat surfs. Trim drag is now `trimDrag()` in `src/sim/boat.ts`, with the same arithmetic.
+- **Keys.** Q, E, Z and X are new input keys for the wind lab; races ignore them. V already toggles the spoken coach, so the view uses O.
+- **Checks.** `tests/lessons.test.ts` sails every lesson on both tacks, guided and on your own, with a keyboard-only sailor, and shows that leaving out the skill never finishes. `tests/e2e/lessons.spec.ts` sails all six in Chrome and checks the checkpoint pause, the view switch, the mirrored attempt, the wind lab's prediction and touch pads, and the balance pictures.
+- **Not checked by a person.** A Sabot coach still has to check the cues against the rig (issues #1 to #4 each ask for this), and #1 asks for a first-time playtest. Tracked in a follow-up issue.
+
 ## Open items
 
 Status 2026-12-12: M1–M7 built, merged on `t3/c52fb5fe` and cross-family reviewed; every review's important findings closed. Not pushed.

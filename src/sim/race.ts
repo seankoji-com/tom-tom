@@ -29,8 +29,9 @@ export const LEARN_LAPS = 2;
 export const CLUB_LAPS = 3;
 
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
-export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c";
-export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c"];
+/** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
+export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
+export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
 export type InputEvent =
   | { tick: number; type: "down"; key: Key }
