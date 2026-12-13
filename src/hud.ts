@@ -318,8 +318,8 @@ export function syncHud(
       setText(byId("result-copy"), fmtTime(time) + (best !== null && time <= best ? " · Personal best" : best ? " · Best " + fmtTime(best) : ""));
       setText(byId("again"), controlNames("Race again (R)"));
     }
-      setText(byId("logbook"), (state.startTime !== null ? `Start · ${state.startTime.toFixed(1)} s after the horn\n` : "") +
-        (state.cleanCrossings ? `★ Bow-first crossings · ${state.cleanCrossings}\n` : "") + (logbook ?? ""));
+    setText(byId("logbook"), (state.startTime !== null ? `Start · ${state.startTime.toFixed(1)} s after the horn\n` : "") +
+      (state.cleanCrossings ? `★ Bow-first crossings · ${state.cleanCrossings}\n` : "") + (logbook ?? ""));
     renderSeries(state);
     result.hidden = false;
   } else result.hidden = true;
