@@ -142,10 +142,11 @@ export function coachingTip(state: RaceState, coachLine = "") {
     if (mark === first && along < startLine.along && boat.leg === 0)
       return `Round the ${first.name} first. Keep the orange buoy on your right.`;
   }
-  const pass = state.pass;
-  if (pass && !boat.recover && pass.age > 2.5 && pass.age < (pass.kind === "RiverCat" ? 14 : 12)) {
+  const { pass, washFeedback } = state;
+  if (!boat.recover && washFeedback && boat.time < washFeedback.until)
+    return washFeedback.clean ? "Nice crossing! Bow first, less wobble." : "Next time, point your bow straight into the waves.";
+  if (pass && !pass.seen && !boat.recover && pass.age > 2.5 && pass.age < (pass.kind === "RiverCat" ? 14 : 12)) {
     if (pass.kind === "RiverCat" && pass.age < 6) return "RiverCat ferry! Can you spot its two hulls?";
-    if (pass.seen) return pass.clean ? "Nice crossing! Bow first, less wobble." : "Next time, point your bow straight into the waves.";
     const turn = washTurn(pass, boat);
     if (Math.abs(turn) <= CLEAN_ANGLE) return "Bow lined up! Centre the rudder and ride the waves.";
     if (Math.abs(turn) < 60) return `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`;

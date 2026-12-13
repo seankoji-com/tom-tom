@@ -95,6 +95,8 @@ export function stepTraffic(state: RaceState, dt: number) {
     if (b === boat && strength > 0.5 && !pass.seen) {
       pass.seen = true;
       pass.clean = bow >= Math.cos(radians(CLEAN_ANGLE));
+      // A slow crossing can hit the last crest just as the powerboat leaves.
+      state.washFeedback = { clean: pass.clean, until: boat.time + 3.5 };
       if (pass.clean) state.cleanCrossings++;
     }
   }

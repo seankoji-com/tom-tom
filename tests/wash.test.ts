@@ -68,6 +68,22 @@ it("only the trailing V rocks a boat, and turning its bow into a crest keeps mor
   expect(Math.abs(bow.trimPitch!)).toBeGreaterThan(2);
 });
 
+it("keeps feedback readable for a late crossing after the speedboat disappears", () => {
+  const race = createRace({ course: SPRINT });
+  race.countdown = 0;
+  race.boat.phase = 1;
+  race.lastPass = 0;
+  race.pass = { x: 20, z: 3.5, heading: 0, stern: 3.5, age: 13.43, speed: 9,
+    seen: false, clean: false, kind: "Speedboat", leg: 0 };
+  Object.assign(race.boat, { x: 20 + SLOPE * 20, z: -20, heading: 160, speed: 2, time: 20 });
+  stepTraffic(race, TICK);
+  expect(race.pass).toBeNull();
+  race.boat.time += 3;
+  expect(coachingTip(race)).toContain("Next time");
+  race.boat.time += 1;
+  expect(coachingTip(race)).not.toContain("Next time");
+});
+
 it("gives a late starter the same chance to meet the speedboat", () => {
   const state = createRace({ course: SPRINT });
   state.tick = 10000;

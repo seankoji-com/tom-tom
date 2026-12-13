@@ -33,7 +33,9 @@ test("the boatshed previews both routes and pause shows the race without moving 
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
-  await page.goto("/?touch=1&timeScale=4&quality=" + info.project.name);
+  // Use real time for manual steering. At 4× a slow frame can overshoot
+  // the target heading by a full second of rudder input.
+  await page.goto("/?touch=1&quality=" + info.project.name);
   const tick = () => page.evaluate(() => window.__tomtom.state().tick);
   await page.locator("#sail").click();
   const go = page.locator("#brief-start");

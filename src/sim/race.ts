@@ -92,6 +92,7 @@ export interface RaceState {
   pass: Pass | null;
   lastPass: number;
   cleanCrossings: number;
+  washFeedback: { clean: boolean; until: number } | null;
   /** Patches of stronger and weaker breeze, or null for a steady breeze everywhere (lessons, ladder runs). */
   gusts: GustField | null;
   series: SeriesState | null;
@@ -171,7 +172,7 @@ export function createRace({ player, startMode = "learn", series: saved, course:
   }
   return {
     mode: "sailing",
-    riverCat, pass: null, lastPass: -1, cleanCrossings: 0,
+    riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
     startMode,
     flags: { class: club, preparatory: false, recall: false },
     wind,
