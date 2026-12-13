@@ -2,7 +2,21 @@
 // The rig (./sailor-rig.ts) turns these into joint targets and solves the limbs.
 //
 // Boat frame: bow −Z, starboard +X, up +Y, waterline y = 0 (see ../frame.ts).
+import type { Boat } from "../../sim/boat";
+import { bearingTo, difference, radians } from "../../sim/math";
 import { lerp, smoothstep } from "./dims";
+
+/** Turn towards the offending boat, shake the head twice, then ease back to sailing. */
+export function glare(boat: Boat, tick: number) {
+  const hit = boat.impact;
+  if (!hit?.glareAt || boat.recover > 0) return;
+  const age = tick - hit.tick;
+  if (age < 0 || age >= 108) return;
+  const bearing = radians(difference(bearingTo(boat.x, boat.z, hit.glareAt), boat.heading));
+  const weight = smoothstep(0, 14, age) * (1 - smoothstep(80, 108, age));
+  const shake = age > 18 && age < 66 ? Math.sin((age - 18) * Math.PI / 12) * 0.22 : 0;
+  return { bearing, weight, shake };
+}
 
 /** Default `weight` the sim holds when no key is pressed: seated on the windward side. */
 export const SEATED_WEIGHT = 0.42;

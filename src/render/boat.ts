@@ -11,6 +11,8 @@ import {
   type BufferGeometry, type Texture,
 } from "three";
 import type { Boat } from "../sim/boat";
+import { unit } from "../sim/math";
+import { TICK } from "../sim/race";
 import { TOM_TOM, type FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
@@ -40,6 +42,7 @@ export type Livery =
   | { kind: "rival"; number: string; colour: string; fleet?: FleetBoat };
 
 export interface BoatFrame {
+  tick?: number;
   /** Jumping in a replay or changing course invalidates the previous wave and roll. */
   jump?: boolean;
   time: number;
@@ -391,6 +394,15 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       }
       rig.rotation.x = pitch;
       rig.rotation.z = roll;
+      if (boat.impact && frame.tick !== undefined && boat.recover <= 0) {
+        const age = (frame.tick - boat.impact.tick) * TICK;
+        if (age >= 0 && age < 1) {
+          const kick = boat.impact.strength * Math.sin(age * 18) * Math.exp(-age * 4.5);
+          const bow = unit(boat.heading), n = boat.impact.normal;
+          rig.rotation.x += kick * 0.14 * (bow.x * n.x + bow.z * n.z);
+          rig.rotation.z += kick * 0.23 * (bow.z * n.x - bow.x * n.z);
+        }
+      }
       ribbon?.update(boat, time);
 
       boomPivot.rotation.y = boat.boom;

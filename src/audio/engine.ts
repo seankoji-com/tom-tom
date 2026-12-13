@@ -179,6 +179,17 @@ export class AudioEngine {
         burst(1500, 900, 0.8, 0.16, 0.18);
         break;
       }
+      case "hull-impact":
+        burst(3300, 620, 0.9, 0.12, 1.12, 0.001);
+        tone("triangle", 185, 82, 0.32, 0.35);
+        tone("sine", 98, 54, 0.48, 0.25);
+        burst(1500, 270, 0.65, 0.57, 0.85, 0.05);
+        break;
+      case "buoy-impact":
+        burst(850, 170, 0.8, 0.29, 1.05);
+        tone("sine", 265, 79, 0.41, 0.42);
+        burst(2200, 280, 0.7, 0.48, 0.74, 0.035);
+        break;
       case "hull-slap":
         burst(1150, 185, 0.85, 0.22, 0.7, 0.012);
         tone("sine", 148, 78, 0.10, 0.12);

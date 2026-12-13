@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Mesh, MeshBasicMaterial, Quaternion, TorusGeometry, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
 import { brief } from "./briefing";
 import { markPoint, PROTOTYPE_COURSE, SPRINT, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
@@ -75,10 +75,7 @@ const renderer = new WebGLRenderer({
 configureRenderer(renderer, quality);
 const world = createWorld(renderer, quality, timeOfDay);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
-const aimRing = new Mesh(new TorusGeometry(1.3, 0.095, 6, 36), new MeshBasicMaterial({ color: 0xffdf34, toneMapped: false }));
-aimRing.rotation.x = Math.PI / 2;
-aimRing.visible = false;
-world.scene.add(startRibbon, finishRibbon, aimRing);
+world.scene.add(startRibbon, finishRibbon);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
 const traffic = createTraffic(world.scene);
@@ -415,6 +412,7 @@ let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
 let renderMs = 0;
 let lastShownTick = 0;
+const protest = document.querySelector<HTMLElement>("#protest")!;
 const guide = document.querySelector<HTMLElement>("#guide")!;
 const sailGuide = createSailGuide();
 const windArrows = createWindArrows(world.scene);
@@ -510,11 +508,6 @@ function frame(now: number) {
   startRibbon.visible = racing && shown.boat.phase === 0;
   finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
   const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
-  // A ring on the water can be occluded by passing boats. A floating HUD pointer
-  // here could look like an instruction to steer into the speedboat.
-  aimRing.visible = !!goal && racing && shown.boat.phase === 1 && !review.state && !debugCam &&
-    !shown.boat.recover && !document.body.classList.contains("feel");
-  if (goal && aimRing.visible) toWorld(goal.x, goal.z, 0.17, aimRing.position);
   guide.hidden = true;
   if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();
@@ -544,15 +537,31 @@ function frame(now: number) {
   water.update(waterFrame);
   spray.update(waterFrame);
   const boatsFrom = performance.now();
+  protest.hidden = true;
   boats.forEach((boat, i) => {
     const drawn = i === 0 && debugHeel !== null ? { ...boat, heel: debugHeel } : boat;
-    views[i].update(drawn, { jump, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
+    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : shown.tick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
+    if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
+    const age = (shown.tick - boat.impact.tick) * TICK;
+    if (age < 0.15 || age > 1.65) return;
+    // Anchor the protest to the other helm's cap as the hull rolls and turns.
+    const view = views[i];
+    const cap = view.sailor.state?.headTop;
+    if (cap) projected.copy(cap);
+    else projected.set(boat.weight * 0.6, 1.2, 0.42);
+    view.rig.updateWorldMatrix(true, false);
+    chase.camera.updateMatrixWorld();
+    projected.applyMatrix4(view.rig.matrixWorld).project(chase.camera);
+    if (projected.z < 0 || projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return;
+    protest.hidden = false;
+    protest.style.left = Math.min(innerWidth - 66, Math.max(14, (1 + projected.x) * innerWidth / 2)) + "px";
+    protest.style.top = Math.max(48, (1 - projected.y) * innerHeight / 2 - 14) + "px";
+    protest.style.opacity = String(Math.min(1, (1.65 - age) * 5));
   });
   jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
-  // Only the wind lab teaches direction and speed with drifting arrows.
-  windArrows.update(waterFrame, showWind && ladder.run?.challenge.id === "wind-lab" && !document.body.classList.contains("feel"), reducedMotion.matches);
+  windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   for (const [index, bob] of world.markBobs.entries()) {
@@ -564,6 +573,17 @@ function frame(now: number) {
     }
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
+    bob.mesh.rotation.x = 0;
+    if (reducedMotion.matches) continue;
+    for (const { impact } of boats) {
+      if (impact?.buoy !== index) continue;
+      const age = (shown.tick - impact.tick) * TICK;
+      if (age < 0 || age > 2) continue;
+      const lean = impact.strength * Math.sin(age * 11) * Math.exp(-age * 2.6);
+      bob.mesh.rotation.z -= lean * impact.normal.x;
+      bob.mesh.rotation.x -= lean * impact.normal.z;
+      bob.mesh.position.y -= Math.abs(lean) * (index < 2 ? 0.5 : 0.2);
+    }
   }
   world.environment.update(sceneTime, shown.boat.from);
   const renderFrom = performance.now();
@@ -733,7 +753,7 @@ window.__tomtom = {
     const axis = new Vector3().setFromMatrixColumn(matrix, 0);
     // Sim north is Three −Z.
     const toward = (Math.atan2(axis.x, -axis.z) * 180 / Math.PI + 360) % 360;
-    // Arrows shrink toward the edge of the patch they cover, so report the longest.
+    // The strongest gust produces the longest trail.
     let length = 0;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix);

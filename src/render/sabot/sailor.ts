@@ -13,7 +13,7 @@ import { TICK, TICK_RATE } from "../../sim/race";
 import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
 import { beam, Bucket, floorAt, sheer, stationAt, THWART_AFT_Z, THWART_TOP } from "./hull";
 import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
-import { HELM_CROSSING, type Cockpit } from "./sailor-pose";
+import { glare, HELM_CROSSING, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
 
 export type { SailorKit } from "./sailor-asset";
@@ -434,6 +434,11 @@ export class ProceduralSailor {
 
     // Head: looks up the sail and a little toward the bow.
     look.copy(facing).multiplyScalar(0.8).add(tmp.set(0, 0.22 - 0.5 * duck, -0.55)).normalize();
+    const cross = glare(boat, tick);
+    if (cross) {
+      const angle = cross.bearing + cross.shake;
+      look.lerp(tmp.set(Math.sin(angle), -0.12, -Math.cos(angle)), cross.weight * (1 - duck)).normalize();
+    }
     basisX.crossVectors(UP, look).normalize();
     tmp.crossVectors(look, basisX);
     matrix.makeBasis(basisX, tmp, look);

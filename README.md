@@ -25,7 +25,9 @@ Choose **First sail** to practise turning to starboard, centring the rudder and 
 
 **Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 30 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
 
-Follow the yellow ring beside the next buoy. Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a star. Pause and choose **Course map** to check your position.
+On the north-up minimap, the white arrow shows your boat and the mint line points to the next mark. Keep orange buoys on your right. White wisps drift downwind just above the river. Longer, faster trails mean stronger wind.
+
+Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a star. Pause and choose **Course map** to check your position.
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. Earn at least one star in each game to unlock the club series. Stars and race times stay in this browser.
 

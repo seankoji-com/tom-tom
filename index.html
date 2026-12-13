@@ -129,7 +129,7 @@
     <details open><summary>How to sail</summary>
       <p class="lesson-help">Follow the yellow controls one at a time. Turn right, straighten up, then let the sail out until it fills.</p>
       <p class="race-help">Start between the yellow buoys. Keep each orange buoy on your right as you turn. Only the chequered line counts as the finish.</p>
-      <p>The stripes on the red ribbon point the way the wind blows. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
+      <p>The white trails and the red ribbon point downwind. Longer, faster trails mean stronger wind. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
       <p>Keep your sail full above 4.3 knots to earn gold stars beside your speed. Cross the white wash bow first to lose less speed.</p>
       <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
@@ -185,9 +185,13 @@
     </div>
   </div>
 
+  <canvas id="minimap" class="hud" width="400" height="320" role="img" hidden></canvas>
   <div id="windclock" class="hud card" role="img" aria-label="Wind clock: points of sail"></div>
   <button id="skills" class="hud" aria-label="River ladder"><svg><use href="#flag"/></svg>River ladder</button>
 
+  <div id="protest" class="hud" aria-hidden="true" hidden><svg viewBox="0 0 24 20" aria-hidden="true">
+    <path d="m2 2 8 4m12-4-8 4M6 17q6-6 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    <path d="M5 6h4v4H5zm10 0h4v4h-4z" fill="currentColor"/></svg>Oi!</div>
   <div id="guide" aria-hidden="true"></div>
   <div id="bearing" class="hud card">Steer</div>
   <div id="message" role="status" class="hud card" hidden></div>

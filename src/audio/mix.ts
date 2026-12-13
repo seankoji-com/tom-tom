@@ -5,7 +5,7 @@ import { TICK_RATE, type RaceState } from "../sim/race";
 
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
   "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
-  "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
+  "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
   "tiller-creak" | "capsize-splash" | "afloat-splash";
 export interface Cue { tick: number; name: CueName; strength: number }
 export interface RivalPosition { pan: number; distance: number }
@@ -50,6 +50,9 @@ export function mixRace(
   const sheetDelta = sailing && !prev.recovering ? b.sheet - prev.sheet : 0;
   next.ropeRun = dt > 0 ? unit(sheetDelta / dt / 0.65) : prev.ropeRun;
 
+  if (b.impact && b.impact.tick > prev.tick && b.impact.tick <= race.tick) {
+    cue(b.impact.buoy === undefined ? "hull-impact" : "buoy-impact", b.impact.strength, b.impact.tick);
+  }
   if (race.startMode === "learn") {
     for (const seconds of [2, 1]) {
       if (prev.countdown > seconds && race.countdown <= seconds) {

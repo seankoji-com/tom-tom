@@ -1,6 +1,7 @@
 import { liveryKey, type FleetBoat } from "../sim/fleet";
 import { applyEvent, createRace, TICK, type InputEvent, type Key } from "../sim/race";
 import { PROTOTYPE_COURSE, updateBoat, windwardSide, type BoatInput } from "../sim/boat";
+import { checkBuoy } from "../sim/impact";
 import { clamp, distance, type Point } from "../sim/math";
 import { firstSail, lessonInput } from "./first";
 import { points } from "./points";
@@ -9,7 +10,7 @@ import { irons } from "./irons";
 import { tacks } from "./tacks";
 import { hiking } from "./hiking";
 import { rules } from "./rules";
-import type { Challenge, LessonOptions, LessonStep, Outcome } from "./course";
+import { offset, type Challenge, type LessonOptions, type LessonStep, type Outcome } from "./course";
 import { tackLesson } from "./tack-lesson";
 import { windLab } from "./wind-lab";
 import { gybeLesson } from "./gybe-lesson";
@@ -139,6 +140,17 @@ export class ChallengeRun {
       boat.x = roam.at.x;
       boat.z = roam.at.z;
       boat.wake.length = 0;
+    }
+    if (!reset) {
+      if (this.course.buoy) checkBuoy(boat, this.course.buoy, 0.73, -1, s.tick);
+      this.course.buoys?.forEach((p, i) => checkBuoy(boat, p, 0.73, -2 - i, s.tick));
+      this.course.targets.forEach((gate, i) => {
+        if (i < this.index || gate.kind !== "gate") return;
+        for (const sign of [-1, 1]) {
+          const pin = offset(gate, gate.heading + 90, sign * gate.halfWidth!);
+          checkBuoy(boat, pin, 0.46, 2 * i + Number(sign > 0), s.tick, true);
+        }
+      });
     }
     const edge: Outcome | undefined = reset ? { fail: "Let's launch again. Press R for another go." } :
       this.course.check(this.index, { before, input });

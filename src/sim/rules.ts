@@ -59,6 +59,17 @@ export function lineSides(boat: Hull) {
   return { mostForward: centre + half, leastForward: centre - half };
 }
 
+/** Signed gap between a round buoy and the nearest part of the hull capsule. */
+export function buoyContact(hull: Hull, at: Point, buoyRadius: number) {
+  const bow = unit(hull.heading);
+  const offset = between(hull, at);
+  const along = clamp(dot(offset, bow), -spineHalf, spineHalf);
+  const x = offset.x - along * bow.x, z = offset.z - along * bow.z;
+  const distance = Math.hypot(x, z);
+  const normal = distance > 1e-6 ? { x: x / distance, z: z / distance } : bow;
+  return { normal, depth: radius + buoyRadius - distance };
+}
+
 /** Minimum translation axis for two capsule hulls, pointing from a toward b. */
 export function capsuleContact(a: Hull, b: Hull): { normal: Point; depth: number } | null {
   const offset = between(a, b);
