@@ -2,23 +2,28 @@ import { coursePoint, lineCentre, markPoint, roundings, startLine } from "./sim/
 import { radians, type Point } from "./sim/math";
 import type { RaceState } from "./sim/race";
 
-/** A north-up version of the briefing chart. Keep the chart fixed unless the sailor strays outside it. */
-export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing: boolean) {
-  const { boat, rivals } = state;
-  canvas.hidden = !racing || boat.finished || state.mode !== "sailing";
-  if (canvas.hidden) return;
-  const ctx = canvas.getContext("2d")!;
+/** Frame the whole course and every boat still racing, with room for the symbols at the edges. */
+export function minimapLayout({ boat, rivals }: RaceState) {
   const marks = boat.course.marks.map(markPoint);
   const pins = [-1, 1].map(side => coursePoint(startLine.along, side * startLine.halfWidth));
-  const points = [...marks, ...pins];
+  const active = rivals.filter(rival => !rival.finished);
+  const points = [...marks, ...pins, boat, ...active];
   const xs = points.map(p => p.x), zs = points.map(p => p.z);
   const left = Math.min(...xs), right = Math.max(...xs);
   const bottom = Math.min(...zs), top = Math.max(...zs);
   const cx = (left + right) / 2, cz = (bottom + top) / 2;
-  const scale = Math.min(80 / Math.max((right - left) / 2, Math.abs(boat.x - cx)),
-    60 / Math.max((top - bottom) / 2, Math.abs(boat.z - cz)));
+  const scale = Math.min(160 / (right - left), 120 / (top - bottom));
   const x = (p: Point) => 100 + (p.x - cx) * scale;
   const y = (p: Point) => 80 - (p.z - cz) * scale;
+  return { marks, pins, active, x, y };
+}
+
+export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing: boolean) {
+  const { boat } = state;
+  canvas.hidden = !racing || boat.finished || state.mode !== "sailing";
+  if (canvas.hidden) return;
+  const ctx = canvas.getContext("2d")!;
+  const { marks, pins, active, x, y } = minimapLayout(state);
   const gate = lineCentre();
   const next = boat.phase === 1 ? boat.leg % marks.length : -1;
   const destination = next < 0 ? gate : marks[next];
@@ -59,8 +64,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
     ctx.fillStyle = i === next ? "#042f50" : "#fffef7";
     ctx.fillText(String(i + 1), x(mark), y(mark) + 6);
   });
-  for (const rival of rivals) {
-    if (rival.finished) continue;
+  for (const rival of active) {
     ctx.fillStyle = "#96c6f4";
     ctx.beginPath();
     ctx.arc(x(rival), y(rival), 3, 0, Math.PI * 2);
