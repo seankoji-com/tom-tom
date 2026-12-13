@@ -57,9 +57,13 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), learnScript);
 
+  // The last five seconds count down in big numerals, then give way to the race.
+  await expect(page.locator("#countdown")).toBeHidden();
+  await expect(page.locator("#countdown")).toHaveText(/^[1-5]$/, { timeout: 30_000 });
   await waitForLog(page, "^Go!");
   await page.waitForTimeout(300);
   await page.screenshot({ path: shots + quality + "-1-start.png" });
+  await expect(page.locator("#countdown")).toBeHidden();
   await waitForLog(page, "^Started!");
   await expect(page.locator("#race-stage")).toHaveText("1 · Top mark");
   await waitForLog(page, "^Top mark rounded");
@@ -101,6 +105,19 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
   // Same script, same fixed-step sim, gusts included: the browser must match the headless run exactly.
   expect(result.finishTime).toBeCloseTo(316.513112, 5);
   await expect(page.locator("#result")).toBeVisible();
+  // The finish is celebrated once, and the card shows the three skill stars this sailor earned and one tip.
+  expect((await page.evaluate(() => window.__tomtom.confetti())).bursts).toBe(1);
+  await expect(page.locator("#result")).toHaveAttribute("data-place", "1");
+  await expect(page.locator("#skill-stars li.earned")).toHaveCount(3);
+  await expect(page.locator("#skill-stars li strong")).toHaveText(["Start", "Sail trim", "Boat handling"]);
+  await expect(page.locator("#skill-stars li small")).toHaveText([
+    /^Over the line \d\.\d s after the horn$/, /^Sail full for \d+% of the race$/, "Stayed dry, flat and clear of the buoys",
+  ]);
+  await expect(page.locator("#logbook")).toContainText("Top speed 4.9 kn");
+  await expect(page.locator("#logbook")).toContainText("Coach’s tip: ");
+  // A scripted replay isn't the player's own race, so it leaves the course's saved stars alone.
+  await expect(page.locator("#stars-best")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("tom-tom-skill-stars-river"))).toBeNull();
   expect(errors).toEqual([]);
 });
 

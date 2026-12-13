@@ -25,9 +25,19 @@ Choose **First sail** to practise turning to starboard, centring the rudder and 
 
 **Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 30 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
 
-On the north-up minimap, the white arrow shows your boat and the mint line points to the next mark. Keep orange buoys on your right. White wisps drift downwind just above the river. Longer, faster trails mean stronger wind.
+The last five seconds count down in big numbers, with a pip for each. When you finish, the card shows up to three skill stars, wherever you placed:
 
-Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a star. Pause and choose **Course map** to check your position.
+| Star | How to earn it |
+| --- | --- |
+| Start | Cross the line within 3 seconds of the horn. |
+| Sail trim | Keep the sail full for 75% of the race. |
+| Boat handling | No capsize, no bumped buoy, and the boat flatter than 20° for 85% of the race. |
+
+Only a boat that finishes earns stars. The boatshed briefing shows your best for each course. Under the stars, the card gives your top speed and one tip from the coach for next time.
+
+On the north-up minimap, the white arrow shows your boat and the mint line points to the next mark. Keep orange buoys on your right. Any turn that leaves a buoy on your right counts, tight or wide; if you scrape it, go round once more. White wisps drift downwind just above the river. Longer, faster trails mean stronger wind.
+
+Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a wash star, listed under your skill stars on the finish card. You hear its engine, on the side it comes from, before the wash reaches you. A chime marks each buoy you round, and gulls circle and call over the river. Pause and choose **Course map** to check your position.
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. Earn at least one star in each game to unlock the club series. Stars and race times stay in this browser.
 
@@ -65,6 +75,7 @@ Touch devices default to low quality. Add `?quality=low` for older laptops or `?
 - `src/render/`: Three.js scene: water, boats, sailor, camera, course marks and the river.
 - `src/audio/`: sound synthesised with the Web Audio API. `mix.ts` decides what should sound from the race state; `engine.ts` plays it.
 - `src/input.ts`, `src/hud.ts`, `src/main.ts`: keyboard and touch input, the on-screen display, and the game loop.
+- `src/replay/moments.ts` scores the skill stars from the race as it is sailed, and `src/stars.ts` keeps the best for each course. `src/celebrate.ts` draws the finish confetti on its own 2D canvas.
 
 The sailing model began as a 2D prototype. `tests/reference/prototype-body.js` is a verbatim copy of its model, and the parity tests check that the TypeScript port behaves identically.
 

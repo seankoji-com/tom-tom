@@ -1,6 +1,7 @@
 import { coursePoint, lapCourse, lineCentre, markPoint, roundings, SPRINT, startLine, waitingHeading, waitingPosition, type Course, type Wind } from "./sim/boat";
 import { bearingText, compassPoint, type Point } from "./sim/math";
 import { CLUB_LAPS, LEARN_LAPS, type RaceState } from "./sim/race";
+import { bestStars, RACE_STARS, starLine } from "./stars";
 import "./briefing.css";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -108,6 +109,15 @@ export function brief(wind: Wind, club: boolean, start?: (course: Course) => voi
   byId("brief-title").textContent = race ? "Course map" : club ? "Club briefing" : "Boatshed briefing";
   byId("start-tip").hidden = !!race;
   byId("course-choice").hidden = !!race || club;
+  // The most skill stars earned on each course so far: a reason to sail it again.
+  for (const [button, name, route] of [[sprint, "Sprint", SPRINT], [river, "Full river", full]] as const) {
+    const earned = bestStars(route, club);
+    const stars = document.createElement("small");
+    stars.textContent = starLine(earned);
+    stars.setAttribute("aria-hidden", "true");
+    button.replaceChildren(name, stars);
+    button.setAttribute("aria-label", `${name}, best ${earned} of ${RACE_STARS} skill stars`);
+  }
   sprint.onclick = () => choose(SPRINT);
   river.onclick = () => choose(full);
   choose(course);

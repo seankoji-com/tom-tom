@@ -2,7 +2,7 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePoint, coursePosition, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
+  checkRaceProgress, coursePoint, followMark, coursePosition, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
@@ -359,6 +359,9 @@ export function stepRace(state: RaceState, dt = TICK) {
   }
   boats.forEach((sailing, i) => {
     const rules = state.sailors[i];
+    // Keep following her round the mark through the ticks that are not scored, so a penalty turn or a righting
+    // cannot hide a half-turn of her track.
+    if (rules.penalty || sailing.recover > 0 || before[i].recover > 0 || events[i]) followMark(sailing);
     if (before[i].phase === 0 || rules.recalled || rules.penalty || sailing.finished || sailing.recover > 0 || before[i].recover > 0 || events[i]) return;
     const progress = checkRaceProgress(sailing, coursePosition(before[i]), dt);
     if (i === 0 && progress) announce(state, progress, 2.4);

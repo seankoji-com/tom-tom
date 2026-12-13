@@ -1,14 +1,28 @@
 // RaceState is mutable. Retain scalar values to detect edges between renders.
 import type { Boat } from "../sim/boat";
 import { radians } from "../sim/math";
-import { TICK_RATE, type RaceState } from "../sim/race";
+import { racePlace, TICK_RATE, type RaceState } from "../sim/race";
 
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
   "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
   "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
-  "tiller-creak" | "capsize-splash" | "afloat-splash";
+  "tiller-creak" | "capsize-splash" | "afloat-splash" |
+  "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull";
 export interface Cue { tick: number; name: CueName; strength: number }
 export interface RivalPosition { pan: number; distance: number }
+
+/** Seconds before the horn that a learn start pips: ten to go, then every second of the last five. */
+export const COUNTDOWN_PIPS = [10, 5, 4, 3, 2, 1];
+/** A gull may call once in each window of this many ticks (nine seconds). */
+const GULL_WINDOW = 9 * TICK_RATE;
+/** Engine note in hertz and loudness alongside, for each kind of passing boat. */
+const MOTORS = { Speedboat: { hz: 104, level: 0.3 }, Cruiser: { hz: 66, level: 0.26 }, RiverCat: { hz: 52, level: 0.22 } };
+
+/** A repeatable number from 0 to 1 for a whole number, so the same race always has the same gulls. */
+function chance(seed: number) {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
 
 export function snapshot(race: RaceState) {
   const b = race.boat;
@@ -17,6 +31,7 @@ export function snapshot(race: RaceState) {
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
     board: b.boardRaised, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
+    crossings: race.cleanCrossings,
   };
 }
 type Snapshot = ReturnType<typeof snapshot>;
@@ -30,9 +45,12 @@ function flutter(b: Boat) {
 /**
  * `windPan` is where the wind comes from relative to the listener, −1 (left ear) … 1 (right ear),
  * so the wind is heard on the side it blows from — the "wind on your neck" cue for feel mode.
+ * `traffic` is where the passing speedboat, cruiser or RiverCat is, so its engine is heard coming before its
+ * wash arrives.
  */
 export function mixRace(
   race: RaceState, prev: Snapshot, positions: readonly RivalPosition[], sternPan = 0, windPan = 0,
+  traffic: RivalPosition | null = null,
 ) {
   const b = race.boat;
   const next = snapshot(race);
@@ -54,9 +72,10 @@ export function mixRace(
     cue(b.impact.buoy === undefined ? "hull-impact" : "buoy-impact", b.impact.strength, b.impact.tick);
   }
   if (race.startMode === "learn") {
-    for (const seconds of [2, 1]) {
+    for (const seconds of COUNTDOWN_PIPS) {
       if (prev.countdown > seconds && race.countdown <= seconds) {
-        cue("countdown-pip", 1, prev.tick + Math.ceil((prev.countdown - seconds) * TICK_RATE));
+        // The countdown moves in whole ticks, so round away the float error before placing the pip on its tick.
+        cue("countdown-pip", 1, prev.tick + Math.round((prev.countdown - seconds) * TICK_RATE));
       }
     }
   }
@@ -72,11 +91,26 @@ export function mixRace(
       }
     } else if (signal && signal !== "start") cue(`${signal}-horn`, 1, tick);
     else if (signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, tick);
-    else if (entry.text === "Finished!") cue("finish-horn", 1, tick);
+    else if (entry.text === "Finished!") {
+      cue("finish-horn", 1, tick);
+      // The horn is the race officer's; the fanfare is Tom Tom's, and a win gets the longer one.
+      cue(racePlace(race) === 1 ? "fanfare-win" : "fanfare", 1, tick);
+    }
+    // Only Tom Tom's own roundings and start are announced, so these are the sailor's rewards.
+    else if (/\brounded\./.test(entry.text)) cue("mark-chime", 1, tick);
+    else if (entry.text.startsWith("Started!") && race.startTime !== null && race.startTime <= 1) cue("star-chime", 1, tick);
   }
+  // A bow-first wash crossing earns a wash star in the finish card's logbook; let it be heard as it happens.
+  if (race.cleanCrossings > prev.crossings) cue("star-chime");
   race.rivals.forEach((rival, i) => {
     if (rival.finished && !prev.rivalFinishes[i]) cue("rival-pip");
   });
+  // River life: a gull calls now and then while a boat is out. The window's number decides, so a replay hears
+  // the same birds, and a frame that spans several ticks still gets at most one call.
+  const window = Math.floor(race.tick / GULL_WINDOW);
+  if (race.mode === "sailing" && window > Math.floor(prev.tick / GULL_WINDOW) && chance(window) < 0.3) {
+    cue("gull", 0.55 + 0.45 * chance(window + 0.5));
+  }
   if (next.recovering !== prev.recovering) cue(next.recovering ? "capsize-splash" : "afloat-splash");
   if (b.boardRaised !== prev.board) cue("board-clunk", b.boardRaised ? 0.7 : 1);
   next.boomSide ||= prev.boomSide;
@@ -99,11 +133,14 @@ export function mixRace(
     next.slapPhase %= 1;
     if (!next.recovering) cue("hull-slap", (0.2 + speed * 0.8) * (0.8 + wave * 0.2));
   }
+  // A powerboat is heard well before it is close: loud alongside, a murmur at the far end of its pass.
+  const motor = race.pass && traffic && race.mode === "sailing" ? MOTORS[race.pass.kind] : null;
   const levels = {
     wind: 0.045 + 0.38 * wind * wind, wash: 0.48 * speed ** 1.45,
     wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.13,
     luff: 0.58 * luff, rope: 0.30 * next.ropeRun,
     creak: sailing ? 0.40 * unit((b.sheetLoad - 0.55) / 0.24) : 0,
+    motor: motor && traffic ? motor.level / (1 + (traffic.distance / 30) ** 2) : 0,
   };
   const rivals = race.rivals.map((rival, i) => {
     const { pan, distance } = positions[i];
@@ -115,6 +152,7 @@ export function mixRace(
     windHz: 310 + 1850 * wind * wind, washHz: 1250 + speed * 2400,
     flutterHz: 6 + luff * 3 + wind * 3, clothHz: 650 + 1100 * luff,
     creakHz: 195 + 170 * b.sheetLoad, wakeHz: next.recovering ? 370 : 175 + speed * 150,
+    motorHz: motor?.hz ?? MOTORS.Speedboat.hz, motorPan: motor && traffic ? Math.max(-1, Math.min(1, traffic.pan)) * 0.85 : 0,
   };
 }
 export type Mix = ReturnType<typeof mixRace>;

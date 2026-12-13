@@ -46,12 +46,16 @@ test("a learn race's sounds follow the boat and the race clock", async ({ page }
     }
     const recording = recordClip();
     const upwind: number[] = [], downwind: number[] = [], luff: number[] = [], draw: number[] = [];
+    // The engine's level while a powerboat is passing, and while none is.
+    const motor: number[] = [], quiet: number[] = [];
     await new Promise<void>(resolve => {
       function sample() {
-        const { boat, countdown } = game.state();
+        const { boat, countdown, pass } = game.state();
         if (boat.finished) { resolve(); return; }
         if (countdown === 0) {
           const { levels } = game.audio();
+          // These are the mixer's levels for the frame just drawn; they are absent until the first frame is mixed.
+          if (levels.motor !== undefined) (pass ? motor : quiet).push(levels.motor);
           const heading = Math.cos((boat.heading - boat.from) * Math.PI / 180);
           if (boat.phase === 1 && heading > 0.35) upwind.push(levels.wind);
           if (boat.phase === 2 && heading < -0.35) downwind.push(levels.wind);
@@ -62,7 +66,7 @@ test("a learn race's sounds follow the boat and the race clock", async ({ page }
       }
       requestAnimationFrame(sample);
     });
-    return { log: game.state().log, ...game.audio(), cpuMs: game.audioMs(), upwind, downwind, luff, draw,
+    return { log: game.state().log, ...game.audio(), cpuMs: game.audioMs(), upwind, downwind, luff, draw, motor, quiet,
       recording: await recording };
   }, { events: script, record: quality === "high" && process.env.AUDIO_CAPTURE === "1" });
 
@@ -77,6 +81,18 @@ test("a learn race's sounds follow the boat and the race clock", async ({ page }
     expect(tick).toBeDefined();
     expect(result.cues.filter(c => c.name === name)).toEqual([{ tick, name }]);
   }
+  // The start counts down, each of the five roundings chimes, and the winner's fanfare follows the finish horn.
+  const heard = (name: string) => result.cues.filter(c => c.name === name).length;
+  expect(heard("countdown-pip")).toBe(6);
+  expect(heard("mark-chime")).toBe(5);
+  expect(heard("fanfare-win")).toBe(1);
+  expect(heard("fanfare")).toBe(0);
+  expect(heard("gull")).toBeGreaterThan(2);
+  // Passing powerboats are heard: silent with none about, and never louder than the wind in the sailor's ears.
+  expect(result.motor.length).toBeGreaterThan(0);
+  expect(Math.max(...result.motor)).toBeGreaterThan(0.02);
+  expect(Math.max(...result.motor)).toBeLessThan(0.3);
+  expect(Math.max(...result.quiet)).toBe(0);
   expect(mean(result.upwind)).toBeGreaterThan(mean(result.downwind) + 0.01);
   expect(result.draw.length).toBeGreaterThan(0);
   expect(Math.max(...result.draw)).toBeCloseTo(0);

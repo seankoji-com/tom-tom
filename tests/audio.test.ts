@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeBoat } from "../src/sim/boat";
-import { mixRace, snapshot } from "../src/audio/mix";
+import { COUNTDOWN_PIPS, mixRace, snapshot } from "../src/audio/mix";
 import { createRace, stepRace } from "../src/sim/race";
 
 function rig() {
@@ -129,7 +129,7 @@ describe("sailing sound", () => {
       for (let i = 0; i < 8; i++) {
         const before = race.countdown;
         stepRace(race);
-        if ([2, 1].some(s => before > s && race.countdown <= s)) crossings.push(race.tick);
+        if (COUNTDOWN_PIPS.some(s => before > s && race.countdown <= s)) crossings.push(race.tick);
       }
       const mix = mixRace(race, prev, positions);
       if (f === 0) {
@@ -143,6 +143,99 @@ describe("sailing sound", () => {
       }
     }
     expect(pips).toEqual(crossings);
+    // Ten seconds to go, then each of the last five: 30 s of start sequence at 60 ticks a second.
+    expect(pips).toEqual([1200, 1500, 1560, 1620, 1680, 1740]);
     expect(horns).toEqual([1800]);
+  });
+  it.each([1, 2, 3, 5, 7, 9])("puts each countdown pip on its own tick at %i sim steps a frame", steps => {
+    // Frames of three steps reach tick 1200 from 1197, where the seconds left are not a whole number of ticks
+    // in floating point; the pip must still land on 1200, not 1201.
+    const race = createRace();
+    const positions = race.rivals.map(() => ({ distance: 0, pan: 0 }));
+    let prev = snapshot(race);
+    const pips: number[] = [];
+    while (race.tick < 1810) {
+      for (let i = 0; i < steps; i++) stepRace(race);
+      const mix = mixRace(race, prev, positions);
+      prev = mix.next;
+      for (const c of mix.cues) if (c.name === "countdown-pip") pips.push(c.tick);
+    }
+    expect(pips).toEqual([1200, 1500, 1560, 1620, 1680, 1740]);
+  });
+  it("rewards a rounding, a sharp start and a bow-first wash crossing, each once", () => {
+    const { race, frame } = rig();
+    const names = () => frame().cues.map(c => c.name).filter(name => name.endsWith("chime"));
+    race.log.push({ tick: race.tick + 1, text: "Top mark rounded. On to the reach mark, and keep it to starboard." });
+    expect(names()).toEqual(["mark-chime"]);
+    race.log.push({ tick: race.tick + 1, text: "Mark rounded. Finish through the start line." });
+    expect(names()).toEqual(["mark-chime"]);
+    // A start more than a second after the horn is a start, not a star.
+    race.startTime = 2.4;
+    race.log.push({ tick: race.tick + 1, text: "Started! Keep every orange mark to starboard." });
+    expect(names()).toEqual([]);
+    race.startTime = 0.4;
+    race.log.push({ tick: race.tick + 1, text: "Started! Keep every orange mark to starboard." });
+    expect(names()).toEqual(["star-chime"]);
+    race.cleanCrossings++;
+    expect(names()).toEqual(["star-chime"]);
+    expect(names()).toEqual([]);
+  });
+  it("follows the finish horn with the long fanfare for a win and the short one otherwise", () => {
+    function finish(beaten: boolean) {
+      const { race, b, frame } = rig();
+      b.finished = true;
+      b.finishTime = 100;
+      if (beaten) Object.assign(race.rivals[0], { finished: true, finishTime: 90 });
+      race.log.push({ tick: race.tick + 1, text: "Finished!" });
+      return frame().cues.map(c => c.name).filter(name => name.startsWith("f"));
+    }
+    expect(finish(false)).toEqual(["finish-horn", "fanfare-win"]);
+    expect(finish(true)).toEqual(["finish-horn", "fanfare"]);
+  });
+  it("hears a powerboat's engine from its own side, louder as it nears and silent with no boat passing", () => {
+    const { race, frame } = rig();
+    const positions = race.rivals.map(() => ({ pan: 0, distance: 40 }));
+    const mix = (distance: number, pan = 0.5) => mixRace(race, snapshot(race), positions, 0, 0, { distance, pan });
+    expect(frame().levels.motor).toBe(0);
+    expect(mix(20).levels.motor).toBe(0);
+    race.pass = { kind: "Speedboat", x: 0, z: 0, leg: 0, heading: 0, speed: 9, stern: 3.5, age: 1, seen: false, clean: false };
+    const far = mix(60), near = mix(12, -0.5);
+    expect(far.levels.motor).toBeGreaterThan(0);
+    expect(near.levels.motor).toBeGreaterThan(far.levels.motor * 3);
+    expect(far.motorPan).toBeGreaterThan(0);
+    expect(near.motorPan).toBeLessThan(0);
+    // Without a position to hear it from, the engine stays off.
+    expect(frame().levels.motor).toBe(0);
+    race.pass.kind = "RiverCat";
+    expect(mix(12).motorHz).toBeLessThan(near.motorHz);
+    expect(mix(12).levels.motor).toBeLessThan(near.levels.motor);
+  });
+  it("calls a gull at most once in a nine-second window, the same way on every run", () => {
+    function calls(step: number) {
+      const race = createRace();
+      const positions = race.rivals.map(() => ({ distance: 30, pan: 0 }));
+      let prev = snapshot(race);
+      const ticks: number[] = [];
+      while (race.tick < 60 * 180) {
+        race.tick += step;
+        const mix = mixRace(race, prev, positions);
+        prev = mix.next;
+        for (const cue of mix.cues) if (cue.name === "gull") ticks.push(Math.floor(cue.tick / 540));
+      }
+      return ticks;
+    }
+    const windows = calls(1);
+    expect(windows.length).toBeGreaterThan(3);
+    expect(windows.length).toBeLessThan(14);
+    expect(new Set(windows).size).toBe(windows.length);
+    // A slow screen that steps eight ticks a frame hears the same gulls.
+    expect(calls(8)).toEqual(windows);
+    // None once the race is over.
+    const over = createRace();
+    over.mode = "finished";
+    over.tick = 539;
+    const before = snapshot(over);
+    over.tick = 60 * 600;
+    expect(mixRace(over, before, over.rivals.map(() => ({ distance: 30, pan: 0 }))).cues.filter(c => c.name === "gull")).toEqual([]);
   });
 });

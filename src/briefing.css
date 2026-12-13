@@ -23,6 +23,8 @@
 #course-choice { display:flex; background:#e1f0f4; padding:4px; border-radius:14px }
 #course-choice button { flex:1; border-radius:11px; padding:8px 2px }
 #course-choice [aria-pressed=true] { background:var(--ink); color:white }
+#course-choice small { display:block; font-size:.78em; letter-spacing:.12em; line-height:1.1; color:#b07a00 }
+#course-choice [aria-pressed=true] small { color:var(--gold) }
 #briefing p { margin:14px 0 }
 #route-order { font:1.15em var(--display); color:#096c75 }
 #wash-tip strong { color:#ad3d07 }
