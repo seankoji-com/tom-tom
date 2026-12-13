@@ -70,11 +70,7 @@ kbd.lit,.pad.lit{background:var(--gold);box-shadow:0 0 0 2px var(--ink)}
 .keys{font-size:13px}
 .rudder{position:relative;height:9px;border-radius:6px;background:linear-gradient(90deg,#ffc8bc 49%,var(--ink) 49% 51%,#a7eed8 51%)}
 #rudder-mark{position:absolute;top:-3px;width:6px;height:15px;margin-left:-3px;border-radius:3px;background:var(--ink)}
-.trim{position:relative;height:9px;border-radius:6px;background:#d1e0ec;margin:3px 0}
-#good-trim{position:absolute;height:100%;border-radius:6px;background:#36c78a}
-#sheet-mark{position:absolute;top:-3px;width:6px;height:15px;margin-left:-3px;border-radius:3px;background:var(--ink)}
 .feel #good-trim,.trim.into-wind #good-trim{display:none}
-#sheet-feel{font-weight:850}
 #message.cheer{background:#97f8d1}
 #message.cheer::before{content:"★ ";color:#0e6257}
 @media(prefers-reduced-motion:no-preference){
@@ -250,8 +246,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top .card,#controls .card{padding-inline:calc(14 * var(--gauge))}
   #controls .card{min-width:calc(174 * var(--gauge));gap:calc(5 * var(--gauge))}
   #controls{bottom:calc(22 * var(--gauge))}
-  .trim,.rudder{height:calc(10 * var(--gauge))}
-  #sheet-mark,#rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
+  .rudder{height:calc(10 * var(--gauge))}
+  #rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
 
   #skills,body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
   body:not(.feel) #review-notes{max-height:calc(100% - 265px - 190 * var(--gauge))}
@@ -318,7 +314,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   body:not(.touch) #message{bottom:83px}
   #controls{bottom:19px;padding:5px}
   #controls .card{min-width:0}
-  #controls .card:last-child,#controls .keys:not(#sheet-feel){display:none}
+  #controls .card:last-child,#controls .keys{display:none}
   #credit{font-size:9px}
 }
 @media(max-height:420px) and (max-width:660px){
@@ -415,10 +411,32 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
 .coached #trim-pointer,.coached #trim-action{display:none}
-#controls .mainsheet{grid-template-columns:10px auto;column-gap:12px;align-items:center}
-#controls .trim{grid-area:1/1/3/2;width:9px;height:100%;margin:0}
-#good-trim{width:100%}
-#controls #sheet-mark{width:17px;height:5px;margin:-2.5px 0 0 -4px}
+/* Keep the mainsheet travel independent of the height of the helm controls. */
+.mainsheet{
+  right:var(--edge);bottom:26px;display:grid;grid-template-columns:16px 7em;
+  grid-template-rows:auto 1fr auto;column-gap:16px;align-items:center;
+  height:clamp(172px,26vh,310px);padding:12px 16px 14px 20px;
+  font-size:clamp(14px,1.3vw,22px);font-weight:900
+}
+.touch .mainsheet,.reviewing .mainsheet{display:none}
+.trim{position:relative;grid-area:1/1/4/2;height:calc(100% - 18px);background:#c6dce9;border-radius:10px}
+.trim::after{content:"";position:absolute;inset:0 auto 0 -8px;width:5px;background:repeating-linear-gradient(#567993 0 2px,transparent 2px 10%)}
+#good-trim{position:absolute;width:100%;border-radius:6px;background:#36c78a}
+#sheet-mark{position:absolute;left:50%;width:calc(100% + 18px);height:10px;transform:translate(-50%,-50%);border-radius:6px;border:2px solid white;background:var(--ink);box-shadow:0 1px 3px #072f5960}
+.sheet-end{display:flex;gap:.45em;align-items:center;white-space:nowrap}
+.sheet-end kbd{font-size:1.1em;min-width:1.65em}
+#sheet-feel{color:#285779;line-height:1.25;text-wrap:balance}
+@media(max-width:950px),(max-height:600px){
+  .mainsheet{height:clamp(124px,25vh,162px);font-size:12px;grid-template-columns:12px 7em;column-gap:11px;padding:7px 8px 9px 15px}
+  body:not(.touch) #message{max-width:calc(100% - 306px)}
+}
+@media(max-width:560px){
+  body:not(.touch) #controls{left:8px;transform:none}
+  body:not(.touch) #message{bottom:200px;max-width:94%}
+}
+@media(max-height:420px){
+  .mainsheet{height:116px}
+}
 #top #speed-card{grid-template-columns:auto auto;align-items:end;gap:2px 5px}
 #speed-card svg{grid-row:1/3;width:clamp(64px,7.6vw,140px);align-self:center}
 #speed-card .label{grid-area:2/2;font-size:14px;line-height:1}

@@ -229,7 +229,17 @@ test("Q and E turn the view while the wind clock stays bow-up", async ({ page },
   await expect(dial.locator("g text")).toHaveText(/\d+ kn/);
   await expect(dial.locator("circle + path")).toHaveAttribute("d", /^M/);
   const trim = await page.locator(".trim").boundingBox();
-  expect(trim!.height).toBeGreaterThan(trim!.width);
+  expect(trim!.height).toBeGreaterThan(130);
+  const helm = await page.locator("#controls").boundingBox();
+  expect(trim!.x).toBeGreaterThan(helm!.x + helm!.width);
+  const marker = page.locator("#sheet-mark");
+  const before = (await marker.boundingBox())!.y;
+  await page.keyboard.down("ArrowDown");
+  await expect.poll(async () => (await marker.boundingBox())!.y).toBeGreaterThan(before + 4);
+  await page.keyboard.up("ArrowDown");
+  await page.keyboard.down("ArrowUp");
+  await expect.poll(async () => (await marker.boundingBox())!.y).toBeLessThan(before + 2);
+  await page.keyboard.up("ArrowUp");
   const angle = () => page.evaluate(() => window.__tomtom.cameraHeading());
   const start = await angle();
   await page.keyboard.press("q");
