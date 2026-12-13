@@ -6,6 +6,7 @@
 // turned a forearm 33° to 81° in a frame.
 import { describe, expect, it } from "vitest";
 import { EXTENSION_LEN, extensionDrawn } from "../src/render/sabot/dims";
+import { PROTOTYPE_COURSE } from "../src/sim/boat";
 import type { InputEvent } from "../src/sim/race";
 import { GO, hold, motionWatch, sail, type Sailed } from "./helpers/sailor-harness";
 
@@ -76,7 +77,7 @@ describe("sailor motion from tick to tick", () => {
       let endOff = 0;
       let endSheet = 0;
       let endReach = 0;
-      sail({ script, ticks }, (seen) => {
+      sail({ script, ticks, race: { course: PROTOTYPE_COURSE } }, (seen) => {
         const { boat, rig } = seen;
         if (boat.recover > 0) capsized++;
         swam = Math.max(swam, rig.state.swim);

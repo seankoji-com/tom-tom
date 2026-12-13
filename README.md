@@ -1,8 +1,8 @@
 # Tom Tom
 
-A 3D dinghy race in the browser. Sail one of 20 Australian Sabots on the Lane Cove River in Sydney against three other boats. Start between the two yellow buoys and sail laps round four orange marks that follow the bend of the river, keeping each to starboard. Beat up to the top mark, reach across to the reach mark, run down to the bottom mark and reach back to the wing mark. After the last lap's top mark, finish back through the start line. Learn and club races are both 2 laps, about 5 to 6 minutes.
+Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks. Full river and Club races add a wing mark and a second trip to the top mark. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys.
 
-The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Darker, rippled patches of water are gusts and lighter, glassy patches are lulls, and they drift slowly downwind. Faint arrows drifting just above the water show which way the wind blows and how hard. The controls never swap hands, and coaching tips use Australian sailing terms.
+The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Watch the faint arrows on the boatshed map to see which way it blows. On the water, look for dark ripples in gusts and lighter, glassy patches in lulls.
 
 ## Production
 
@@ -23,7 +23,9 @@ Select **Change boat** on the start screen to try the club’s Sabots. Pick one 
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
-**Race now** starts a two-lap race. Follow the yellow pointer. On a keyboard, move the sheet marker into the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind.
+**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 30 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
+
+Follow the yellow ring beside the next buoy. Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a star. Pause and choose **Course map** to check your position.
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. Earn at least one star in each game to unlock the club series. Stars and race times stay in this browser.
 

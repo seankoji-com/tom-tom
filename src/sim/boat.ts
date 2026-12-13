@@ -14,6 +14,8 @@ export const courseHeading = 85;
 const courseForward = unit(courseHeading);
 const courseStarboard: Point = { x: courseForward.z, z: -courseForward.x };
 export const startLine = { along: 12, halfWidth: 7.5 } as const;
+export const waitingHeading = wrap(courseHeading - 90);
+export const waitingPosition = (lane = -1.7) => coursePoint(0, 3.6 + 1.32 * lane);
 /** The prototype's one turning mark. Its one-lap course is kept for the parity tests (PROTOTYPE_COURSE). */
 export const markAlong = 36;
 export const markAcross = 6.5;
@@ -41,6 +43,8 @@ export interface CourseMark {
 export interface Course {
   marks: readonly CourseMark[];
   laps: number;
+  /** Finish after the entire last circuit instead of returning to mark one. */
+  fullCircuit?: boolean;
 }
 /** The 2D prototype's course: out round the one orange mark and back. Its rounding is the prototype's, unchanged. */
 export const PROTOTYPE_COURSE: Course = { marks: [{ name: "orange mark", along: markAlong, across: markAcross, facing: 1 }], laps: 1 };
@@ -62,13 +66,22 @@ export const REACH_MARK = riverMark("reach mark", 85.1, -19.4, 150);
 export const BOTTOM_MARK = riverMark("bottom mark", 29.4, -69.6, 228);
 export const WING_MARK = riverMark("wing mark", -26.7, -9.4, 317);
 export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, REACH_MARK, BOTTOM_MARK, WING_MARK];
+/** A shorter triangle with a direct first reach, a downwind leg and a close reach home. */
+export const SPRINT: Course = {
+  laps: 1, fullCircuit: true,
+  marks: [
+    riverMark("top mark", 51, -2, 94),
+    riverMark("reach mark", 75, -30, 139),
+    riverMark("bottom mark", 43, -48, 241),
+  ],
+};
 /** Laps of the river course. */
 export const lapCourse = (laps: number): Course => ({ marks: RACE_MARKS, laps });
 /** The middle of the start and finish line. */
 export const lineCentre = (): Point => coursePoint(startLine.along, 0);
 
 /** How many roundings a race has: every mark of every lap, except the marks after the first on the last lap. */
-export const roundings = (course: Course) => course.laps * course.marks.length - (course.marks.length - 1);
+export const roundings = (course: Course) => course.laps * course.marks.length - (course.fullCircuit ? 0 : course.marks.length - 1);
 
 /**
  * The mark that matters to a boat now: before the start, the first mark; while racing, the next one to round;
@@ -177,7 +190,7 @@ export interface Boat {
   fore: number;
   /** Heel in game degrees; positive = to starboard. */
   heel: number;
-  /** Extra bow-down trim in degrees from a lesson's passing wave; drawn only. Absent in races. */
+  /** Extra bow-down trim in degrees from a passing wave. */
   trimPitch?: number;
   speed: number;
   time: number;
@@ -221,6 +234,8 @@ export interface BoatInput {
   /** −1 sheet in, 1 ease. */
   sheet?: number;
   center?: boolean;
+  /** Keep the hull level while waiting with a luffing sail. */
+  neutral?: boolean;
 }
 
 export function coursePoint(along: number, across = 0): Point {
@@ -515,7 +530,7 @@ export function updateBoat(
   // A responsive (lesson) wind scales heel and speed with its strength; race winds multiply by exactly 1.
   const strength = wind.responsive ? clamp(wind.speed / steadyWind.speed, 0.3, 1.8) : 1;
   const windHeel = leeward * sail.pressure * 15 * (wind.responsive ? strength ** 1.5 : 1);
-  const heelTarget = windHeel + boat.weight * 33;
+  const heelTarget = input.neutral && !input.lean ? 0 : windHeel + boat.weight * 33;
   boat.heel = approach(boat.heel, heelTarget, 2.4, dt);
   boat.drive = sail.drive * (1 - 0.55 * clamp((Math.abs(boat.heel) - 13) / 40, 0, 1));
   const lessDrag = 0.25 * boat.board * clamp((offWind - 110) / 50, 0, 1);

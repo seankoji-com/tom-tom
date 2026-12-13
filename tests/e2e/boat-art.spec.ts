@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Art checks for the Sabot model: drives the boat into a few sailing states and saves
 // close-up screenshots from the fixed debug cameras, checking for console (shader) errors
 // and the CPU cost of updating all four boat models.
@@ -26,9 +27,9 @@ const opening: InputEvent[] = [
 
 async function sailTo(page: Page, url: string, events: InputEvent[], tick: number) {
   await page.goto(url);
-  if (!url.includes("debugCam=")) await page.locator("#sail").click();
+  if (!url.includes("debugCam=")) await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
-  await page.evaluate((script) => window.__tomtom.replay(script as never), [...opening, ...events]);
+  await page.evaluate((script) => window.__tomtom.replayRig(script as never), [...opening, ...events]);
   await page.waitForFunction((until) => window.__tomtom.state().tick >= until, tick, { timeout: 60_000 });
 }
 

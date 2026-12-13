@@ -105,7 +105,7 @@ describe("dirty air", () => {
     const race = createRace({ startMode, gusts: false });
     race.countdown = 0;
     race.tick = 3600;
-    Object.assign(race.boat, origin);
+    Object.assign(race.boat, makeBoat(null, race.boat.course), origin);
     const windward = unit(race.wind.from + (inShadow ? 0 : 90));
     Object.assign(race.rivals[1], { x: windward.x * 4, z: windward.z * 4 });
     // Only rival 1 takes part; the rest of the fleet is out of the way.
@@ -148,9 +148,9 @@ describe("dirty air", () => {
     race.rivals.forEach((other, i) => { if (i !== 0) other.finished = true; });
     const rival = race.rivals[0];
     const all = [race.boat, ...race.rivals];
-    Object.assign(rival, coursePoint(22, 2.32), { phase: 1 });
+    Object.assign(rival, makeBoat(rival.entry, fetch), coursePoint(22, 2.32), { phase: 1 });
     const upwind = unit(race.wind.from);
-    Object.assign(race.boat, { x: rival.x + 4 * upwind.x, z: rival.z + 4 * upwind.z, phase: 1 });
+    Object.assign(race.boat, makeBoat(null, fetch), { x: rival.x + 4 * upwind.x, z: rival.z + 4 * upwind.z, phase: 1 });
     race.tick = 300;
     expect(fleetInput(race, 1, all).turn).toBeCloseTo(0);
     Object.assign(rival, { windShadow: 0.5, shadowedBy: 0 });

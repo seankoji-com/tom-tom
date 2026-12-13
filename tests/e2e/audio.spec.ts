@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { InputEvent } from "../../src/sim/race";
@@ -12,7 +13,7 @@ test("a learn race's sounds follow the boat and the race clock", async ({ page }
   page.on("pageerror", e => errors.push(e.message));
   const quality = info.project.name;
   await page.goto("/?timeScale=4&quality=" + quality);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 2);
   await page.keyboard.press("Shift");
   await page.waitForFunction(() => window.__tomtom.audio().state === "running");
@@ -81,7 +82,7 @@ test("a learn race's sounds follow the boat and the race clock", async ({ page }
   expect(Math.max(...result.draw)).toBeCloseTo(0);
   // The reference sailor trims well. Force a loose sheet if the replay never luffed.
   if (!result.luff.length) {
-    await page.evaluate(() => window.__tomtom.replay([{ tick: 163, type: "down", key: "ArrowDown" }]));
+    await page.evaluate(() => window.__tomtom.replayRig([{ tick: 163, type: "down", key: "ArrowDown" }]));
     await page.waitForFunction(() => window.__tomtom.state().boat.trimState === "flapping");
     result.luff.push(await page.evaluate(() => window.__tomtom.audio().levels.luff));
   }

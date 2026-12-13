@@ -37,6 +37,7 @@ export class MomentLog {
   private previousPhase: number;
   private previousLeg: number;
   private recovering = false;
+  private lastWash = -1;
   /** Tick of the start gun, so moments can be shown on the race clock. */
   goTick = 0;
   constructor(initial: RaceState) {
@@ -46,12 +47,17 @@ export class MomentLog {
   }
   observe(state: RaceState) {
     const { boat, tick } = state;
-    if (state.countdown > 0 || boat.finished) return;
+    if (state.countdown > 0) {
+      this.previousTack = boat.tack;
+      this.recovering = boat.recover > 0;
+      return;
+    }
+    if (boat.finished) return;
     if (boat.recover <= 0 && boat.trimState === 'drawing') this.full++;
     this.peak = Math.max(this.peak, boat.speed);
     if (this.goTick === 0) this.goTick = tick;
     if (this.previousPhase === 0 && boat.phase === 1) {
-      this.events.push({ tick, label: "Start", note: `You crossed ${boat.time.toFixed(1)} s after the gun. Aim to reach the line at Go with speed.` });
+      this.events.push({ tick, label: "Start", note: `You crossed ${(state.startTime ?? boat.time).toFixed(1)} s after the horn. Aim to reach the line at Go with speed.` });
     }
     if (boat.leg > this.previousLeg) {
       // The mark just rounded: the one before the boat's present one, or its last, once heading home.
@@ -69,6 +75,12 @@ export class MomentLog {
           ? `You kept the mark on your right. Turning onto the ${home ? "run home" : "run"} can bring a gybe: watch where you straighten the rudder.`
           : "You kept the mark on your right. Ease the sheet as you bear away onto the reach.";
       this.events.push({ tick, label, note });
+    }
+    if (state.pass?.seen && state.pass.leg !== this.lastWash) {
+      this.lastWash = state.pass.leg;
+      this.events.push({ tick, label: state.pass.kind + " wash", note: state.pass.clean
+        ? "Bow first! You went over the waves without losing much speed."
+        : "Watch the white lines. Turn across them to stop the waves rocking you sideways." });
     }
     if (boat.recover > 0 && !this.recovering)
       this.events.push({ tick, label: "Capsize", note: "Watch the heel build. Hike out or ease the sheet before the gunwale dips." });

@@ -1,3 +1,4 @@
+import { washGLSL } from "./wash";
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
 import { radians } from "../../sim/math";
 import { windToward, type Quality } from "../frame";
@@ -111,6 +112,7 @@ export function createChop(quality: Quality) {
 
 export const waveVertex = /* glsl */ `
   #include <common>
+  ${washGLSL}
   #include <shadowmap_pars_vertex>
   #include <fog_pars_vertex>
   uniform vec4 waves[WAVE_COUNT];
@@ -148,6 +150,7 @@ export const waveVertex = /* glsl */ `
     vec3 along = vec3(tangent[1].x, slope.y, tangent[1].y);
     vWaterNormal = cross(along, across);
     vWaterPosition = vec3(point.x + displacement.x, height, point.y + displacement.y);
+    vWaterPosition.y += 0.22 * motorWash(vWaterPosition.xz).x;
     vec4 worldPosition = vec4(vWaterPosition, 1.0);
     vec4 mvPosition = viewMatrix * worldPosition;
     gl_Position = projectionMatrix * mvPosition;

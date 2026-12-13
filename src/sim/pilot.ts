@@ -1,6 +1,6 @@
 import {
   courseHeading, courseMark, coursePoint, coursePosition, fromMark, headingTo, nearMark, raceProgress, raceTarget, startLine,
-  steerToHeading, type Boat, type BoatInput,
+  steerToHeading, waitingHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
 import type { RaceState } from "./race";
@@ -153,7 +153,8 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
     return { ...steerToHeading(boat, boat.heading + 60 * direction), turn: direction };
   }
 
-  const launching = state.countdown <= 13 + (boat.entry?.pace ?? 1) * 2;
+  // Delay fast boats and those at the left pin so the fleet reaches the line together.
+  const launching = state.countdown <= 15 - Math.max(0, -boat.lane - 2) * .65 + (1 - (boat.entry?.pace ?? 1)) * 6;
   let target = clubTarget(boat, sailor.recalled, state.countdown);
 
   let outside = false;
@@ -188,7 +189,8 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
     const room = outside ? 1.6 : -0.35;
     target = { x: target.x + normal.x * room, z: target.z + normal.z * room };
   }
-  let heading = launching ? sailingHeading(boat, target) : boat.from;
+  let heading = launching ? sailingHeading(boat, target) : waitingHeading;
+  if (launching && state.countdown > 0 && boat.tack === "starboard") heading = courseHeading;
   if (danger) {
     // Dip behind a crossing boat. With another boat alongside, steer away from its side.
     const other = danger.boat;
@@ -205,7 +207,7 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
     heading = windTactics(state, index, fleet, target, heading);
 
   const input = steerToHeading(boat, keepClearOfMark(boat, heading));
-  if (!launching && !danger) return { ...input, sheet: boat.sheet < 0.85 ? 1 : 0 };
+  if (!launching && !danger) return { ...input, sheet: 0 };
   if (danger?.rule === 12) return { ...input, sheet: 1, fore: 0 };
   return input;
 }

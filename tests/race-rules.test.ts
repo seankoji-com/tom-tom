@@ -14,7 +14,7 @@ import {
 import { createSeries, recordRace, restoreSeries, scoreRace, seriesStandings } from "../src/sim/series";
 import clubScript from "./fixtures/club-script.json";
 
-const gun = 60 * TICK_RATE;
+const gun = 30 * TICK_RATE;
 /** The race course's first mark, which every test here rounds first. */
 const { along: markAlong, across: markAcross } = TOP_MARK;
 
@@ -156,7 +156,7 @@ describe("racing rules", () => {
     stepRace(race);
     expect(race.sailors[0].penalty).toEqual({ direction: 0, degrees: 0, cleared: false });
     separateFleet(race);
-    place(race.boat, startLine.along - 0.01);
+    place(race.boat, startLine.along - 1.201);
     stepRace(race);
     expect(race.boat.phase).toBe(0);
     race.held.add("ArrowRight");
@@ -173,25 +173,27 @@ describe("club starts and series", () => {
     const mixBefore = snapshot(race);
     const start = race.boat.x;
     expect(race.flags).toEqual({ class: true, preparatory: false, recall: false });
-    for (let i = 0; i < 15 * TICK_RATE; i++) stepRace(race);
+    for (let i = 0; i < 10 * TICK_RATE; i++) stepRace(race);
     expect(race.boat.x).not.toBe(start);
     expect(race.boat.phase).toBe(0);
-    expect(race.countdown).toBe(45);
+    expect(race.countdown).toBe(20);
     expect(race.flags.preparatory).toBe(true);
-    while (race.tick < 45 * TICK_RATE) stepRace(race);
-    expect(race.countdown).toBe(15);
+    while (race.tick < 25 * TICK_RATE) stepRace(race);
+    expect(race.countdown).toBe(5);
     expect(race.flags.preparatory).toBe(false);
-    while (race.tick < gun) stepRace(race);
+    while (race.tick < gun - 1) stepRace(race);
+    place(race.boat, startLine.along + 1);
+    stepRace(race);
     expect(race.countdown).toBe(0);
     expect(race.boat.time).toBe(0);
     expect(race.flags.class).toBe(false);
     expect(race.log.filter(({ signal, gybeBoat }) => signal && gybeBoat === undefined)
       .map(({ signal, tick }) => [signal, tick])).toEqual([
-      ["warning", 0], ["preparatory", 900], ["one-minute", 2700], ["start", 3600], ["recall", 3600],
+      ["warning", 0], ["preparatory", 600], ["one-minute", 1500], ["start", 1800], ["recall", 1800],
     ]);
     const mix = mixRace(race, mixBefore, positions);
     expect(mix.cues.filter(({ name }) => name.endsWith("horn")).map(({ name, tick }) => [name, tick])).toEqual([
-      ["warning-horn", 0], ["preparatory-horn", 900], ["one-minute-horn", 2700], ["start-horn", 3600], ["recall-horn", 3600],
+      ["warning-horn", 0], ["preparatory-horn", 600], ["one-minute-horn", 1500], ["start-horn", 1800], ["recall-horn", 1800],
     ]);
     expect(mix.cues.some(({ name }) => name === "countdown-pip")).toBe(false);
   });
@@ -213,7 +215,7 @@ describe("club starts and series", () => {
     expect(race.sailors[0].recalled).toBe(false);
     expect(race.flags.recall).toBe(true);
     place(race.rivals[0], startLine.along - 2, -9);
-    place(race.boat, startLine.along - 0.01);
+    place(race.boat, startLine.along - 1.201);
     stepRace(race);
     expect(race.flags.recall).toBe(false);
     expect(race.boat.phase).toBe(1);
@@ -365,7 +367,7 @@ describe("club starts and series", () => {
     expect(race.log.some(({ signal }) => signal === "recall")).toBe(true);
     expect(race.log.some(({ protest }) => protest && protest.boat > 0)).toBe(true);
     expect(race.sailors.every(({ penalty }) => penalty === null)).toBe(true);
-    expect(race.boat.finishTime).toBeCloseTo(379.005490, 5);
+    expect(race.boat.finishTime).toBeCloseTo(410.272792, 5);
     expect(race.rivals).toHaveLength(CLUB_RIVALS);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
     expect(runScript(clubScript as InputEvent[], 60 * 600, options)).toEqual(race);

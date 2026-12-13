@@ -1,0 +1,18 @@
+import { CRESTS, SLOPE, SPACING, TRAIL } from "../../sim/wash";
+
+// Same stern-relative coordinates as washAt. x = crest height fraction, y = propeller foam.
+export const washGLSL = /* glsl */ `
+  uniform vec4 motor;
+  vec2 motorWash(vec2 p) {
+    if (motor.z == 0.0 && motor.w == 0.0) return vec2(0.0);
+    vec2 delta = p - motor.xy;
+    float back = -dot(delta, motor.zw);
+    if (back <= 0.0 || back >= ${TRAIL}.0) return vec2(0.0);
+    float across = abs(dot(delta, vec2(-motor.w, motor.z)));
+    float inset = ${SLOPE} * back - across;
+    float crest = clamp(floor(inset / ${SPACING} + 0.5), 0.0, ${CRESTS - 1}.0);
+    float wave = max(0.0, 1.0 - abs(inset - crest * ${SPACING}) / 1.2);
+    float churn = (1.0 - smoothstep(0.2, 1.3 + back * 0.07, across)) * (1.0 - smoothstep(2.0, 17.0, back));
+    return vec2(wave * min(1.0, (${TRAIL}.0 - back) / 15.0), churn);
+  }
+`;

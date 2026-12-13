@@ -2,36 +2,38 @@ import { KEYS, type InputEvent } from "../sim/race";
 
 // v2: the race course became laps of two marks; a v1 ghost sailed the one-mark course.
 // v3: the course follows the river round four marks, with gusts; a v2 ghost would sail off the course.
-const KEY = "tom-tom-ghost-v3";
+// v5: the new pre-start changes the initial pose and input timing. Each course gets its own ghost.
+const KEY = "tom-tom-ghost-v5";
 // A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
 const MAX_CHARS = 384 * 1024;
-export interface BestRace { player?: string; finishTime: number; events: InputEvent[] }
+export interface BestRace { player?: string; riverCat?: boolean; finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 function validEvent(e: InputEvent) {
   return e && Number.isSafeInteger(e.tick) && e.tick >= 0 &&
     (e.type === "board" || ((e.type === "down" || e.type === "up") && KEYS.includes(e.key)));
 }
-export function loadBest(storage?: Store): BestRace | null {
+export function loadBest(storage?: Store, key = KEY): BestRace | null {
   try {
-    const raw = (storage ?? localStorage).getItem(KEY);
+    const raw = (storage ?? localStorage).getItem(key);
     if (!raw || raw.length > MAX_CHARS) return null;
     const r = JSON.parse(raw);
     if (!r || !Number.isFinite(r.finishTime) || r.finishTime <= 0 ||
         !Array.isArray(r.events) || !r.events.every(validEvent)) return null;
-    return { finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined };
+    return { finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
+      riverCat: typeof r.riverCat === "boolean" ? r.riverCat : undefined };
   } catch { return null; }
 }
 
-export function storeBest(previous: BestRace | null, race: BestRace, storage?: Store): BestRace | null {
+export function storeBest(previous: BestRace | null, race: BestRace, storage?: Store, key = KEY): BestRace | null {
   if (previous && previous.finishTime <= race.finishTime) return previous;
   if (race.events.length > MAX_CHARS / 20) return previous;
   const raw = JSON.stringify(race);
   if (raw.length > MAX_CHARS) return previous;
   try {
-    const saved = loadBest(storage);
+    const saved = loadBest(storage, key);
     if (saved && saved.finishTime <= race.finishTime) return saved;
-    (storage ?? localStorage).setItem(KEY, raw);
+    (storage ?? localStorage).setItem(key, raw);
   } catch { /* The best run is still usable this session. */ }
   return race;
 }

@@ -1,5 +1,7 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Mesh, MeshBasicMaterial, Quaternion, TorusGeometry, Vector3, WebGLRenderer } from "three";
+import { brief } from "./briefing";
+import { markPoint, PROTOTYPE_COURSE, SPRINT, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -21,6 +23,7 @@ import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures } from "./render/sabot/sailor-asset";
+import { createTraffic } from "./render/traffic";
 import { createSpray } from "./render/spray";
 import { createWindArrows } from "./render/wind-arrows";
 import { createWater, type WaterFrame } from "./render/water";
@@ -32,7 +35,7 @@ import { raceGuide } from "./sim/pilot";
 import { raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
-import { createSeries, restoreSeries } from "./sim/series";
+import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
 
 const params = new URLSearchParams(location.search);
 const quality: Quality = params.get("quality") === "low" ||
@@ -72,9 +75,13 @@ const renderer = new WebGLRenderer({
 configureRenderer(renderer, quality);
 const world = createWorld(renderer, quality, timeOfDay);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
-world.scene.add(startRibbon, finishRibbon);
+const aimRing = new Mesh(new TorusGeometry(1.3, 0.095, 6, 36), new MeshBasicMaterial({ color: 0xffdf34, toneMapped: false }));
+aimRing.rotation.x = Math.PI / 2;
+aimRing.visible = false;
+world.scene.add(startRibbon, finishRibbon, aimRing);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
+const traffic = createTraffic(world.scene);
 const spray = createSpray(world.scene, quality, water.heightAt);
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
@@ -180,9 +187,8 @@ poseSailed();
 let pending: InputEvent[] = [];
 let replaying = false;
 
-// Keys name the course: times and part-sailed series from an older course (one mark, then two-mark laps) do not
-// carry over to the river course round four marks.
-const bestKey = "tom-tom-3d-best-river";
+// Keep scores and ghosts separate for each route and the pre-wash game.
+const bestKey = () => race.boat.course === SPRINT ? "tom-tom-best-sprint-30" : "tom-tom-best-river-30";
 // Results refer to rival slots, which depend on the player's boat.
 const seriesKey = () => "tom-tom-club-series-river" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected));
 function loadSeries() {
@@ -192,11 +198,11 @@ function loadSeries() {
 }
 let best: number | null = null;
 let clubSeries = loadSeries();
-try {
-  const saved = Number(localStorage.getItem(bestKey));
-  if (Number.isFinite(saved) && saved > 0) best = saved;
-} catch {
-  /* storage unavailable */
+function loadTime() {
+  try {
+    const saved = Number(localStorage.getItem(bestKey()));
+    return Number.isFinite(saved) && saved > 0 ? saved : null;
+  } catch { return null; }
 }
 
 /** Options the current race was created with, so replays and the ghost re-simulate the same race. */
@@ -213,7 +219,9 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const startMode = options?.startMode ?? race.startMode;
   const series = script ? { results: race.series?.results.slice(0, race.raceNumber - 1) ?? [] } : clubSeries;
   const player = options?.player === undefined ? selected : fleetBoat(options.player);
-  raceOptions = { player: liveryKey(player), startMode, series: options?.series ?? series };
+  const course = script || options ? options?.course : raceOptions.course;
+  const riverCat = script ? options?.riverCat : !!course && Math.random() < 1 / 6;
+  raceOptions = { player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player);
   race = createRace(raceOptions);
@@ -221,7 +229,8 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   poseSailed();
   coach = new CoachMemory();
   moments = new MomentLog(race);
-  ghost.reset();
+  best = loadTime();
+  ghost.reset(race.boat.course);
   voice.clear();
   sound.reset();
   pending = [...(script ?? [])].sort((a, b) => a.tick - b.tick);
@@ -242,7 +251,7 @@ const inputSink: InputSink = {
   restart() {
     if (docked || optionsPanel.open || ladder.menu) return;
     if (ladder.run) ladder.retry();
-    else restart();
+    else raceAgain();
   },
 };
 bindKeyboard(inputSink);
@@ -295,7 +304,8 @@ window.addEventListener("keydown", e => {
 
 function launchRace(club: boolean) {
   if (club && !ladder.club) { ladder.showMenu(); return; }
-  restart(undefined, { startMode: club ? "club" : "learn" });
+  const wind = club ? seriesWind(clubSeries.results.length === SERIES_WINDS.length ? createSeries() : clubSeries) : steadyWind;
+  brief(wind, club, course => restart(undefined, { startMode: club ? "club" : "learn", course }));
 }
 
 function pause() {
@@ -306,6 +316,7 @@ function pause() {
   document.querySelector("#options-title")!.textContent = docked ? "Settings" : "Sailing paused";
   document.querySelector("#resume")!.textContent = docked ? "Done" : "Keep sailing";
   document.querySelector("#retry")!.textContent = ladder.run ? "Retry" : "Restart race";
+  document.querySelector<HTMLElement>("#course-map")!.hidden = docked || !!ladder.run || !!review.state || race.boat.finished;
   optionsPanel.showModal();
 }
 function home() {
@@ -318,6 +329,7 @@ const boatyard = bindBoatyard(selected, showBoat, boat => {
   clubSeries = loadSeries();
   home();
 });
+document.querySelector("#course-map")!.addEventListener("click", () => brief(race.wind, race.startMode === "club", undefined, race));
 document.querySelector("#pause")!.addEventListener("click", pause);
 document.querySelector("#settings")!.addEventListener("click", pause);
 document.querySelector("#home")!.addEventListener("click", home);
@@ -360,12 +372,12 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    ghost.save({ player: raceOptions.player, finishTime: race.boat.finishTime, events: recorded });
+    ghost.save({ player: raceOptions.player, riverCat: race.riverCat, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
       try {
-        localStorage.setItem(bestKey, String(best));
+        localStorage.setItem(bestKey(), String(best));
       } catch {
         /* storage unavailable */
       }
@@ -470,7 +482,7 @@ function frame(now: number) {
   }
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
-    chase.update(shown.boat, dt, rivals);
+    chase.update(shown.boat, dt, rivals, docked || ladder.run ? 0 : shown.countdown);
     if (overhead) {
       overheadUp = ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from;
       overheadView(chase.camera, shown.boat, overheadUp);
@@ -481,7 +493,7 @@ function frame(now: number) {
       const offset = Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7);
       const portrait = Math.max(0, 1 - chase.camera.aspect);
       chase.camera.translateX(-offset + portrait * (0.8 + Math.sin(shown.boat.boom)));
-      // On short upright phones, keep the boat and drive arrow above the thumb pads.
+      // On short upright phones, keep the boat and speed above the thumb pads.
       if (portrait > 0 && document.body.classList.contains("touch")) {
         const compact = Math.max(0, Math.min(1, (765 - innerHeight) / 200));
         chase.camera.translateZ(1.35 * compact);
@@ -498,8 +510,13 @@ function frame(now: number) {
   startRibbon.visible = racing && shown.boat.phase === 0;
   finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
   const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
+  // A ring on the water can be occluded by passing boats. A floating HUD pointer
+  // here could look like an instruction to steer into the speedboat.
+  aimRing.visible = !!goal && racing && shown.boat.phase === 1 && !review.state && !debugCam &&
+    !shown.boat.recover && !document.body.classList.contains("feel");
+  if (goal && aimRing.visible) toWorld(goal.x, goal.z, 0.17, aimRing.position);
   guide.hidden = true;
-  if (!preview && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
+  if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();
     toWorld(goal.x, goal.z, line ? 0.56 : 0.95, projected).project(chase.camera);
     if (projected.z < 1 && projected.z > 0 && Math.abs(projected.x) < .95 && Math.abs(projected.y) < .68) {
@@ -520,8 +537,10 @@ function frame(now: number) {
   const waterFrame: WaterFrame = {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
+    pass: preview || ladder.run ? null : shown.pass,
     gusts: preview ? null : shown.gusts, raceSeconds: shown.tick * TICK,
   };
+  traffic(waterFrame.pass ?? null);
   water.update(waterFrame);
   spray.update(waterFrame);
   const boatsFrom = performance.now();
@@ -532,12 +551,17 @@ function frame(now: number) {
   jump = false;
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
-  // The wind arrows on the water hold still for reduced motion: they still show the breeze's direction and strength.
-  windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
-  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0, showWind,
+  // Only the wind lab teaches direction and speed with drifting arrows.
+  windArrows.update(waterFrame, showWind && ladder.run?.challenge.id === "wind-lab" && !document.body.classList.contains("feel"), reducedMotion.matches);
+  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
-  for (const bob of world.markBobs) {
-    bob.mesh.visible = !preview && !ladder.run;
+  for (const [index, bob] of world.markBobs.entries()) {
+    const mark = shown.boat.course.marks[index - 2];
+    bob.mesh.visible = !preview && !ladder.run && (index < 2 || !!mark);
+    if (mark) {
+      const { x, z } = markPoint(mark);
+      toWorld(x, z, 0, bob.mesh.position);
+    }
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
   }
@@ -560,7 +584,11 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-document.getElementById("again")!.addEventListener("click", () => restart());
+function raceAgain() {
+  if (race.mode === "finished" && race.startMode === "club") launchRace(true);
+  else restart();
+}
+document.getElementById("again")!.addEventListener("click", raceAgain);
 document.getElementById("watch")!.addEventListener("click", () => {
   jump = true;
   review.open(recorded, race.tick, moments.list(), moments.goTick, raceOptions);
@@ -590,6 +618,7 @@ declare global {
       quality: Quality;
       state: () => RaceState;
       replay: (events: InputEvent[], options?: RaceOptions) => void;
+      replayRig: (events: InputEvent[]) => void;
       replayChallenge: (events: InputEvent[]) => void;
       ghost: typeof ghost.status;
       recorded: () => InputEvent[];
@@ -680,6 +709,8 @@ window.__tomtom = {
   quality,
   state: displayedRace,
   replay: (events, options) => restart(events, options),
+  // The recorded rig manoeuvres use the prototype start pose and tick 163.
+  replayRig: events => restart(events, { course: PROTOTYPE_COURSE, startMode: "learn" }),
   replayChallenge: events => ladder.retry(events),
   ghost: ghost.status,
   recorded: () => [...recorded],

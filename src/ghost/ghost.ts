@@ -1,4 +1,5 @@
 import type { Material, Mesh, Scene, Texture } from "three";
+import { SPRINT, type Course } from "../sim/boat";
 import { fleetBoat, type FleetBoat } from "../sim/fleet";
 import { createBoatModel, fleetLivery, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
@@ -39,7 +40,8 @@ function lowestAlpha(texture: Texture | null) {
 }
 
 export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElement) {
-  let best = loadBest();
+  let best: BestRace | null = null;
+  let key: string | undefined;
   let run: Playback | undefined;
   let view: BoatView | undefined;
   let model: FleetBoat | undefined;
@@ -61,7 +63,11 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   window.addEventListener("keydown", e => {
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "g") toggle();
   });
-  function reset() {
+  function reset(course?: Course) {
+    const next = course === SPRINT ? "tom-tom-ghost-sprint-30" : undefined;
+    if (!best || key !== next) best = loadBest(undefined, next);
+    key = next;
+    if (view) view.group.visible = false;
     const boat = fleetBoat(best?.player);
     if (best && model !== boat) {
       if (view) {
@@ -78,14 +84,15 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     view?.restart();
     // The ghost's sailor is posed for every tick of its race, as Tom Tom's is, so it is drawn the same at any
     // display rate: switched off as well, so that switched on again it is where it would have been.
-    run = best ? new Playback(best.events, { player: best.player }, { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
+    run = best ? new Playback(best.events, { player: best.player, course, riverCat: best.riverCat },
+      { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
     cpu = samples = 0;
     sync();
   }
   reset();
   return {
     reset,
-    save(race: BestRace) { best = storeBest(best, race); },
+    save(race: BestRace) { best = storeBest(best, race, undefined, key); },
     update(tick: number, visible: boolean, time: number, dt: number, heightAt: (x: number, z: number, time: number) => number) {
       if (!run || !view) return;
       view.group.visible = visible && enabled;

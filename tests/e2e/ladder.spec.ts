@@ -42,6 +42,7 @@ test("sails the river ladder and unlocks the club series", async ({ page }, info
   await page.locator("#pause").click();
   await page.locator("#home").click();
   await page.getByRole("button", { name: "Start club series" }).click();
+  await page.locator("#brief-start").click();
   await expect(page.locator("#class-flag")).toBeVisible();
   expect(errors).toEqual([]);
 });

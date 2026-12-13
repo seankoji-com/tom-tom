@@ -1,3 +1,5 @@
+import { unit } from "../sim/math";
+import { washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, Mesh,
   NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
@@ -24,6 +26,7 @@ export interface WaterFrame {
   /** The race's gust and lull patches and the race time (tick × TICK) they are drawn at; null for a steady breeze. */
   gusts?: GustField | null;
   raceSeconds?: number;
+  pass?: Pass | null;
 }
 
 export type { ShoreMask } from "./water/shore";
@@ -78,7 +81,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   if (quality === "high") defines.HIGH_QUALITY = 1;
   // Open water until setShore is called: far from any bank, no shelter.
   let shore = shoreTexture(new Uint8Array(OPEN_WATER), 1, 1);
+  let pass: Pass | null = null;
   const uniforms = {
+    motor: { value: new Vector4(0, 0, 0, 0) },
     ...UniformsUtils.clone(UniformsLib.lights),
     ...UniformsUtils.clone(UniformsLib.fog),
     time: { value: 0 },
@@ -126,6 +131,11 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     update(frame) {
       const { time, camera, wind } = frame;
       uniforms.time.value = time;
+      pass = frame.pass ?? null;
+      if (pass) {
+        const f = unit(pass.heading);
+        uniforms.motor.value.set(pass.x - f.x * pass.stern, -pass.z + f.z * pass.stern, f.x, -f.z);
+      } else uniforms.motor.value.set(0, 0, 0, 0);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
       if (sun) sunDirection.copy(sun.position).sub(sun.target.position).normalize();
       chop.setWind(wind.from, wind.speed);
@@ -133,7 +143,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       wake.update(frame.boats, camera.position.x, camera.position.z, time);
       setGustUniforms(uniforms, frame.gusts ?? null, frame.raceSeconds ?? 0, patches);
     },
-    heightAt: chop.heightAt,
+    heightAt(x, z, time) {
+      const wave = pass && washAt(pass, { x, z, heading: 0 });
+      return chop.heightAt(x, z, time) + 0.22 * (wave?.strength ?? 0);
+    },
     setShore(mask) {
       shore.dispose();
       // The mask's border is blended to open water so its edges leave no seam (./water/shore.ts).

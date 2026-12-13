@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { makeBoat } from "../src/sim/boat";
 import { mixRace, snapshot } from "../src/audio/mix";
 import { createRace, stepRace } from "../src/sim/race";
 
 function rig() {
   const race = createRace();
   race.countdown = 0;
+  Object.assign(race.boat, makeBoat(null, race.boat.course));
   const positions = [{ pan: -1, distance: 3 }, { pan: 1, distance: 24 }, { pan: 0, distance: 6 }];
   let prev = snapshot(race);
   function frame() {
@@ -123,13 +125,17 @@ describe("sailing sound", () => {
     const positions = race.rivals.map(() => ({ distance: 0, pan: 0 }));
     let prev = snapshot(race);
     const pips: number[] = [], horns: number[] = [], crossings: number[] = [];
-    for (let f = 0; f < 25; f++) {
+    for (let f = 0; f < 230; f++) {
       for (let i = 0; i < 8; i++) {
         const before = race.countdown;
         stepRace(race);
         if ([2, 1].some(s => before > s && race.countdown <= s)) crossings.push(race.tick);
       }
       const mix = mixRace(race, prev, positions);
+      if (f === 0) {
+        expect(mix.levels.luff).toBeGreaterThan(0);
+        expect(mix.rivals[0].wash).toBeGreaterThan(0);
+      }
       prev = mix.next;
       for (const c of mix.cues) {
         if (c.name === "countdown-pip") pips.push(c.tick);
@@ -137,6 +143,6 @@ describe("sailing sound", () => {
       }
     }
     expect(pips).toEqual(crossings);
-    expect(horns).toEqual([163]);
+    expect(horns).toEqual([1800]);
   });
 });

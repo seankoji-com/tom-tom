@@ -114,7 +114,7 @@ describe("sim parity with the 2D prototype", () => {
   });
 
   it("holds the countdown for 2.7 s before the boat moves", () => {
-    const race = createRace();
+    const race = createRace({ course: sim.PROTOTYPE_COURSE });
     const start = { x: race.boat.x, z: race.boat.z };
     for (let i = 0; i < 160; i++) stepRace(race);
     expect({ x: race.boat.x, z: race.boat.z }).toEqual(start);

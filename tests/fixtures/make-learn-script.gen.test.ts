@@ -18,15 +18,13 @@ it.runIf(process.env.GEN_LEARN_SCRIPT)("records a keyboard-only learn race round
     applyEvent(race, event);
   }
   while (race.mode === "sailing" && race.tick < TICK_RATE * 600) {
-    if (race.countdown <= 0) {
-      const input = fleetInput(race, 0);
-      set("ArrowRight", input.turn > 0.2);
-      set("ArrowLeft", input.turn < -0.2);
-      set("ArrowUp", (input.sheet ?? 0) < 0);
-      set("ArrowDown", (input.sheet ?? 0) > 0);
-      set("a", input.lean < 0);
-      set("d", input.lean > 0);
-    }
+    const input = fleetInput(race, 0);
+    set("ArrowRight", input.turn > 0.2);
+    set("ArrowLeft", input.turn < -0.2);
+    set("ArrowUp", (input.sheet ?? 0) < 0);
+    set("ArrowDown", (input.sheet ?? 0) > 0);
+    set("a", input.lean < 0);
+    set("d", input.lean > 0);
     stepRace(race);
   }
   expect(race.boat.finished, JSON.stringify(race.log.slice(-12))).toBe(true);

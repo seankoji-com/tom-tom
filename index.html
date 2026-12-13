@@ -105,6 +105,19 @@
     <button class="round" id="settings" aria-label="Settings"><svg><use href="#gear"/></svg></button>
     <button class="round" id="pause" aria-label="Pause sailing" aria-keyshortcuts="Escape"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="5"/></svg></button>
   </div>
+  <dialog id="briefing" aria-labelledby="brief-title">
+    <div id="chart"></div>
+    <section>
+      <h2 id="brief-title">Boatshed briefing</h2>
+      <div id="course-choice" role="group" aria-label="Choose your course">
+        <button id="sprint">Sprint</button><button id="river">Full river</button>
+      </div>
+      <p id="route-order"></p>
+      <p><span id="start-tip"><strong>30 seconds to go!</strong> Cross the yellow line at the horn. </span> Keep orange buoys on your right.</p>
+      <p id="wash-tip"><strong>Spot the wash!</strong> Point your bow (the front) into the white waves to earn a star.</p>
+      <div><button id="brief-start" class="primary" autofocus>Start race</button><button id="brief-back">Back</button></div>
+    </section>
+  </dialog>
   <dialog id="options" aria-labelledby="options-title">
     <h2 id="options-title">Settings</h2>
     <div id="sound-card">
@@ -117,8 +130,7 @@
       <p class="lesson-help">Follow the yellow controls one at a time. Turn right, straighten up, then let the sail out until it fills.</p>
       <p class="race-help">Start between the yellow buoys. Keep each orange buoy on your right as you turn. Only the chequered line counts as the finish.</p>
       <p>The stripes on the red ribbon point the way the wind blows. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
-      <p>Watch the blue trails bend around the sail. That turn creates lift. Part of it pulls you forward. Sailing straight downwind, the wind pushes you along instead.</p>
-      <p>The longer the green arrow, the harder the sail drives your boat. Hold a fast pace to turn it gold!</p>
+      <p>Keep your sail full above 4.3 knots to earn gold stars beside your speed. Cross the white wash bow first to lose less speed.</p>
       <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
         <dt>← →</dt><dd>Steer left or right. Tap C to go straight.</dd>
@@ -136,7 +148,7 @@
         <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
       </dl>
     </details>
-    <div class="actions"><button id="resume" class="primary">Done</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
+    <div class="actions"><button id="resume" class="primary">Done</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">

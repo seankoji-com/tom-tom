@@ -1,6 +1,6 @@
 import { liveryKey, type FleetBoat } from "../sim/fleet";
 import { applyEvent, createRace, TICK, type InputEvent, type Key } from "../sim/race";
-import { updateBoat, windwardSide, type BoatInput } from "../sim/boat";
+import { PROTOTYPE_COURSE, updateBoat, windwardSide, type BoatInput } from "../sim/boat";
 import { clamp, distance, type Point } from "../sim/math";
 import { firstSail, lessonInput } from "./first";
 import { points } from "./points";
@@ -62,7 +62,7 @@ export class ChallengeRun {
 
   constructor(readonly challenge: Challenge, script: readonly InputEvent[] = [], player?: FleetBoat,
     options: Partial<LessonOptions> = {}) {
-    this.state = createRace({ player: player && liveryKey(player) });
+    this.state = createRace({ player: player && liveryKey(player), course: PROTOTYPE_COURSE });
     this.scripted = script.length > 0;
     this.options = { side: challenge.coached?.mirror ? options.side ?? 1 : 1, guided: options.guided ?? true };
     const s = this.state;

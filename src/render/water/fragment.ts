@@ -1,3 +1,4 @@
+import { washGLSL } from "./wash";
 import { gustGlsl } from "../../sim/gusts";
 import { WAKE_SPAN } from "./wake";
 
@@ -11,6 +12,7 @@ export const waterFragment = /* glsl */ `
   uniform samplerCube skyMap;
   uniform float skyMaxLod;
   uniform sampler2D rippleMap;
+  ${washGLSL}
   uniform sampler2D wakeMap;
   uniform vec2 wakeOrigin;
   uniform vec3 sunDirection;
@@ -127,6 +129,8 @@ export const waterFragment = /* glsl */ `
     vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
     float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
     float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.58, 1.45, detail.b);
+    vec2 wash = motorWash(p);
+    wake += (smoothstep(0.38, 0.95, wash.x) + wash.y) * mix(0.28, 1.48, detail.b);
     colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
     colour = mix(colour, horizon, smoothstep(62.0, 370.0, distanceToEye));
     // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
