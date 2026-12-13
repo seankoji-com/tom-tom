@@ -26,16 +26,17 @@ test("racing keeps the water and sail clear of arrows and shows the sheet input 
   await page.keyboard.up("ArrowDown");
   await expect(page.locator("#trim-action")).toHaveText("Sheet in");
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-action.png" });
-  // Feel mode hides the words beside the boat and the arrows on the water.
+  // Feel mode hides the words beside the boat. Returning to instruments
+  // must not bring the wind lab's arrows into a race.
   await page.keyboard.press("h");
   await expect(page.locator("#sail-guide")).toBeHidden();
-  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
   await page.keyboard.press("h");
   await expect(page.locator("#sail-guide")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
 });
 
 test("the wind lab's arrows on the water swing round with the wind", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/?quality=" + info.project.name);
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
   await page.locator("#ladder-open").click();
@@ -57,6 +58,17 @@ test("the wind lab's arrows on the water swing round with the wind", async ({ pa
   expect(off(after.arrows.toward!, after.from + 180)).toBeLessThan(1);
   expect(off(after.arrows.toward!, before.arrows.toward!)).toBeGreaterThan(40);
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-wind-lab-arrows.png" });
+  await page.keyboard.press("h");
+  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.press("h");
+  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(true);
+  const held = await page.evaluate(() => window.__tomtom.windArrows().travelled);
+  const frame = await page.evaluate(() => window.__tomtom.frames());
+  await page.waitForFunction(f => window.__tomtom.frames() > f + 10, frame);
+  const still = await page.evaluate(() => window.__tomtom.windArrows());
+  expect(still.count).toBeGreaterThan(20);
+  expect(still.travelled).toBe(held);
 });
 
 test("fast reach rewards sustained speed, while luffing removes drive and a restart clears the star", async ({ page }, info) => {
@@ -76,10 +88,6 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(page.locator("#speed-card")).toHaveClass(/fast/);
   await expect(page.locator("#boat-pace")).toHaveText(/4\.\d kn/);
   expect(await page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
-  const held = await page.evaluate(() => window.__tomtom.windArrows().travelled);
-  const tick = await page.evaluate(() => window.__tomtom.state().tick);
-  await page.waitForFunction(t => window.__tomtom.state().tick > t + 30, tick);
-  expect(await page.evaluate(() => window.__tomtom.windArrows().travelled)).toBe(held);
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-phone-reach.png" });
   await page.evaluate(() => { window.__tomtom.state().boat.heading = 30; });
   await expect(star).toBeHidden();
