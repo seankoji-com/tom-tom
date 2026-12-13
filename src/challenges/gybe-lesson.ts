@@ -53,7 +53,7 @@ export const gybeLesson: Challenge = {
       { name: "Sheet in", key: "ArrowUp", view: "close",
         line: "Get ready to gybe. Hold ↑ to pull the sheet in, so the boom can't fly across." },
       { name: "Stern to the wind", key: awayKey, view: "overhead",
-        line: `Hold ${arrow} to turn away from the wind. Watch your stern swing toward where the arrows on the water come from.`,
+        line: `Hold ${arrow} to turn away from the wind. Watch your stern swing toward the wind.`,
         wait: ({ input }) => !(turned ||= input.turn === side) },
       { name: "Stay low", key: newSide, view: "close",
         line: `The stern is crossing the wind! Stay low and tap ${across} to move across as the boom comes over.`,

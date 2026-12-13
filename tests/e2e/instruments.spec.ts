@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Wind clock, feel mode and the side-panned wind sound.
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -7,25 +8,23 @@ const referenceScript = JSON.parse(readFileSync("tests/fixtures/learn-script.jso
 /** How far a compass bearing is from another, in degrees (0 to 180). */
 const off = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
-test("faint arrows drift downwind over the water, none on the sail, and the boom asks for the correct sheet input", async ({ page }, info) => {
+test("racing keeps the water and sail clear of arrows and shows the sheet input in words", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   // The old airflow, drive and boom arrows round the rig are gone.
   await expect(page.locator("#airflow, #sail-streams, #sail-force, #drive-arrow, #boom-target, #trim-cue, #air-speed")).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().count)).toBeGreaterThan(40);
-  const arrows = await page.evaluate(() => window.__tomtom.windArrows());
-  expect(arrows.visible).toBe(true);
-  // The race wind blows from 030°, so every arrow points to 210°.
-  expect(off(arrows.toward!, 210)).toBeLessThan(1);
-  // Small: a Sabot is 2.4 m long.
-  expect(arrows.length!).toBeGreaterThan(0.3);
-  expect(arrows.length!).toBeLessThan(3);
-  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().travelled)).toBeGreaterThan(arrows.travelled + 0.5);
+  expect(await page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
+  await expect(page.locator("#trim-action")).toBeHidden();
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.countdown = 0;
+    state.boat.heading = 85;
+  });
   await page.keyboard.down("ArrowDown");
   await expect(page.locator("#trim-action")).toBeVisible({ timeout: 15000 });
   await page.keyboard.up("ArrowDown");
-  await expect(page.locator("#trim-action")).toHaveText("Pull in ↑");
+  await expect(page.locator("#trim-action")).toHaveText("Sheet in");
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-action.png" });
   // Feel mode hides the words beside the boat and the arrows on the water.
   await page.keyboard.press("h");
@@ -33,7 +32,7 @@ test("faint arrows drift downwind over the water, none on the sail, and the boom
   await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
   await page.keyboard.press("h");
   await expect(page.locator("#sail-guide")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
 });
 
 test("the wind lab's arrows on the water swing round with the wind", async ({ page }, info) => {
@@ -47,6 +46,9 @@ test("the wind lab's arrows on the water swing round with the wind", async ({ pa
   await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().count)).toBeGreaterThan(20);
   const before = await page.evaluate(() => ({ arrows: window.__tomtom.windArrows(), from: window.__tomtom.state().wind.from }));
   expect(off(before.arrows.toward!, before.from + 180)).toBeLessThan(1);
+  expect(before.arrows.length!).toBeGreaterThan(0.3);
+  expect(before.arrows.length!).toBeLessThan(3);
+  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().travelled)).toBeGreaterThan(before.arrows.travelled + 0.5);
   await page.keyboard.down("q");
   await page.waitForFunction((from) => Math.abs(((window.__tomtom.state().wind.from - from + 540) % 360) - 180) > 40, before.from);
   await page.keyboard.up("q");
@@ -61,18 +63,19 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/?touch=1&quality=" + info.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   // Turn onto a beam reach and let the race accelerate the boat.
   const reach = () => page.evaluate(() => {
-    Object.assign(window.__tomtom.state().boat, { heading: 120, sheet: 0.51 });
+    const state = window.__tomtom.state();
+    state.countdown = 0;
+    Object.assign(state.boat, { heading: 120, sheet: 0.51 });
   });
   await reach();
   const star = page.locator("#pace-stars");
   await expect(star).toBeVisible({ timeout: 30000 });
   await expect(page.locator("#speed-card")).toHaveClass(/fast/);
   await expect(page.locator("#boat-pace")).toHaveText(/4\.\d kn/);
-  // The boat still sails, but reduced motion holds the arrows on the water still.
-  await expect.poll(() => page.evaluate(() => window.__tomtom.windArrows().count)).toBeGreaterThan(20);
+  expect(await page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(false);
   const held = await page.evaluate(() => window.__tomtom.windArrows().travelled);
   const tick = await page.evaluate(() => window.__tomtom.state().tick);
   await page.waitForFunction(t => window.__tomtom.state().tick > t + 30, tick);
@@ -88,23 +91,23 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
 });
 
-test("the arrows on the water point the same way whichever way the boat sails", async ({ page }, info) => {
+test("only the instruments show wind direction on either tack", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   for (const heading of [210, 300]) {
     await page.evaluate(h => { Object.assign(window.__tomtom.state().boat, { heading: h, sheet: h === 210 ? 0.96 : 0.51 }); }, heading);
     await page.waitForTimeout(400);
     const arrows = await page.evaluate(() => window.__tomtom.windArrows());
-    expect(arrows.count).toBeGreaterThan(20);
-    expect(off(arrows.toward!, 210)).toBeLessThan(1);
+    expect(arrows.visible).toBe(false);
+    await expect(page.locator("#wind")).toContainText("NE 030°");
   }
 });
 
 test("a wrapped race warning leaves the speed beside the boat readable", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?quality=" + info.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.evaluate(() => {
     const state = window.__tomtom.state();
     state.countdown = 0;
@@ -132,7 +135,7 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   });
   // Four sim ticks per real tick, so the replay reaches the run home in about 80 s.
   await page.goto("/?timeScale=4&quality=" + info.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.keyboard.press("Shift"); // user gesture so audio can start
   await page.evaluate((script) => window.__tomtom.replay(script as never), referenceScript);
@@ -159,7 +162,7 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   await expect(page.locator("#feel-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: ".artifacts/screens/feel-mode.png" });
   await page.reload();
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await expect(page.locator("#windclock")).toBeHidden();
   await page.keyboard.press("h");

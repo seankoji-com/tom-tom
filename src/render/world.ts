@@ -113,7 +113,7 @@ function addMarks(scene: Scene, quality: Quality) {
   // The orange turning marks the laps go round, laid round the river's bend (RACE_MARKS).
   RACE_MARKS.forEach((course, i) => {
     const mark = markPoint(course);
-    place(turningMark(segments), mark.x, mark.z, 3.1 + 2.3 * i);
+    place(turningMark(segments, i + 1), mark.x, mark.z, 3.1 + 2.3 * i);
   });
   return bobs;
 }

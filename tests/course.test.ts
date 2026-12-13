@@ -239,12 +239,12 @@ describe("river course", () => {
     expect(close.leg).toBe(1);
   });
 
-  it("shows the next mark and the lap in the HUD", () => {
+  it("shows the next buoy number and name in the HUD", () => {
     const boat = racingOn(0);
-    expect(legText(boat)).toBe("Top mark · lap 1/2");
-    expect(legText({ ...boat, leg: 1 })).toBe("Reach mark · lap 1/2");
-    expect(legText({ ...boat, leg: 3 })).toBe("Wing mark · lap 1/2");
-    expect(legText({ ...boat, leg: 4 })).toBe("Top mark · lap 2/2");
+    expect(legText(boat)).toBe("1 · Top mark");
+    expect(legText({ ...boat, leg: 1 })).toBe("2 · Reach mark");
+    expect(legText({ ...boat, leg: 3 })).toBe("4 · Wing mark");
+    expect(legText({ ...boat, leg: 4 })).toBe("1 · Top mark");
     expect(legText({ ...boat, phase: 2, leg: 5 })).toBe("Finish line");
     expect(legText({ ...boat, phase: 0, leg: 0 })).toBe("Start line");
     expect(legText({ ...makeBoat(), phase: 1 })).toBe("Round orange mark");

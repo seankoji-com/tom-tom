@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Frame-rate sample for M1 acceptance (docs/PLAN.md criterion 5).
 // Opt-in: FPS=1 npx playwright test tests/e2e/fps.spec.ts
 // Method: start the reference replay, warm up 5 s, count rendered frames for 30 s.
@@ -15,7 +16,7 @@ test("frame rate during a learn race", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   await page.goto("/?quality=" + quality);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), referenceScript);
   await page.waitForTimeout(5_000);

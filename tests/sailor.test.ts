@@ -13,7 +13,7 @@ import {
   boomSideSoon, boomSweepThreat, boomThreat, capsizeRoll, inWater, rightHandSteers, seatPose, SEATED_WEIGHT, type Cockpit,
 } from "../src/render/sabot/sailor-pose";
 import { SailorRig, type RigMeasures } from "../src/render/sabot/sailor-rig";
-import { makeBoat, type Boat } from "../src/sim/boat";
+import { PROTOTYPE_COURSE, makeBoat, type Boat } from "../src/sim/boat";
 import { applyEvent, createRace, stepRace, TICK, type InputEvent, type Key } from "../src/sim/race";
 
 // Cockpit measures at the sailor's station, as src/render/sabot/sailor.ts derives them from the hull lines.
@@ -77,7 +77,7 @@ function rigFor(change: Partial<Boat>, seconds = 2) {
 
 const down = (key: Key, tick: number): InputEvent => ({ tick, type: "down", key });
 const up = (key: Key, tick: number): InputEvent => ({ tick, type: "up", key });
-/** The sim's "Go!" tick in a learn race; the boats start sailing on the next one. */
+/** The original one-mark start used by these recorded rig manoeuvres. */
 const GO = 163;
 
 /** What the boat model draws and the rig holds on one sim tick. */
@@ -99,7 +99,7 @@ interface Sailed {
 function sail(script: InputEvent[], ticks: number, each: (seen: Sailed) => void) {
   const { root, joint } = skeleton();
   const rig = new SailorRig(root, measures, cockpitAt);
-  const race = createRace();
+  const race = createRace({ course: PROTOTYPE_COURSE });
   const tillerTip = new Vector3();
   const sheetBlock = new Vector3();
   for (let i = 0; i < ticks; i++) {

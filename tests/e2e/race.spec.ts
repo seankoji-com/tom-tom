@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Replays a learn race round the laps in a real browser: checks ordered race events,
 // no console errors, and saves screenshots at the start, each rounding and the finish.
 // Run after `npm run build`: npx playwright test
@@ -13,7 +14,7 @@ const shots = ".artifacts/screens/";
 
 test("missed gate stays actionable, then a clean approach shows the finish and scores", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   const approach = (along: number, across: number) => page.evaluate(position => {
     window.__tomtom.replay([]);
     const race = window.__tomtom.state();
@@ -52,7 +53,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
 
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   await page.goto("/?timeScale=4&quality=" + quality);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await page.evaluate((script) => window.__tomtom.replay(script as never), learnScript);
 
@@ -60,17 +61,18 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
   await page.waitForTimeout(300);
   await page.screenshot({ path: shots + quality + "-1-start.png" });
   await waitForLog(page, "^Started!");
-  await expect(page.locator("#race-stage")).toHaveText("Top mark · lap 1/2");
+  await expect(page.locator("#race-stage")).toHaveText("1 · Top mark");
   await waitForLog(page, "^Top mark rounded");
   await page.screenshot({ path: shots + quality + "-2-top-mark.png" });
-  await expect(page.locator("#race-stage")).toHaveText("Reach mark · lap 1/2");
+  await expect(page.locator("#race-stage")).toHaveText("2 · Reach mark");
   await waitForLog(page, "^Reach mark rounded");
-  await expect(page.locator("#race-stage")).toHaveText("Bottom mark · lap 1/2");
+  await expect(page.locator("#race-stage")).toHaveText("3 · Bottom mark");
   await waitForLog(page, "^Bottom mark rounded");
   await page.screenshot({ path: shots + quality + "-3-bottom-mark.png" });
-  await expect(page.locator("#race-stage")).toHaveText("Wing mark · lap 1/2");
+  await expect(page.locator("#race-stage")).toHaveText("4 · Wing mark");
   await waitForLog(page, "^Wing mark rounded");
-  await expect(page.locator("#race-stage")).toHaveText("Top mark · lap 2/2");
+  await expect(page.locator("#stage-label")).toHaveText("Turn 5 of 5");
+  await expect(page.locator("#race-stage")).toHaveText("1 · Top mark");
   await waitForLog(page, "^Mark rounded", 120_000);
   await expect(page.locator("#race-stage")).toHaveText("Finish line");
   await waitForLog(page, "^Finished!");
@@ -97,23 +99,24 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
     "Finished!",
   ]);
   // Same script, same fixed-step sim, gusts included: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(327.416577, 5);
+  expect(result.finishTime).toBeCloseTo(316.513112, 5);
   await expect(page.locator("#result")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("sails a Club start, clears recall and scores the fleet", async ({ page }, testInfo) => {
-  // This replay includes the 60-second Club countdown and two laps round the bend until the last boat is home:
-  // about 490 s of race at three sim ticks per real tick.
+  // This replay includes the 30-second Club countdown and two laps round the bend until the last boat is home:
+  // about 460 s of sailing at six sim ticks per real tick.
   test.setTimeout(360_000);
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/?unlockClub=1&timeScale=3&quality=" + testInfo.project.name);
+  await page.goto("/?unlockClub=1&timeScale=6&quality=" + testInfo.project.name);
   await expect(page.getByRole("button", { name: "Start club series" })).toBeVisible();
   await page.getByRole("button", { name: "Start club series" }).click();
+  await page.locator("#brief-start").click();
   await page.evaluate((script) => window.__tomtom.replay(script, { startMode: "club" }), clubScript);
   await expect(page.locator("#class-flag")).toBeVisible();
   await expect(page.locator("#p-flag")).toBeVisible({ timeout: 40_000 });
@@ -133,7 +136,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
     "Go", "Over early", "You're back behind the line", "Started",
     "Top mark rounded", "Reach mark rounded", "Bottom mark rounded", "Wing mark rounded", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(379.005490, 5);
+  expect(result.finishTime).toBeCloseTo(410.272792, 5);
   expect(result.results?.[0]).toHaveLength(6);
   expect(result.results?.[0].every(time => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();
@@ -149,7 +152,7 @@ test("a fully eased Club gybe cracks the boom and can capsize Tom Tom", async ({
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/?quality=" + testInfo.project.name);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 2);
   await page.keyboard.press("Shift");
   await page.waitForFunction(() => window.__tomtom.audio().state === "running");
@@ -157,8 +160,8 @@ test("a fully eased Club gybe cracks the boom and can capsize Tom Tom", async ({
   const events: InputEvent[] = [
     { tick: 0, type: "down", key: "ArrowDown" },
     { tick: 0, type: "down", key: "ArrowRight" },
-    { tick: 330, type: "up", key: "ArrowRight" },
-    { tick: 330, type: "down", key: "c" },
+    { tick: 780, type: "up", key: "ArrowRight" },
+    { tick: 780, type: "down", key: "c" },
   ];
   await page.evaluate(script => window.__tomtom.replay(script, { startMode: "club" }), events);
   await expect(page.locator("#message")).toHaveText("Crash gybe! Duck and get your weight across.", { timeout: 20_000 });

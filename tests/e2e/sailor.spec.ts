@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // The rigged sailor: loads, sits, hikes, ducks under the boom through a tack, changes hands,
 // settles on the new side and goes in the water in a capsize. Saves a close-up of each from
 // three fixed cameras, and checks the head stays under the boom whenever the boom is over it.
@@ -40,9 +41,9 @@ function watchErrors(page: Page) {
 
 async function sailTo(page: Page, url: string, events: InputEvent[], tick: number) {
   await page.goto(url);
-  if (!url.includes("debugCam=")) await page.locator("#sail").click();
+  if (!url.includes("debugCam=")) await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.sailor()?.rigged === true);
-  await page.evaluate((script) => window.__tomtom.replay(script as never), [...opening, ...events]);
+  await page.evaluate((script) => window.__tomtom.replayRig(script as never), [...opening, ...events]);
   await page.waitForFunction((until) => window.__tomtom.state().tick >= until, tick, { timeout: 60_000 });
 }
 
@@ -235,7 +236,7 @@ test.describe("rigged sailor", () => {
   test("the ghost's sailor is as see-through as its boat and casts no shadow", async ({ page }) => {
     const errors = watchErrors(page);
     const best = JSON.stringify({ finishTime: 327.4, events: JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) });
-    await page.addInitScript((saved) => localStorage.setItem("tom-tom-ghost-v3", saved), best);
+    await page.addInitScript((saved) => localStorage.setItem("tom-tom-ghost-v5", saved), best);
     await page.goto("/?debugCam=portquarter&debugBoat=ghost");
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.ghostSailor() !== null);
     const look = await page.evaluate(() => window.__tomtom.ghostSailor()!);
@@ -246,7 +247,7 @@ test.describe("rigged sailor", () => {
     // Kit region ids in the texture's alpha would make the opacity patchy; the ghost's copy is opaque throughout.
     expect(look.lowestAlpha).toBe(255);
     // Tom Tom sits head to wind while the ghost sails on, so the ghost is seen on its own.
-    await page.evaluate((script) => window.__tomtom.replay(script as never), [
+    await page.evaluate((script) => window.__tomtom.replayRig(script as never), [
       ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
     ]);
     await page.waitForFunction((until) => window.__tomtom.state().tick >= until && window.__tomtom.ghost().visible, GO + 420, { timeout: 60_000 });
@@ -330,7 +331,7 @@ test.describe("rigged sailor", () => {
     expect(cost.boatMs).toBeLessThan(1.0);
     // Rivals wear their own colours on the same model.
     await page.goto("/");
-    await page.locator("#sail").click();
+    await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.sailor(3)?.rigged === true);
     await page.waitForFunction(() => window.__tomtom.state().tick >= 150);
     await page.screenshot({ path: shots + "fleet-start.png" });

@@ -120,9 +120,9 @@ function inflatable(texture: CanvasTexture, height: number, segments: number) {
 }
 
 /** The orange turning mark, 1.2 m tall. */
-export function turningMark(segments = 32) {
+export function turningMark(segments = 32, number = 1) {
   const group = new Group();
-  group.add(inflatable(fabric("#cf3d06", "#9c2c03", "L"), 1.2, segments));
+  group.add(inflatable(fabric("#cf3d06", "#9c2c03", String(number)), 1.2, segments));
   return group;
 }
 

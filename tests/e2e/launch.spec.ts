@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 import { test, expect } from "@playwright/test";
 
 test("the start screen keeps the boat, sailing choices and sound controls in reach", async ({ page }, info) => {
@@ -64,6 +65,7 @@ test("the first sail waits for each control, then offers a race with a real paus
   await expect(page.locator("#river-dialog")).toContainText("You’re sailing!", {timeout: 30000});
   await page.keyboard.up("ArrowDown");
   await page.locator("#river-dialog").getByRole("button", { name: "Race now" }).click();
+  await page.locator("#brief-start").click();
   await page.waitForFunction(() => window.__tomtom.state().tick > 10);
   await page.keyboard.down("ArrowRight");
   await page.keyboard.press("Escape");
@@ -87,6 +89,7 @@ test("club countdown fits a narrow phone and rotating redraws the paused river o
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/?unlockClub=1&touch=1&quality=" + info.project.name);
   await page.locator("#club").click();
+  await page.locator("#brief-start").click();
   await expect(page.locator("#race-stage")).toHaveText("Pre-start");
   const clock = page.locator("#clock");
   await expect(clock).toBeInViewport({ ratio: 1 });
@@ -129,7 +132,7 @@ test("from a locked club series to a challenge briefing and back", async ({ page
   await expect(page.locator("#pads-helm")).toBeVisible();
   await page.locator("#skills").click();
   await page.getByRole("button", {name:"Back to race"}).click();
-  await expect(page.locator("#race-stage")).toHaveText("Start line");
+  await expect(page.locator("#race-stage")).toHaveText("Pre-start");
 });
 
 test("spot all ten club sails without starting the race or changing ladder stars", async ({ page }, info) => {
@@ -225,7 +228,7 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await pick.click();
   await expect(page.locator("#dock-name")).toHaveText("Chimpanspeed");
   await expect(page.locator("#dock-panel")).toBeHidden();
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom.state().tick > 1);
   expect(await player()).toBe("Chimpanspeed");
   const scene = page.locator("#scene");

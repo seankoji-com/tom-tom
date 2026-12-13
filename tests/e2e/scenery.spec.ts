@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Scenery checks for the Lane Cove River environment (docs/PLAN.md M4): the baked banks load,
 // nothing logs an error, the frame stays inside the draw-call budget, and screenshots are saved
 // from the chase camera and the fixed scenery cameras at each time of day.
@@ -19,7 +20,7 @@ function watchErrors(page: Page) {
 
 async function open(page: Page, query: string) {
   await page.goto("/?" + query);
-  if (!query.includes("debugCam=")) await page.locator("#sail").click();
+  if (!query.includes("debugCam=")) await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.environment().ready && window.__tomtom.frames() > 20, null, { timeout: 30_000 });
   // Let the first frames with scenery compile their shaders before the picture is taken.
   await page.waitForTimeout(700);
@@ -118,7 +119,7 @@ test("credit links lead to the licence and the full credits", async ({ page, con
   // and the helm still answers.
   await page.bringToFront();
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-  await page.waitForFunction(() => window.__tomtom.state().countdown === 0, undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => window.__tomtom.state().tick > 10, undefined, { timeout: 15_000 });
   await page.keyboard.press("Enter");
   await page.keyboard.down("ArrowRight");
   await page.waitForTimeout(400);
@@ -171,12 +172,12 @@ test("the game runs without scenery when the baked data is invalid", async ({ pa
     await route.fulfill({ response, json: { ...(await response.json()), version: 99 } });
   });
   await page.goto("/?quality=low");
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 60, null, { timeout: 30_000 });
   const before = await page.evaluate(() => ({ frames: window.__tomtom.frames(), environment: window.__tomtom.environment() }));
   expect(before.environment.ready).toBe(false);
   expect(before.environment.trees).toBeUndefined();
-  await page.waitForFunction(() => window.__tomtom.state().countdown === 0, undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => window.__tomtom.state().tick > 10, undefined, { timeout: 15_000 });
   await page.waitForTimeout(500);
   const after = await page.evaluate(() => ({ frames: window.__tomtom.frames(), tick: window.__tomtom.state().tick, leak: window.__tomtom.farWaterLeak() }));
   expect(after.frames).toBeGreaterThan(before.frames);

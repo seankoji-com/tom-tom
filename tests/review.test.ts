@@ -71,7 +71,9 @@ it("times moments on the race clock and ignores the settle after the gun", () =>
 });
 
 it("only records actual tacks and capsizes once per transition", () => {
-  const state = createRace(), log = new MomentLog(state);
+  const state = createRace();
+  state.boat.tack = "port";
+  const log = new MomentLog(state);
   state.countdown = 0;
   Object.assign(state.boat, { tack: "starboard", heading: 10 });
   log.observe(state);
@@ -91,6 +93,30 @@ it("stepping or seeking a ghost leaves the live boat, rivals, inputs and clock i
   expect(ghost.state.rivals[0]).not.toBe(live.rivals[0]);
   expect(ghost.state.held).not.toBe(live.held);
   expect(live).toEqual(runScript([], 2100));
+});
+
+it("stores a ferry race and replays exactly one RiverCat pass, including its wash", () => {
+  let raw = "";
+  const storage = { getItem: () => raw, setItem: (_: string, v: string) => { raw = v; } };
+  const live = new Playback(events, { riverCat: true });
+  let washTick = 0, passes = 0;
+  while (live.state.tick < 16000 && live.state.mode === "sailing") {
+    live.step();
+    const { pass } = live.state;
+    if (pass?.kind !== "RiverCat") continue;
+    if (pass.age < .02) passes++;
+    if (pass.seen && !washTick) washTick = live.state.tick;
+  }
+  expect(passes).toBe(1);
+  expect(washTick).toBeGreaterThan(0);
+  storeBest(null, { finishTime: 320, events, riverCat: true }, storage);
+  const saved = loadBest(storage)!;
+  const ghost = new Playback(saved.events, { riverCat: saved.riverCat });
+  ghost.seek(washTick);
+  live.seek(washTick);
+  expect(ghost.state).toEqual(live.state);
+  expect(ghost.state.pass?.kind).toBe("RiverCat");
+  expect(runScript(events, washTick).pass).toBeNull();
 });
 
 it("keeps the fastest valid, size-bounded log and handles denied storage", () => {

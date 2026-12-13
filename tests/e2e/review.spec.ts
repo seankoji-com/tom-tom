@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { InputEvent } from "../../src/sim/race";
@@ -33,7 +34,7 @@ test("spoken coach follows available English voices and remembers V", async ({ p
   await page.locator("#settings").click();
   await expect(voice).toHaveAttribute("aria-pressed", "true");
   const testTrim = () => page.evaluate(() =>
-    window.__tomtom.replay([{ tick: 0, type: "down", key: "ArrowDown" }]));
+    window.__tomtom.replayRig([{ tick: 0, type: "down", key: "ArrowDown" }]));
   await testTrim();
   await expect(page.locator("html")).toHaveAttribute("data-spoken", "en-AU", { timeout: 20_000 });
   await page.evaluate(() => window.dispatchEvent(new Event("remove-voice")));
@@ -54,7 +55,7 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   page.on("pageerror", err => errors.push(err.message));
   const quality = info.project.name;
   await page.goto("/?timeScale=4&quality=" + quality);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 1);
   await page.evaluate(events => window.__tomtom.replay(events), script);
   await expect(page.locator("#result")).toBeVisible({ timeout: 200_000 });
@@ -88,7 +89,7 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   await page.getByRole("button", { name: "Race again", exact: true }).click();
   // Back to real time: the ghost's cost is measured per frame at one sim tick per real tick.
   await page.goto("/?quality=" + quality);
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.ghost().tick > 230);
   await page.keyboard.down("ArrowRight");
   await page.waitForFunction(() => window.__tomtom.ghost().tick > 480);

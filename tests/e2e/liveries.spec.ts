@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Club liveries: every rival model is painted as its club boat (sail cloth, hull, name art, life jackets),
 // the two-up boat carries two sailors, painted textures are shared between races and freed, and the cost
 // stays within the budget. Saves close-ups under .artifacts/screens/liveries/.
@@ -8,7 +9,7 @@ import { FLEET, pickRivals } from "../../src/sim/fleet";
 import type { InputEvent, Key } from "../../src/sim/race";
 
 const shots = ".artifacts/screens/liveries/";
-/** The sim's "Go!" tick in a learn race. */
+/** The recorded rig manoeuvres use the prototype start. */
 const GO = 163;
 
 const hold = (key: Key, from: number, to: number): InputEvent[] => [
@@ -47,7 +48,7 @@ test.describe("club liveries", () => {
   test("a club start: five named boats, each painted as its club boat", async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
-    await page.locator("#sail").click();
+    await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     await page.evaluate(() => window.__tomtom.replay([], { startMode: "club" }));
     await ready(page, 5);
@@ -79,7 +80,7 @@ test.describe("club liveries", () => {
     const errors = watchErrors(page);
     mkdirSync(shots + "atlas", { recursive: true });
     await page.goto("/");
-    await page.locator("#sail").click();
+    await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     // The instruments would cover the hulls.
     await page.addStyleTag({ content: ".hud { visibility: hidden !important }" });
@@ -90,7 +91,7 @@ test.describe("club liveries", () => {
       await page.evaluate((names) => window.__tomtom.dress(names), three.map((boat) => boat.name));
       await ready(page, 3);
       // Luff up at the start so Tom Tom drops astern and the rivals sail clear of each other.
-      await page.evaluate((script) => window.__tomtom.replay(script as never), hold("ArrowLeft", GO + 10, GO + 50));
+      await page.evaluate((script) => window.__tomtom.replayRig(script as never), hold("ArrowLeft", GO + 10, GO + 50));
       await page.waitForFunction((until) => window.__tomtom.state().tick >= until, GO + 300, { timeout: 60_000 });
       for (let i = 0; i < 3 && from + i < boats.length; i++) {
         const file = slug(three[i].sail + " " + three[i].name);
@@ -119,7 +120,7 @@ test.describe("club liveries", () => {
     await page.evaluate(() => window.__tomtom.dress(["Just Cruisin"]));
     await ready(page, 3);
     expect((await page.evaluate(() => window.__tomtom.liveries())).rivals.map((rival) => rival.crew)).toEqual([true, false, false]);
-    await page.evaluate((script) => window.__tomtom.replay(script as never), hold("ArrowLeft", GO + 10, GO + 50));
+    await page.evaluate((script) => window.__tomtom.replayRig(script as never), hold("ArrowLeft", GO + 10, GO + 50));
     // As a rival: both sitting out on the windward side, the crew ahead of the helm.
     const handle = await page.waitForFunction((from) => {
       const helm = window.__tomtom.sailor(1);
@@ -142,7 +143,7 @@ test.describe("club liveries", () => {
       window.__tomtom.look("portquarter");
     });
     await page.waitForFunction(() => window.__tomtom.sailor(0)?.rigged === true && window.__tomtom.crew(0)?.rigged === true);
-    await page.evaluate((script) => window.__tomtom.replay(script as never), [
+    await page.evaluate((script) => window.__tomtom.replayRig(script as never), [
       ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
       ...hold("ArrowRight", GO + 330, GO + 342), ...hold("c", GO + 342, GO + 344),
       ...hold("a", T0 - 90, T0 + 400),
@@ -183,7 +184,7 @@ test.describe("club liveries", () => {
     // The player's own model painted as Just Cruisin, so the pair can be tacked from the keys.
     await page.evaluate(() => window.__tomtom.dress(undefined, "Just Cruisin"));
     await page.waitForFunction(() => window.__tomtom.sailor(0)?.rigged === true && window.__tomtom.crew(0)?.rigged === true);
-    await page.evaluate((script) => window.__tomtom.replay(script as never), [
+    await page.evaluate((script) => window.__tomtom.replayRig(script as never), [
       ...hold("ArrowLeft", GO + 10, GO + 50), ...hold("c", GO + 50, GO + 52),
       ...hold("ArrowRight", GO + 330, GO + 342), ...hold("c", GO + 342, GO + 344),
       ...hold("ArrowLeft", T0, T0 + 200),
@@ -225,7 +226,7 @@ test.describe("club liveries", () => {
   test("a club fleet with the two-up boat races as six boats and seven sailors", async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
-    await page.locator("#sail").click();
+    await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
     await ready(page, 5);
@@ -249,7 +250,7 @@ test.describe("club liveries", () => {
     // The same six-boat club fleet, the two-up boat among it, at the same point of the start sequence.
     const cost = async (url: string) => {
       await page.goto(url);
-      if (!url.includes("debugCam=")) await page.locator("#sail").click();
+      if (!url.includes("debugCam=")) await startRiver(page);
       await page.waitForFunction(() => window.__tomtom?.frames() > 10);
       await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
       await page.waitForFunction(() => [0, 1, 2, 3, 4, 5].every((boat) => window.__tomtom.sailor(boat)?.rigged) && window.__tomtom.state().tick >= 200, undefined, { timeout: 60_000 });
@@ -289,7 +290,7 @@ test.describe("club liveries", () => {
   test("painted textures are shared between races and freed when boats leave", async ({ page }, info) => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
-    await page.locator("#sail").click();
+    await startRiver(page);
     await ready(page, 3);
     const sample = async (boats: number) => {
       await ready(page, boats);

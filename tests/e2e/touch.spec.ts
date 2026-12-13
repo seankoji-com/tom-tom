@@ -1,3 +1,4 @@
+import { startRiver } from "./start";
 // Touch pads drive the same sim inputs as the keyboard, with several fingers at once.
 import { expect, test } from "@playwright/test";
 
@@ -10,12 +11,12 @@ test("touch pads steer, trim, shift weight and raise the board", async ({ page }
     if (message.type() === "error") errors.push(message.text());
   });
   await page.goto("/?touch=1");
-  await page.locator("#sail").click();
+  await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
   await expect(page.locator("#pads-helm")).toBeVisible();
   await expect(page.locator("#pads-weight")).toBeVisible();
-  // Wait for Go so inputs move the boat.
-  await page.waitForFunction(() => window.__tomtom.state().countdown === 0, undefined, { timeout: 10_000 });
+  // The helm responds before the horn.
+  await page.waitForFunction(() => window.__tomtom.state().tick > 10, undefined, { timeout: 10_000 });
 
   const center = async (selector: string) => {
     const box = (await page.locator(selector).boundingBox())!;

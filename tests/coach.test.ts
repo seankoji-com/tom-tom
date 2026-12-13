@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
-import { coursePoint, TOP_MARK, type Boat } from "../src/sim/boat";
+import { coursePoint, makeBoat, TOP_MARK, type Boat } from "../src/sim/boat";
 import { createRace, TICK_RATE, type InputEvent } from "../src/sim/race";
 import { Playback } from "../src/replay/playback";
 import script from "./fixtures/learn-script.json";
@@ -8,7 +8,7 @@ import script from "./fixtures/learn-script.json";
 function sailor(changes: Partial<Boat>) {
   const race = createRace();
   race.countdown = 0;
-  Object.assign(race.boat, changes);
+  Object.assign(race.boat, makeBoat(null, race.boat.course), changes);
   const memory = new CoachMemory();
   function sail(ticks: number) {
     const calls: string[] = [];

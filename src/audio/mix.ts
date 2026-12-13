@@ -44,8 +44,7 @@ export function mixRace(
   const angle = radians(b.heading - b.from);
   const apparent = Math.hypot(trueWind + b.speed * Math.cos(angle), b.speed * Math.sin(angle));
   const wind = unit(apparent / 7.5);
-  const fleetUnderway = race.startMode === "club" || race.countdown === 0;
-  const sailing = fleetUnderway && race.mode === "sailing" && !b.finished && b.recover <= 0;
+  const sailing = race.mode === "sailing" && !b.finished && b.recover <= 0;
   const speed = sailing ? unit(b.speed / 2.6) : 0;
   const luff = sailing ? flutter(b) : 0;
   const sheetDelta = sailing && !prev.recovering ? b.sheet - prev.sheet : 0;
@@ -105,7 +104,7 @@ export function mixRace(
   };
   const rivals = race.rivals.map((rival, i) => {
     const { pan, distance } = positions[i];
-    const attenuation = fleetUnderway && race.mode === "sailing" && !rival.finished && !b.finished ? 0.35 / (1 + (distance / 7) ** 2) : 0;
+    const attenuation = race.mode === "sailing" && !rival.finished && !b.finished ? 0.35 / (1 + (distance / 7) ** 2) : 0;
     return { pan, distance, wash: 0.48 * unit(rival.speed / 2.6) * attenuation, luff: 0.58 * flutter(rival) * attenuation };
   });
   return {

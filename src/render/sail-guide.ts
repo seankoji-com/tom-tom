@@ -7,9 +7,7 @@ import { createPaceGuide } from "./pace-guide";
 
 /**
  * The words beside the player's rig: the boat's speed under the hull, and, when the coach is on and the sail is
- * not drawing, what to do with the sheet, above the end of the boom. There are no arrows on or round the sail:
- * the wind is shown by the arrows drifting over the water (./wind-arrows.ts). All positions are CSS pixels,
- * independent of render DPR.
+ * not drawing, what to do with the sheet, above the end of the boom. Positions are in CSS pixels.
  */
 export function createSailGuide() {
   const svg = document.querySelector<SVGSVGElement>("#sail-guide")!;
@@ -27,7 +25,7 @@ export function createSailGuide() {
     if (enabled) camera.updateMatrixWorld();
     pace(boat, view.group, camera, scale, enabled && started && coach);
     const state = boat.trimState;
-    const help = enabled && coach && state !== "drawing";
+    const help = enabled && started && coach && state !== "drawing";
     action.setAttribute("display", help ? "inline" : "none");
     if (!help) return;
     const side = difference(boat.heading, boat.from) < 0 ? -1 : 1;
@@ -39,8 +37,7 @@ export function createSailGuide() {
     const cx = clamp(endX + side * 70 * scale, 51 * scale, width - 51 * scale);
     const cy = clamp(endY - 60 * scale, 30 * scale, height - 30 * scale);
     action.setAttribute("transform", `translate(${cx} ${cy}) scale(${scale})`);
-    const touch = document.body.classList.contains("touch");
-    const instruction = state === "into wind" ? "Turn away" : state === "tight" ? (touch ? "Ease" : "Ease ↓") : (touch ? "Sheet in" : "Pull in ↑");
+    const instruction = state === "into wind" ? "Turn away" : state === "tight" ? "Ease" : "Sheet in";
     if (text.textContent !== instruction) text.textContent = instruction;
   };
 }

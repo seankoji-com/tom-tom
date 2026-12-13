@@ -1,7 +1,7 @@
 // Chase camera. Heading smoothing is ported from the prototype frame():
 // look slightly toward the next race target and ease toward it at rate 2.6.
 import { PerspectiveCamera, Vector3 } from "three";
-import { markPoint, raceTarget, TOP_MARK, type Boat } from "../sim/boat";
+import { courseHeading, markPoint, raceTarget, type Boat } from "../sim/boat";
 import { bearingTo, clamp, difference, unit, wrap } from "../sim/math";
 import { toWorld, yawFor } from "./frame";
 
@@ -17,6 +17,7 @@ const MAX_LIFT = 2.6;
 export class ChaseCamera {
   readonly camera: PerspectiveCamera;
   heading = 96;
+  private chaseHeading = 96;
   /** Current extra height used to see over a rival between the camera and Tom Tom. */
   lift = 0;
   private readonly target = new Vector3();
@@ -28,23 +29,29 @@ export class ChaseCamera {
   }
 
   reset(boat: Boat) {
-    this.heading = 96;
+    this.chaseHeading = 96;
     this.lift = 0;
     this.update(boat, 10);
   }
 
-  update(boat: Boat, dt: number, others: readonly Boat[] = []) {
+  update(boat: Boat, dt: number, others: readonly Boat[] = [], countdown = 0) {
     const goal = boat.finished ? null : raceTarget(boat);
     const bias = goal ? clamp(difference(bearingTo(boat.x, boat.z, goal), boat.heading), -7, 7) : 0;
     const viewHeading = wrap(boat.heading + bias * 0.66 + clamp(boat.boom * 10, -8, 8));
-    this.heading = wrap(this.heading + difference(viewHeading, this.heading) * (1 - Math.exp(-2.6 * dt)));
+    this.chaseHeading = wrap(this.chaseHeading + difference(viewHeading, this.chaseHeading) * (1 - Math.exp(-2.6 * dt)));
+    // Blend the two views by time left, without feeding the blend back into the next frame.
+    const t = clamp(countdown / 6, 0, 1);
+    const wide = t * t * (3 - 2 * t);
+    this.heading = wrap(this.chaseHeading + difference(courseHeading, this.chaseHeading) * wide);
+    const extra = wide * Math.max(0, 1 / this.camera.aspect - 1);
     const yaw = yawFor(this.heading);
     toWorld(boat.x, boat.z, 0, this.target);
     // Bow is local −Z, so "behind" is +Z rotated by yaw.
-    const backX = Math.sin(yaw) * BACK;
-    const backZ = Math.cos(yaw) * BACK;
+    const distance = BACK + wide * 5 + extra * 10;
+    const backX = Math.sin(yaw) * distance;
+    const backZ = Math.cos(yaw) * distance;
     this.lift += (sightLineLift(this.target.x, this.target.z, backX, backZ, others) - this.lift) * (1 - Math.exp(-3 * dt));
-    this.offset.set(backX, UP + this.lift, backZ);
+    this.offset.set(backX, UP + this.lift + wide * 10 + extra * 10, backZ);
     this.camera.position.copy(this.target).add(this.offset);
     this.look.set(-Math.sin(yaw) * LOOK_AHEAD, LOOK_UP, -Math.cos(yaw) * LOOK_AHEAD).add(this.target);
     // The overhead view turns the camera's up; the chase view always keeps the sky up.
@@ -143,7 +150,7 @@ export function debugView(name: string | null, camera: PerspectiveCamera, boat: 
   }
   if (name === "mark") {
     // Close on the top mark, with the sun behind the camera.
-    const mark = markPoint(TOP_MARK);
+    const mark = markPoint(boat.course.marks[0]);
     const at = toWorld(mark.x, mark.z, 0);
     camera.position.set(at.x - 2.6, 1.1, at.z - 2.2);
     camera.lookAt(at.x, 0.5, at.z);
