@@ -3,7 +3,7 @@ import { drawMinimap } from "./minimap";
 import { controlNames } from "./input";
 import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
-import { bearingTo, bearingText, compassPoint, difference, wrap } from "./sim/math";
+import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn } from "./sim/wash";
 import { boatName, racePlace, type RaceState } from "./sim/race";
@@ -11,7 +11,7 @@ import { lineSides, velocity } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import type { SkillStar } from "./replay/moments";
 import { starLine } from "./stars";
-import { createWindClock } from "./windclock";
+import { createWindClock, pointOfSail } from "./windclock";
 import type { ChallengeRun } from "./challenges/runner";
 import { lessonPrompt, lessonSteps } from "./challenges/first";
 import { bindWindSector } from "./challenges/wind-sector";
@@ -25,7 +25,7 @@ let windSector: ReturnType<typeof bindWindSector> | undefined;
 const feelKey = "tom-tom-feel-mode";
 
 /**
- * Feel mode hides the wind instruments (wind clock, wind card, bearing) so the sailor reads the
+ * Feel mode hides the wind instruments (wind clock and bearing) so the sailor reads the
  * wind from the water, the sail, the telltales and the sound instead. H or the button toggles it.
  */
 export function bindFeelMode() {
@@ -207,7 +207,7 @@ export function legText(boat: Boat) {
 }
 
 export function syncHud(
-  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, debrief }: HudExtras = {},
+  state: RaceState, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, debrief }: HudExtras = {},
 ) {
   const { boat } = state;
   const club = state.startMode === "club";
@@ -236,8 +236,10 @@ export function syncHud(
   byId("class-flag").hidden = !state.flags.class;
   byId("p-flag").hidden = !state.flags.preparatory;
   byId("x-flag").hidden = !state.flags.recall;
+  byId("needle").setAttribute("transform", "rotate(" + (Math.min(1, boat.speed * 1.944 / 8) * 160 - 80) + " 32 31)");
   setText(byId("speed"), (boat.speed * 1.944).toFixed(1));
-  setText(byId("wind"), compassPoint(boat.from) + " " + bearingText(boat.from) + " · " + Math.round(boat.wind) + " kn");
+  byId("windclock").setAttribute("aria-label", "Wind from " + compassPoint(boat.from) + " " + bearingText(boat.from)
+    + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from)));
   setText(byId("tack"), (boat.tack === "port" ? "Port" : "Starboard") + " tack");
   byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
   // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
@@ -245,14 +247,14 @@ export function syncHud(
   const start = Math.max(0, ideal - 0.08 - 0.24 * 0.33);
   const end = Math.min(1, ideal + 0.035 + 0.28 * 0.34);
   const band = byId("good-trim");
-  band.style.left = start * 100 + "%";
-  band.style.width = (end - start) * 100 + "%";
+  band.style.top = start * 100 + "%";
+  band.style.height = (end - start) * 100 + "%";
   band.parentElement!.classList.toggle("into-wind", boat.trimState === "into wind");
-  byId("sheet-mark").style.left = boat.sheet * 100 + "%";
+  byId("sheet-mark").style.top = boat.sheet * 100 + "%";
   // Coached steps give their own instructions (a tack sails into the wind on purpose), so say only what the sail is doing.
   const feel = (coached || prestart
-    ? { drawing: "Sail full", tight: "Sail too tight", flapping: "Sail flapping", "into wind": "Sail luffing · no drive" }
-    : { drawing: "Sail full", tight: "Too tight · Ease ↓", flapping: "Flapping · Pull in ↑", "into wind": "Turn out of the wind" })[boat.trimState];
+    ? { drawing: "Drawing", tight: "Sail too tight", flapping: "Sail flapping", "into wind": "Sail luffing · no drive" }
+    : { drawing: "Drawing", tight: "Too tight · Ease ↓", flapping: "Luffing · Sheet in ↑", "into wind": "Turn out of the wind" })[boat.trimState];
   setText(byId("sheet-feel"), feel);
   setText(byId("board"), boat.boardRaised ? "Board up" : "Board down");
   const boardPad = document.querySelector<HTMLElement>('[data-action="board"]');
@@ -261,11 +263,10 @@ export function syncHud(
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
   }
   // The artwork points down at 0°. Rotate it by the source bearing to show flow.
-  byId("wind-arrow").style.transform = "rotate(" + wrap(boat.from - cameraHeading) + "deg)";
   windClock ??= createWindClock(byId("windclock"));
   windClock(boat);
-  if (challenge?.challenge.id === "points") windSector ??= bindWindSector(byId("windclock"));
-  windSector?.(boat, challenge?.challenge.id === "points");
+  windSector ??= bindWindSector(byId("windclock"));
+  windSector(boat, true);
   const bearing = byId("bearing");
   if (lesson || (coached && !coached.goal)) setText(bearing, "");
   else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
@@ -330,12 +331,12 @@ export function syncHud(
     const rounded = /^(Top|Reach|Bottom|Wing) mark rounded\. (Lap (\d))?/.exec(tip);
     if (rounded?.[2]) tip = `One turn left! Tack back up to buoy 1.`;
     else if (rounded?.[1] === "Top") tip = "Top mark rounded! Ease the sail as you turn towards 2.";
-    else if (rounded?.[1] === "Reach") tip = "Reach mark rounded! Let the sail out on the way to 3.";
+    else if (rounded?.[1] === "Reach") tip = "Reach mark rounded! Ease the sheet on the way to 3.";
     else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {
-      if (boat.trimState === "tight") tip = "Let the sail out until both ribbons stream back.";
-      else if (boat.trimState === "flapping") tip = "Pull the sail in until it stops flapping.";
+      if (boat.trimState === "tight") tip = "Ease the sheet until both telltales stream aft.";
+      else if (boat.trimState === "flapping") tip = "Sheet in until it stops flapping.";
       else if (boat.trimState === "into wind") tip = "Turn out of the orange zone to catch the wind.";
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }

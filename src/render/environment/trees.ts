@@ -2,6 +2,7 @@
 // so each tree's level of detail is fixed by where it is in the list: modelled crowns near the
 // river, a single lumpy ball in the middle distance and a 20-triangle stand-in beyond.
 import {
+  DataTexture, RedFormat, RepeatWrapping, LinearMipmapLinearFilter, LinearFilter,
   BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Quaternion, Vector3,
 } from "three";
 import type { Quality } from "../frame";
@@ -12,10 +13,10 @@ type Shape = "gum" | "round" | "spire" | "tier" | "palm";
 
 /** Crown width as a share of height, the shape each kind uses and its foliage colour. */
 const KINDS: { name: string; shape: Shape; aspect: number; colour: number }[] = [
-  { name: "gum", shape: "gum", aspect: 0.62, colour: 0x5a774f },
-  { name: "broadleaf", shape: "round", aspect: 0.86, colour: 0x426745 },
-  { name: "jacaranda", shape: "round", aspect: 1.08, colour: 0x8f7fc6 },
-  { name: "deciduous", shape: "round", aspect: 0.8, colour: 0x78924e },
+  { name: "gum", shape: "gum", aspect: 0.62, colour: 0x505e44 },
+  { name: "broadleaf", shape: "round", aspect: 0.86, colour: 0x414f36 },
+  { name: "jacaranda", shape: "round", aspect: 1.08, colour: 0x776a8c },
+  { name: "deciduous", shape: "round", aspect: 0.8, colour: 0x68734b },
   { name: "casuarina", shape: "spire", aspect: 0.42, colour: 0x4a6247 },
   { name: "norfolk", shape: "tier", aspect: 0.4, colour: 0x35573a },
   { name: "cypress", shape: "spire", aspect: 0.25, colour: 0x345238 },
@@ -51,7 +52,7 @@ class Parts {
       this.normals.push(this.n.x, this.n.y, this.n.z);
       if (foliage) {
         const lift = Math.min(1, Math.max(0, (this.p.y - low) / (high - low)));
-        const shade = 0.6 + 0.5 * lift * lift * (3 - 2 * lift);
+        const shade = 0.42 + 0.69 * lift * lift * (3 - 2 * lift);
         this.colours.push(shade, shade, shade);
       } else {
         this.colours.push(colour.r, colour.g, colour.b);
@@ -133,6 +134,37 @@ export function createTrees(data: EnvironmentData, quality: Quality) {
   const { count, stride } = data.manifest.sections.trees;
   const view = data.trees;
   const material = sceneryMaterial({ tinted: true });
+  // Mipmapped, world-anchored leaf shadows keep distant crowns from shimmering.
+  const grain = new Uint8Array(128 * 128);
+  let seed = 1457;
+  for (let i = 0; i < grain.length; i++) {
+    seed = Math.imul(seed, 1664525) + 1013904223;
+    grain[i] = seed >>> 24;
+  }
+  const leaves = new DataTexture(grain, 128, 128, RedFormat);
+  leaves.wrapS = leaves.wrapT = RepeatWrapping;
+  leaves.generateMipmaps = true;
+  leaves.minFilter = LinearMipmapLinearFilter;
+  leaves.magFilter = LinearFilter;
+  leaves.needsUpdate = true;
+  material.addEventListener("dispose", () => leaves.dispose());
+  const base = material.onBeforeCompile;
+  material.customProgramCacheKey = () => "river-foliage";
+  material.onBeforeCompile = (shader, renderer) => {
+    base.call(material, shader, renderer);
+    shader.uniforms.leaves = { value: leaves };
+    shader.vertexShader = "varying vec2 canopy;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      vec3 grove = (instanceMatrix * vec4(position, 1.)).xyz;
+      canopy = vec2(grove.x + .73 * grove.z, grove.y + .31 * grove.z);
+    `);
+    shader.fragmentShader = "varying vec2 canopy; uniform sampler2D leaves;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+      #include <color_fragment>
+      float clumps = texture2D(leaves, canopy * .008).r;
+      float tips = texture2D(leaves, canopy * .035).r;
+      diffuseColor.rgb *= .42 + .56 * clumps + .68 * tips;
+    `);
+  };
   // Distances at which the modelled crowns give way to stand-ins.
   const nearRange = quality === "high" ? 340 : 210;
   const midRange = quality === "high" ? 560 : 400;

@@ -143,7 +143,7 @@ test("wind trails agree with the instruments on either tack", async ({ page }, i
     const arrows = await page.evaluate(() => window.__tomtom.windArrows());
     expect(arrows.visible).toBe(true);
     expect(off(arrows.toward!, 210)).toBeLessThan(1);
-    await expect(page.locator("#wind")).toContainText("NE 030°");
+    await expect(page.locator("#windclock")).toHaveAccessibleName(/NE 030°/);
   }
 });
 
@@ -201,7 +201,7 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   // Feel mode hides the instruments and is remembered.
   await page.keyboard.press("h");
   await expect(page.locator("#windclock")).toBeHidden();
-  await expect(page.locator("#wind-card")).toBeHidden();
+  await expect(page.locator("#wind-card")).toHaveCount(0);
   await expect(page.locator("#feel-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({ path: ".artifacts/screens/feel-mode.png" });
   await page.reload();
@@ -212,4 +212,28 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   await expect(page.locator("#windclock")).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test("Q and E turn the view while the wind clock stays bow-up", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await expect(page.locator("#wind-card")).toHaveCount(0);
+  await expect(page.locator("#speaker")).toBeHidden();
+  await expect(page.locator("#pause svg")).toHaveCount(0);
+  const dial = page.locator("#windclock");
+  const face = await dial.boundingBox();
+  const label = await dial.locator(".windclock-name").boundingBox();
+  expect(face!.width).toBeGreaterThan(175);
+  expect(label!.x + label!.width).toBeLessThan(face!.x + face!.width / 2);
+  await expect(dial.locator("svg > text")).toHaveText(["N","NE","E","SE","S","SW","W","NW"]);
+  await expect(dial.locator("g text")).toHaveText(/\d+ kn/);
+  await expect(dial.locator("circle + path")).toHaveAttribute("d", /^M/);
+  const trim = await page.locator(".trim").boundingBox();
+  expect(trim!.height).toBeGreaterThan(trim!.width);
+  const angle = () => page.evaluate(() => window.__tomtom.cameraHeading());
+  const start = await angle();
+  await page.keyboard.press("q");
+  await expect.poll(async () => off(await angle(), start - 90)).toBeLessThan(10);
+  await page.keyboard.press("e");
+  await expect.poll(async () => off(await angle(), start)).toBeLessThan(10);
 });

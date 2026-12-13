@@ -83,7 +83,7 @@ export class MomentLog {
             : `${start.toFixed(1)} s after the horn. Aim for under ${START_STAR_S} s` },
       { id: "trim", name: "Sail trim", earned: home && trim >= TRIM_STAR,
         note: trim >= TRIM_STAR ? `Sail full for ${percent(this.full)}% of the race`
-          : `Sail full ${short(this.full)}%. Keep both ribbons streaming for ${TRIM_STAR * 100}%` },
+          : `Sail full ${short(this.full)}%. Keep both telltales streaming for ${TRIM_STAR * 100}%` },
       { id: "handling", name: "Boat handling", earned: home && handled,
         note: handled ? "Stayed dry, flat and clear of the buoys"
           : this.capsizes ? `Capsized ${times(this.capsizes)}. Ease the sheet when she tips`

@@ -224,7 +224,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const player = options?.player === undefined ? selected : fleetBoat(options.player);
   const course = script || options ? options?.course : raceOptions.course;
   const riverCat = script ? options?.riverCat : !!course && Math.random() < 1 / 6;
-  raceOptions = { player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat };
+  raceOptions = { player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random() };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player);
   race = createRace(raceOptions);
@@ -249,6 +249,14 @@ const inputSink: InputSink = {
   tick: () => ladder?.run?.state.tick ?? race.tick,
   push(event) {
     if (docked || optionsPanel.open || ladder.menu) return;
+    if (event.type !== "board" && (event.key === "q" || event.key === "e") &&
+        ladder.run?.challenge.id !== "wind-lab" && !review.state) {
+      if (event.type === "down") {
+        chase.viewOffset = (chase.viewOffset + (event.key === "q" ? 270 : 90)) % 360;
+        hudClock = Infinity;
+      }
+      return;
+    }
     if (ladder.run) { ladder.run.input(event); return; }
     if (replaying || review.state || race.mode !== "sailing") return;
     pending.push(event);
@@ -386,7 +394,7 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    ghost.save({ player: raceOptions.player, riverCat: race.riverCat, finishTime: race.boat.finishTime, events: recorded });
+    ghost.save({ player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
@@ -447,7 +455,7 @@ function frame(now: number) {
   if (paused && !preview) {
     accumulator = 0;
     if (hudClock === Infinity || !frames) {
-      syncHud(displayedRace(), chase.heading, best, { savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club });
+      syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club });
       hudClock = 0;
     }
     if (frames) {
@@ -500,7 +508,7 @@ function frame(now: number) {
   else if (heading === undefined) {
     chase.update(shown.boat, dt, rivals, docked || ladder.run ? 0 : shown.countdown);
     if (overhead) {
-      overheadUp = ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from;
+      overheadUp = (ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from) + chase.viewOffset;
       overheadView(chase.camera, shown.boat, overheadUp);
     }
     // A little space beside the mast keeps the next mark visible over the bow.
@@ -551,7 +559,7 @@ function frame(now: number) {
     pass: preview || ladder.run ? null : shown.pass,
     gusts: preview ? null : shown.gusts, raceSeconds: shown.tick * TICK,
   };
-  traffic(waterFrame.pass ?? null);
+  traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat);
   water.update(waterFrame);
   spray.update(waterFrame);
   const boatsFrom = performance.now();
@@ -615,7 +623,7 @@ function frame(now: number) {
 
   hudClock += dt;
   if (!preview && hudClock > 0.075) {
-    syncHud(shown, heading ?? overheadUp ?? chase.heading, best, {
+    syncHud(shown, best, {
       coachLine: coach.active?.say,
       debrief: shown.mode === "finished" ? { stars: moments.stars(race), ...moments.report(), bestStars: courseStars } : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
     });
@@ -660,6 +668,7 @@ declare global {
     __tomtom: {
       quality: Quality;
       state: () => RaceState;
+      cameraHeading: () => number;
       replay: (events: InputEvent[], options?: RaceOptions) => void;
       replayRig: (events: InputEvent[]) => void;
       replayChallenge: (events: InputEvent[]) => void;
@@ -755,6 +764,7 @@ const rodTo = new Vector3();
 window.__tomtom = {
   quality,
   state: displayedRace,
+  cameraHeading: () => chase.heading,
   replay: (events, options) => restart(events, options),
   // The recorded rig manoeuvres use the prototype start pose and tick 163.
   replayRig: events => restart(events, { course: PROTOTYPE_COURSE, startMode: "learn" }),

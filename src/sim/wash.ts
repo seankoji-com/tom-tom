@@ -26,9 +26,10 @@ const traffic = {
   RiverCat: { speed: 8, angle: -90, stern: 9.5, ahead: 29 },
 };
 
-function crossing(boat: Boat): Pass {
+function crossing(boat: Boat, clearance: number): Pass {
   const kind = boat.leg === 1 ? "RiverCat" : boat.leg === 2 ? "Cruiser" : "Speedboat";
-  const { speed, angle, stern, ahead } = traffic[kind];
+  const { speed, angle, stern, ahead: base } = traffic[kind];
+  const ahead = base + clearance;
   const course = bearingTo(boat.x, boat.z, markPoint(courseMark(boat)));
   const heading = course + angle;
   const forward = unit(course), track = unit(heading);
@@ -73,7 +74,11 @@ export function stepTraffic(state: RaceState, dt: number) {
   if (!offAxis(boat.course) || state.countdown > 0) return;
   const scheduled = boat.leg % 2 === 0 || (boat.leg === 1 && state.riverCat);
   if (boat.phase === 1 && scheduled && boat.leg !== state.lastPass && !boat.finished) {
-    state.pass = crossing(boat);
+    // Old recordings retain their original crossings. New races vary each leg reproducibly.
+    const roll = state.trafficRoll === undefined ? undefined : (state.trafficRoll + boat.leg * .618034) % 1;
+    if (roll === undefined || boat.leg === 1 || roll < .75) {
+      state.pass = crossing(boat, roll === undefined ? 0 : 4 + roll * 4);
+    }
     state.lastPass = boat.leg;
   }
   const pass = state.pass;

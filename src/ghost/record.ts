@@ -6,7 +6,7 @@ import { KEYS, type InputEvent } from "../sim/race";
 const KEY = "tom-tom-ghost-v5";
 // A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
 const MAX_CHARS = 384 * 1024;
-export interface BestRace { buoyContacts?: boolean; player?: string; riverCat?: boolean; finishTime: number; events: InputEvent[] }
+export interface BestRace { buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 function validEvent(e: InputEvent) {
@@ -22,6 +22,7 @@ export function loadBest(storage?: Store, key = KEY): BestRace | null {
         !Array.isArray(r.events) || !r.events.every(validEvent)) return null;
     return { finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
       buoyContacts: r.buoyContacts === true || undefined,
+      trafficRoll: Number.isFinite(r.trafficRoll) ? r.trafficRoll : undefined,
       riverCat: typeof r.riverCat === "boolean" ? r.riverCat : undefined };
   } catch { return null; }
 }

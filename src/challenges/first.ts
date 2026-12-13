@@ -6,9 +6,9 @@ export const lessonSteps = ["Steer", "Straighten", "Fill the sail"];
 export function lessonPrompt(index: number, boat: Boat) {
   if (index === 0) return { key: "ArrowRight", line: "Hold → to steer right. Sailors call this starboard." };
   if (index === 1) return { key: "c", line: "Tap C to centre the rudder and stop turning." };
-  if (boat.trimState === "flapping") return { key: "ArrowUp", line: "Too loose! Pull the sheet in a little with ↑." };
-  if (boat.trimState === "drawing") return { key: "", line: "Let go! Both ribbons stream back when the sail is full." };
-  return { key: "ArrowDown", line: "Hold ↓ to ease the sheet. Watch the drooping ribbon lift." };
+  if (boat.trimState === "flapping") return { key: "ArrowUp", line: "Sheet on a touch with ↑." };
+  if (boat.trimState === "drawing") return { key: "", line: "Let go! Both telltales stream aft when the sail’s drawing." };
+  return { key: "ArrowDown", line: "Hold ↓ to ease the sheet. Watch the lower telltale lift." };
 }
 
 // The coach holds the other controls. Freeze at each new instruction so children

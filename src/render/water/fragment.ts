@@ -74,7 +74,6 @@ export const waterFragment = /* glsl */ `
     float gust = gustRange > 0.0 ? gustSum(vec2(p.x, -p.y)) : 0.0;
     float breeze = windStrength * (1.0 - 0.74 * shelter) * (1.0 + gustRange * gust);
 
-    vec4 detail = texture2D(rippleMap, (windPoint - drift * 0.73) * vec2(1.11, 0.78));
     float patchField = texture2D(rippleMap, (windPoint - drift * 0.38) * vec2(0.024, 0.091)).a;
     // Without patches the cat's-paws are scenery; with them they mark the gusts, and are seen from further off.
     float catspaw = gustRange > 0.0
@@ -84,15 +83,17 @@ export const waterFragment = /* glsl */ `
     // As the fine ripples shrink below a pixel, keep the wider cross-chop
     // visible between the boat and the moorings. The two scales drift apart.
     vec2 bend = vWaterNormal.xz * 0.42 + vec2(0.7, -0.35) * (patchField - 0.5);
+    // Break up the repeat of the short wind ripples along the longer wave faces.
+    vec4 detail = texture2D(rippleMap, (windPoint + bend * .42 - drift * .73) * vec2(.87, .61));
     vec2 chop = texture2D(rippleMap, (windPoint + bend - drift * 0.51) * vec2(0.31, 0.17)).rg * 2.0 - 1.0;
     vec2 ripple = detail.rg * 2.0 - 1.0;
-    ripple += chop * (0.32 + 0.43 * smoothstep(3.0, 15.0, distanceToEye));
+    ripple += chop * (0.46 + 0.48 * smoothstep(3.0, 15.0, distanceToEye));
     #ifdef HIGH_QUALITY
       vec4 fine = texture2D(rippleMap, (windPoint - drift * 0.93).yx * vec2(1.87, 1.26));
       ripple += (fine.gr * 2.0 - 1.0) * 0.43;
     #endif
     vec2 microSlope = (ripple.x * wind + ripple.y * crosswind)
-      * (0.30 + 0.30 * catspaw) * breeze * (1.0 - smoothstep(18.0, 90.0, distanceToEye));
+      * (0.36 + 0.22 * catspaw) * breeze * (1.0 - smoothstep(28.0, 155.0, distanceToEye));
     vec3 normal = normalize(vWaterNormal - vec3(microSlope.x, 0.0, microSlope.y));
     float facing = clamp(dot(normal, view), 0.0, 1.0);
     float fresnel = F_Schlick(0.0204, 1.0, facing);
@@ -114,8 +115,8 @@ export const waterFragment = /* glsl */ `
     // A lull: smooth water mirrors more of the bright sky.
     colour = mix(colour, max(mix(horizon, sky, 0.75), horizon * 0.8) * 1.08, 0.34 * lull);
     float glint = smoothstep(0.08, 0.29, dot(normal.xz, view.xz));
-    colour += horizon * glint * glint * (0.11 + 0.69 * detail.b);
-    colour += vec3(0.04, 0.16, 0.16) * smoothstep(0.008, 0.09, vWaterPosition.y) * facing;
+    colour += horizon * glint * glint * (0.07 + 0.47 * detail.b);
+    colour += vec3(0.025, 0.054, 0.048) * smoothstep(0.008, 0.09, vWaterPosition.y) * facing;
 
     float shadow = getShadowMask();
     float halfAngle = max(0.0, dot(normal, normalize(sunDirection + view)));

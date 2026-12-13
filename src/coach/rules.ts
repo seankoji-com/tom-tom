@@ -53,9 +53,9 @@ export const coachRules: CoachRule[] = [
     when: s => !!dirtyAirLine(s),
     say: dirtyAirLine },
   { id: "sheet-in", priority: 70, cooldownS: 12, when: ({ boat }) => boat.trimState === "flapping",
-    say: "See the ribbon flick up? Pull the sheet in a little." },
+    say: "Telltale flicking up? Sheet on a touch." },
   { id: "ease", priority: 70, cooldownS: 12, when: ({ boat }) => boat.trimState === "tight",
-    say: "One ribbon is hanging down. Ease the sheet a little." },
+    say: "One telltale has dropped. Ease the sheet a touch." },
   { id: "after-tack", priority: 75, cooldownS: 10, when: (s, m) => s.tick - m.tackedAt < 5 * TICK_RATE,
     say: "Across on the new tack! Centre the rudder and settle on the windward side." },
   { id: "board-upwind", priority: 65, cooldownS: 20, when: s => slowBoardUp(s) && offWind(s) < 70,
@@ -66,7 +66,7 @@ export const coachRules: CoachRule[] = [
     boat.trimState === "drawing" && boat.sheetLoad > 0.16 && Math.abs(boat.heel) < 14 && boat.speed > 1.65,
     say: s => offWind(s) > 145 ? "Nice! The wind is pushing your sail from behind."
       : s.boat.speed * 1.944 >= 4.3 ? "Nice speed! Your sail bends the breeze. That creates lift and pulls you forward."
-      : "Nice! Both ribbons are streaming back. Sailors call them telltales." },
+      : "Both telltales are streaming aft. The sail’s drawing." },
 ];
 
 /** Call once after each sim tick. A condition must settle, clear and recur to earn another call. */

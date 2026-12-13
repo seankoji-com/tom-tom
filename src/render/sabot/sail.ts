@@ -81,7 +81,7 @@ interface Telltale {
 }
 
 export class Sail {
-  readonly mesh: Mesh;
+  readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
   readonly telltaleMesh: Mesh | null = null;
   private readonly geometry = new BufferGeometry();
   private readonly position: Float32Array;
@@ -224,7 +224,7 @@ export class Sail {
     this.tack = tack;
     this.snap *= Math.exp(-3.2 * dt);
     const breeze = boat.wind / 9;
-    const depthScale = (0.032 + 0.123 * this.fill) * (1 - 0.5 * this.flat);
+    const depthScale = (0.032 + 0.151 * this.fill) * (1 - 0.5 * this.flat);
     // The leech opens (twists off) as the sheet is eased, and stands up straight when overtrimmed.
     const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat));
     const luffAmp = (this.luffing * 0.12 + this.flogging * 0.065) * breeze;
@@ -243,7 +243,7 @@ export class Sail {
     for (let j = 0; j <= rows; j++) {
       const v = j / rows;
       const chord = chords[j];
-      const swell = 0.19 * Math.sin(puff - 3.7 * v) + 0.085 * Math.sin(1.73 * puff - 5.3 * v);
+      const swell = 0.22 * Math.sin(puff - 3.7 * v) + 0.085 * Math.sin(1.73 * puff - 5.3 * v);
       const refill = this.snap * Math.sin(5.8 * (1 - this.snap) - 1.7 * v);
       const belly = this.side * chord * depthScale * depth[j] * (1 + load * swell + 0.54 * refill);
       const angle = twist * v ** 1.3;

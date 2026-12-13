@@ -14,8 +14,7 @@ for (let deg = 0; deg <= 180; deg++) {
 export function bindWindSector(host: HTMLElement) {
   const dial = host.querySelector("svg")!, face = dial.querySelector("circle")!;
   const sector = document.createElementNS(dial.namespaceURI, "path");
-  sector.setAttribute("fill", "#f2bd37");
-  sector.setAttribute("fill-opacity", ".6");
+  sector.setAttribute("fill-opacity", ".85");
   face.after(sector);
   const radius = Number(face.getAttribute("r"));
   const point = (deg: number) => [radius * Math.sin(radians(deg)), -radius * Math.cos(radians(deg))].join(" ");
@@ -26,7 +25,11 @@ export function bindWindSector(host: HTMLElement) {
     const key = active ? name + side : "off";
     if (key === last) return;
     last = key;
-    const { from, to } = sectors.get(name)!;
+    const bounds = sectors.get(name)!;
+    // Head to wind and dead downwind each form a single sector across both tacks.
+    const from = bounds.from === 0 ? -bounds.to : bounds.from;
+    const to = bounds.to === 180 ? 360 - bounds.from : bounds.to;
+    sector.setAttribute("fill", name === "No-go zone" ? "#ff671b" : "#15cdad");
     sector.setAttribute("d", active ? "M0 0 L" + point(side * from) + " A" + radius + " " + radius +
       " 0 0 " + (side > 0 ? 1 : 0) + " " + point(side * to) + " Z" : "");
   };
