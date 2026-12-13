@@ -286,7 +286,6 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #result button{font-size:14px}
 }
 @media(max-width:460px){
-  #top{max-width:calc(100% - 109px)}
   #top .card:first-child{white-space:normal;overflow-wrap:anywhere;flex-shrink:1}
   #top .card:not(:first-child){flex-shrink:0;white-space:nowrap}
   /* Keep the start clock instead of the fleet count until the gun. */

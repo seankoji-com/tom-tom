@@ -9,6 +9,13 @@ export const TRAIL = 55;
 export const CLEAN_ANGLE = 15;
 const wingAngle = 90 - degrees(Math.atan(SLOPE));
 
+/** Keep legacy races unset and preserve every valid random draw exactly. */
+export function normaliseTrafficRoll(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const fraction = value - Math.floor(value);
+  return fraction === 1 ? 0 : fraction;
+}
+
 export interface Pass extends Point {
   kind: "Speedboat" | "Cruiser" | "RiverCat";
   leg: number;

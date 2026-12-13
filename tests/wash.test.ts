@@ -112,5 +112,8 @@ it("varies new crossings once per leg and leaves more water ahead than legacy re
   expect(quiet.lastPass).toBe(0);
   const old = opening().pass!, fresh = opening(.5).pass!;
   expect(fresh).toEqual(opening(.5).pass);
+  expect(opening(-.5).pass).toEqual(fresh);
+  expect(opening(1.5).pass).toEqual(fresh);
+  expect(opening(-.125).pass).toBeNull();
   expect(Math.hypot(fresh.x - old.x, fresh.z - old.z)).toBeCloseTo(6);
 });

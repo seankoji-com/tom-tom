@@ -16,7 +16,7 @@ import {
   type Rule,
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
-import { stepTraffic, type Pass } from "./wash";
+import { normaliseTrafficRoll, stepTraffic, type Pass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
 import { gustFactor, gustField, type GustField } from "./gusts";
 
@@ -57,6 +57,7 @@ export interface RaceEvent {
 export interface RaceOptions {
   /** Older ghosts sailed through marks. Replay their original path from the stored controls. */
   buoyContacts?: boolean;
+  /** One random draw per race. Older recordings omit it to keep their original crossings. */
   trafficRoll?: number;
   /** Decided once at launch, so replays and ghosts meet the same ferry. */
   riverCat?: boolean;
@@ -178,7 +179,7 @@ export function createRace({ player, startMode = "learn", series: saved, course:
   }
   return {
     mode: "sailing",
-    trafficRoll, riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
+    trafficRoll: normaliseTrafficRoll(trafficRoll), riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
     startMode,
     flags: { class: club, preparatory: false, recall: false },
     wind,

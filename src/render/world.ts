@@ -112,7 +112,9 @@ function northSydney() {
     const box = (y: number, w: number, h: number, colour: number) =>
       blocks.box(new Vector3(x, y, z), new Vector3(w, h, w * .78), .33, colour);
     box(height / 2, width, height, [0x526073, 0x727b88, 0x415369][i % 3]);
-    for (let y = 54; y < height; y += 8) box(y, width + .6, 1.6, 0xa2aab1);
+    // The ridge hides the lower floors. Keep a band on shorter towers too.
+    const firstBand = Math.min(54, height * .8);
+    for (let y = firstBand; y < height; y += 8) box(y, width + .6, 1.6, 0xa2aab1);
     box(height + 3, width * .56, 6, 0x677480);
     if (i === 5 || i === 9) box(height + 10, 1.3, 18, 0x627183);
   });

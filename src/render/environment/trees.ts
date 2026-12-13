@@ -149,7 +149,8 @@ export function createTrees(data: EnvironmentData, quality: Quality) {
   leaves.needsUpdate = true;
   material.addEventListener("dispose", () => leaves.dispose());
   const base = material.onBeforeCompile;
-  material.customProgramCacheKey = () => "river-foliage";
+  const baseKey = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => baseKey + "-river-foliage";
   material.onBeforeCompile = (shader, renderer) => {
     base.call(material, shader, renderer);
     shader.uniforms.leaves = { value: leaves };
