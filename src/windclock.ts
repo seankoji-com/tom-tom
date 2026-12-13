@@ -89,9 +89,9 @@ export function createWindClock(host: HTMLElement) {
   // The wind arrow turns with the no-go sector.
   draw("path", { d: "M0 -28 V-22 M-3 -25 L0 -22 L3 -25", stroke: "#052f54", "stroke-width": "2", fill: "none" });
   const font = { fill: "#052f54", "text-anchor": "middle", "font-weight": "950", "font-size": "10", y: "3" };
-  const breeze = draw("text", { ...font, "font-size": "9" });
+  const breeze = draw("text", { ...font, class: "breeze", "font-size": "9" });
   const compass = ["N","NE","E","SE","S","SW","W","NW"].map((name, i) => {
-    const tick = make("text", { ...font, "font-size": i % 2 ? "8" : "10" });
+    const tick = make("text", { ...font, class: "compass", "font-size": i % 2 ? "8" : "10" });
     tick.textContent = name;
     return tick;
   });

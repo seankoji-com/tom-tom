@@ -57,8 +57,8 @@ export interface RaceEvent {
 export interface RaceOptions {
   /** Older ghosts sailed through marks. Replay their original path from the stored controls. */
   buoyContacts?: boolean;
-  /** Decided once at launch, so replays and ghosts meet the same ferry. */
   trafficRoll?: number;
+  /** Decided once at launch, so replays and ghosts meet the same ferry. */
   riverCat?: boolean;
   player?: string;
   startMode?: StartMode;

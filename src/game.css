@@ -52,12 +52,10 @@ button:enabled:active{transform:translateY(3px) scale(.98)}
 .flag-x{background:linear-gradient(transparent 38%,#164886 38% 62%,transparent 62%),linear-gradient(90deg,#fff 41%,#164886 41% 59%,#fff 59%)}
 
 #windclock svg{display:block;width:100%;margin:auto}
-.windclock-name{font-size:14px;font-weight:950}
 .no-go .windclock-name{color:#b74011}
-#skills{top:245px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
+#skills{pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
 #skills svg{stroke:white}
 body.feel :is(#windclock,#bearing,#guide,#sail-guide){display:none!important}
-.feel #skills{top:82px}
 #bearing,#message{left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);width:max-content;text-align:center}
 #bearing{top:93px;background:#032f5bee;color:white;padding:8px 17px;font-size:16px;font-weight:900;border-radius:25px}
 #message{bottom:121px;background:var(--gold);padding:10px 20px;font-weight:950;font-size:18px;max-width:min(560px,92%);border:2px solid var(--ink);box-shadow:0 3px var(--ink)}
@@ -242,14 +240,14 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   :root{--gauge:clamp(1px,min(.09vw,.145vh),2.2px)}
   #top,#controls{padding:calc(11 * var(--gauge)) calc(6 * var(--gauge))}
   #top .value,#controls .value{font-size:calc(21 * var(--gauge))}
-  #top .label,#controls .label,#controls .keys,kbd,.windclock-name,#skills{font-size:calc(15 * var(--gauge))}
+  #top .label,#controls .label,#controls .keys,kbd,#skills{font-size:calc(15 * var(--gauge))}
   #top .card,#controls .card{padding-inline:calc(14 * var(--gauge))}
   #controls .card{min-width:calc(174 * var(--gauge));gap:calc(5 * var(--gauge))}
   #controls{bottom:calc(22 * var(--gauge))}
   .rudder{height:calc(10 * var(--gauge))}
   #rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
 
-  #skills,body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
+  body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
   body:not(.feel) #review-notes{max-height:calc(100% - 265px - 190 * var(--gauge))}
   #bearing{top:calc(28px + 68 * var(--gauge));font-size:calc(17 * var(--gauge))}
   #message{bottom:calc(132 * var(--gauge));font-size:calc(19 * var(--gauge));max-width:min(92%,calc(590 * var(--gauge)))}
@@ -262,8 +260,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #tools{right:8px;top:8px;gap:7px}
   .round{width:41px;height:41px;font-size:17px}
 
-  .windclock-name{font-size:12px}
-  #skills{right:8px;top:191px;padding:7px 9px;font-size:12px}
+  #skills{padding:7px 9px;font-size:12px}
   #bearing{top:72px;font-size:14px}
   #message,.touch #message{font-size:15px;padding:7px 14px}
 }
@@ -275,7 +272,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top #start-flags{top:calc(100% + 44px);font-size:12px;white-space:nowrap}
   #tools{gap:5px}
 
-  #skills{top:184px;font-size:0;border-radius:50%;padding:8px}
+  #skills{font-size:0;border-radius:50%;padding:8px}
   #skills svg{width:22px;height:22px}
   #bearing{top:145px;max-width:calc(100% - 185px);text-align:center;padding:6px 10px}
   #controls .card{min-width:0;padding:0 7px}
@@ -306,7 +303,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top .value{font-size:14px}
   #top .label{font-size:11px}
 
-  #skills{right:92px;top:60px;font-size:0}
+  #skills{font-size:0}
   #skills svg{width:20px;height:20px}
   #bearing{top:59px;font-size:12px;padding:6px 10px}
   .pads{--pad:44px}
@@ -449,8 +446,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 body:not(.docked) #speaker{display:none}
 body:not(.docked) #tools,#skills{top:calc(var(--edge) + var(--dial) + 10px)}
 body:not(.docked) #tools{right:var(--edge)}
-#pause{background:var(--panel);color:var(--ink);padding:8px 12px;font-size:14px;border-radius:18px}
-#skills{right:calc(var(--edge) + 78px)}
+#pause{background:var(--panel);color:var(--ink);padding:8px 12px;font-size:clamp(14px,1.2vw,22px);border-radius:18px}
+#skills{right:calc(var(--edge) + clamp(78px,5.8vw,114px))}
 body.feel #tools,.feel #skills{top:var(--edge)}
 @media(max-width:950px),(max-height:649px){
   :root{--dial:clamp(126px,19vw,164px);--edge:8px}
@@ -461,6 +458,9 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 }
 @media(max-width:690px),(max-height:550px){
   :root{--dial:108px}
+  #windclock{padding:1px}
+  #windclock .compass{font-size:12px}
+  #windclock .breeze{font-size:13px;letter-spacing:-.5px}
   #top #speed{font-size:20px}
   #top #speed-card{column-gap:3px;padding-inline:5px}
   #speed-card svg{width:38px}

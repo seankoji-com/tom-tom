@@ -262,7 +262,6 @@ export function syncHud(
     boardPad.setAttribute("aria-pressed", String(boat.boardRaised));
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
   }
-  // The artwork points down at 0°. Rotate it by the source bearing to show flow.
   windClock ??= createWindClock(byId("windclock"));
   windClock(boat);
   windSector ??= bindWindSector(byId("windclock"));

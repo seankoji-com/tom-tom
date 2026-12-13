@@ -103,6 +103,13 @@ function riverCat() {
   return new Mesh(b.build(), sceneryMaterial({ doubleSided: true }));
 }
 
+// Follow opposite halves of one continuous circuit outside the race marks.
+export function rowingPose(time: number, lane: number) {
+  const angle = time * .04 + lane * Math.PI / 2;
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  return { x: 30 + 105 * cos, z: -25 + 78 * sin, heading: Math.atan2(-105 * sin, 78 * cos) * 180 / Math.PI };
+}
+
 // A quad scull. All four seats share one hull mesh and eight instanced sculls.
 function quad(scene: Scene, strip: number) {
   const shell = new MeshBuilder(), oar = new MeshBuilder();
@@ -136,9 +143,9 @@ function quad(scene: Scene, strip: number) {
     crew.visible = visible;
     if (!visible) return;
     const phase = time * 2.9 + lane;
-    const along = (time * 3.8 + 138 + lane * 27) % 320 - 160;
-    toWorld(along, lane * 31 + along * .1, .025 * Math.sin(phase), crew.position);
-    crew.rotation.y = yawFor(84);
+    const pose = rowingPose(time, lane);
+    toWorld(pose.x, pose.z, .025 * Math.sin(phase), crew.position);
+    crew.rotation.y = yawFor(pose.heading);
     for (let i = 0; i < 8; i++) {
       const side = i % 2 ? 1 : -1;
       pivot.position.set(side * .79,.36,(Math.floor(i/2)-1.5)*1.36+.4);

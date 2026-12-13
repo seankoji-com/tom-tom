@@ -439,8 +439,9 @@ export const SHEET_TAIL: [number, number, number] = [0.04, floorAt(0.56) + 0.012
 /** Rudder blade, stock and tiller, built around the pintle axis at the origin. */
 export function buildRudder(timber = true) {
   const painted = new Bucket();
+  const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
   // Stock (timber cheeks) and the blade below it.
-  painted.add(new BoxGeometry(0.028, 0.46, 0.095), timber ? TIMBER : GRP, at(0, 0.21, 0.06), timber ? ATLAS.timber : ATLAS.white);
+  painted.add(new BoxGeometry(0.028, 0.46, 0.095), colour, at(0, 0.21, 0.06), map);
   const blade = grid(7, 5, (r, c) => {
     const down = r / 6;
     const y = 0.02 - 0.6 * down;
@@ -450,12 +451,12 @@ export function buildRudder(timber = true) {
     const thick = 0.011 * Math.sin(Math.PI * Math.min(1, s * 1.15)) + 0.002;
     return [thick, y, lead + chord * s, s, down];
   });
-  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), timber ? TIMBER : GRP, undefined, timber ? ATLAS.timber : ATLAS.white);
-  painted.add(blade, timber ? TIMBER : GRP, undefined, timber ? ATLAS.timber : ATLAS.white);
+  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), colour, undefined, map);
+  painted.add(blade, colour, undefined, map);
   // Tiller: runs forward over the transom from the head of the stock.
   painted.add(
     rod([0, TILLER_Y - 0.02, 0.06], [0, TILLER_Y, -TILLER_LEN], 0.019, 8, 0.014),
-    timber ? TIMBER : ALLOY, undefined, timber ? ATLAS.timber : ATLAS.white,
+    timber ? TIMBER : ALLOY, undefined, map,
   );
   return painted.build();
 }
@@ -463,6 +464,7 @@ export function buildRudder(timber = true) {
 /** Centreboard, with its top at the lowered position; lifted by moving the mesh up. */
 export function buildCentreboard(timber = true) {
   const painted = new Bucket();
+  const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
   const top = BOARD_TOP;
   const bottom = -0.68;
   const blade = grid(7, 5, (r, c) => {
@@ -473,9 +475,9 @@ export function buildCentreboard(timber = true) {
     const thick = 0.009 * Math.sin(Math.PI * Math.min(1, s * 1.1)) + 0.002;
     return [thick, y, BOARD_Z - 0.135 + chord * s, down * 3, s];
   });
-  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), timber ? TIMBER : GRP, undefined, timber ? ATLAS.timber : ATLAS.white);
-  painted.add(blade, timber ? TIMBER : GRP, undefined, timber ? ATLAS.timber : ATLAS.white);
-  painted.add(solidBox(BOARD_HEAD), timber ? TIMBER : GRP, solidAt(BOARD_HEAD), timber ? ATLAS.timber : ATLAS.white);
+  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), colour, undefined, map);
+  painted.add(blade, colour, undefined, map);
+  painted.add(solidBox(BOARD_HEAD), colour, solidAt(BOARD_HEAD), map);
   return painted.build();
 }
 
