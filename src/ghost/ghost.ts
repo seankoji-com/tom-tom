@@ -84,7 +84,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     view?.restart();
     // The ghost's sailor is posed for every tick of its race, as Tom Tom's is, so it is drawn the same at any
     // display rate: switched off as well, so that switched on again it is where it would have been.
-    run = best ? new Playback(best.events, { player: best.player, course, riverCat: best.riverCat },
+    run = best ? new Playback(best.events, { player: best.player, course, riverCat: best.riverCat, buoyContacts: best.buoyContacts ?? false },
       { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
     cpu = samples = 0;
     sync();
@@ -92,7 +92,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   reset();
   return {
     reset,
-    save(race: BestRace) { best = storeBest(best, race, undefined, key); },
+    save(race: BestRace) { best = storeBest(best, { ...race, buoyContacts: true }, undefined, key); },
     update(tick: number, visible: boolean, time: number, dt: number, heightAt: (x: number, z: number, time: number) => number) {
       if (!run || !view) return;
       view.group.visible = visible && enabled;

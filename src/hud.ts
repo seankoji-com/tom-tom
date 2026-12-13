@@ -1,3 +1,4 @@
+import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
 import { dirtyAirLine } from "./coach/rules";
@@ -184,6 +185,7 @@ export function syncHud(
   const lesson = challenge?.lesson;
   const coached = challenge?.coached ? challenge : undefined;
   const steps = coached?.course.steps ?? [];
+  drawMinimap(byId("minimap") as HTMLCanvasElement, state, !challenge);
   const prestart = !challenge && state.countdown > 0;
   byId("top").toggleAttribute("data-prestart", prestart);
   setText(byId("clock-label"), prestart ? "Starts in" : "Time");

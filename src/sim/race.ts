@@ -2,11 +2,12 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePosition, lapCourse, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
+  checkRaceProgress, coursePoint, coursePosition, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
+import { checkBuoy, hullImpact } from "./impact";
 import { difference } from "./math";
 import { fleetInput } from "./pilot";
 import {
@@ -54,6 +55,8 @@ export interface RaceEvent {
   protest?: { boat: number; rule: Rule };
 }
 export interface RaceOptions {
+  /** Older ghosts sailed through marks. Replay their original path from the stored controls. */
+  buoyContacts?: boolean;
   /** Decided once at launch, so replays and ghosts meet the same ferry. */
   riverCat?: boolean;
   player?: string;
@@ -107,6 +110,7 @@ export interface RaceState {
   /** Indexed by fleet position: Tom Tom, then rivals in entry order. */
   sailors: SailorRules[];
   encounters: Encounter[];
+  buoys: { x: number; z: number; radius: number }[];
   held: Set<Key>;
   announcement: string;
   announcementTime: number;
@@ -145,7 +149,7 @@ export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_T
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
 export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
 
-export function createRace({ player, startMode = "learn", series: saved, course: given, gusts = given !== PROTOTYPE_COURSE, riverCat = false }: RaceOptions = {}): RaceState {
+export function createRace({ player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts = given !== PROTOTYPE_COURSE, riverCat = false }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -187,6 +191,10 @@ export function createRace({ player, startMode = "learn", series: saved, course:
     rivals: boats.slice(1),
     sailors: boats.map(() => ({ recalled: false, tacking: false, penalty: null })),
     encounters,
+    buoys: !buoyContacts || course === PROTOTYPE_COURSE ? [] : [
+      ...[-1, 1].map(side => ({ ...coursePoint(startLine.along, side * startLine.halfWidth), radius: 0.315 })),
+      ...course.marks.map(mark => ({ ...markPoint(mark), radius: 0.475 })),
+    ],
     held: new Set(),
     announcement: "",
     announcementTime: 0,
@@ -411,6 +419,15 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
       pair.approach = { boats: [initialA, initialB], tick: state.tick };
     if (spacing > 2.55) pair.contacting = false;
   }
+  for (const boat of boats) {
+    // The two small floating start pins yield to the hull. The moored turning marks deflect it.
+    state.buoys.forEach((buoy, i) => checkBuoy(boat, buoy, buoy.radius, i, state.tick, i < 2));
+    const reaction = boat.impact;
+    if (reaction?.glareAt && state.tick - reaction.tick < 2 * TICK_RATE) {
+      reaction.glareAt.x = state.boat.x;
+      reaction.glareAt.z = state.boat.z;
+    }
+  }
   // Resolve chained pushes without charging a second foul once the hulls touch.
   for (let pass = 0; pass < 4; pass++) {
     let separated = false;
@@ -419,7 +436,10 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
       if (a.finished || b.finished) continue;
       const contact = capsuleContact(a, b);
       if (!contact) continue;
-      if (!pair.contacting) foul(state, pair, before, boats);
+      if (!pair.contacting) {
+        hullImpact(a, b, contact.normal, state.tick, pair.a === 0);
+        foul(state, pair, before, boats);
+      }
       separate(a, b, contact);
       separated = true;
     }
@@ -442,8 +462,6 @@ function foul(state: RaceState, pair: Encounter, before: readonly BoatFrame[], b
   const sailor = state.sailors[index];
   const alreadyTurning = sailor.penalty !== null;
   pair.contacting = true;
-  a.speed *= 0.88;
-  b.speed *= 0.88;
   if (alreadyTurning) return;
   const club = state.startMode === "club";
   if (club) sailor.penalty = { direction: 0, degrees: 0, cleared: false };

@@ -1,49 +1,54 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Vector3, type Scene,
+  Color, InstancedMesh, Matrix4, ShaderMaterial, PlaneGeometry, Vector3, type Scene,
 } from "three";
 import { GUST_RANGE, patchState, patchSum, type PatchState } from "../sim/gusts";
 import { windToward } from "./frame";
 import type { WaterFrame } from "./water";
 
 /** How many arrows drift over the water at once. */
-export const WIND_ARROWS = 240;
+export const WIND_ARROWS = 120;
 /** Metres per second the arrows drift for each knot of local breeze: slower than the air, so they can be read. */
 const DRIFT_PER_KNOT = 0.2;
 /** Height above still water. The chop is a few centimetres, so the arrows ride just clear of it. */
 const ARROW_HEIGHT = 0.22;
 
-/** A small open arrowhead with a fading tail, pointing along +x (downwind). */
-function arrowTexture() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d")!;
-  const fade = ctx.createLinearGradient(8, 0, 120, 0);
-  fade.addColorStop(0, "#ffffff00");
-  fade.addColorStop(0.6, "#ffffffa0");
-  fade.addColorStop(1, "#ffffff");
-  ctx.strokeStyle = fade;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(10, 32);
-  ctx.lineTo(116, 32);
-  ctx.moveTo(94, 14);
-  ctx.lineTo(117, 32);
-  ctx.lineTo(94, 50);
-  ctx.stroke();
-  return new CanvasTexture(canvas);
-}
-
-/**
- * Faint arrows drifting downwind just above the water all round the view: the breeze made visible. Each arrow
- * points the way the wind blows, and drifts, grows and brightens with the breeze where it is, gust and lull
- * patches included (src/sim/gusts.ts), so it agrees with the wind the boats sail in. One instanced draw call.
- */
+/** Two fine strands curl independently behind a steady open tip. The instance colour
+ * carries opacity and phase so each wisp moves differently in one draw call. */
 export function createWindArrows(scene: Scene) {
-  const material = new MeshBasicMaterial({
-    map: arrowTexture(), transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false, blending: AdditiveBlending,
+  const material = new ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false,
+    vertexShader: /* glsl */ `
+      varying vec2 point;
+      varying vec2 wisp;
+      void main() {
+        point = vec2(0.965 - uv.x, (uv.y - 0.5) * 0.25);
+        wisp = instanceColor.rg;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 point;
+      varying vec2 wisp;
+      float stroke(float d, float width) {
+        float aa = max(0.001, 0.55 * fwidth(d));
+        return 1. - smoothstep(width - aa, width + aa, abs(d));
+      }
+      void main() {
+        float x = point.x, y = point.y;
+        float p = 8. * x - wisp.y;
+        float curl = sin(3.2 * x) * 0.039;
+        float strand = y - curl * (sin(p) + 0.34 * sin(1.7 * p));
+        float split = strand - curl * 1.1 * sin(p * 1.32 + 1.);
+        float smoke = stroke(strand, 0.007) + 0.52 * stroke(split, 0.005)
+                    + 0.16 * stroke(strand, 0.022);
+        float tail = smoke * (1. - smoothstep(0.04, 0.94, x)) * smoothstep(-0.01, 0.01, x);
+        vec2 wing = vec2(0.105, 0.055);
+        vec2 q = vec2(x, abs(y));
+        float head = stroke(length(q - wing * clamp(dot(q, wing) / dot(wing, wing), 0., 1.)), 0.011);
+        gl_FragColor = vec4(0.78, 0.99, 1., wisp.x * max(head, min(0.86, tail)));
+        #include <colorspace_fragment>
+      }
+    `,
   });
   const mesh = new InstancedMesh(new PlaneGeometry(1, 0.5), material, WIND_ARROWS);
   mesh.frustumCulled = false;
@@ -51,11 +56,12 @@ export function createWindArrows(scene: Scene) {
   mesh.name = "wind-arrows";
   scene.add(mesh);
   // Start on a jittered grid in a unit square, so the arrows neither clump nor march in ranks.
-  const columns = 16;
+  const columns = 11;
   const arrows = Array.from({ length: WIND_ARROWS }, (_, i) => ({
-    x: ((i % columns) + 0.5 + 0.35 * Math.sin(i * 12.9898)) / columns,
-    z: (Math.floor(i / columns) + 0.5 + 0.35 * Math.cos(i * 78.233)) / Math.ceil(WIND_ARROWS / columns),
-    placed: false,
+    x: 0, z: 0,
+    u: ((i % columns) + 0.5 + 0.35 * Math.sin(i * 12.9898)) / columns,
+    v: (Math.floor(i / columns) + 0.5 + 0.35 * Math.cos(i * 78.233)) / Math.ceil(WIND_ARROWS / columns),
+    phase: i * 2.4, placed: false,
   }));
   let land: ((x: number, z: number) => boolean) | null = null;
   const states: PatchState[] = [];
@@ -82,17 +88,19 @@ export function createWindArrows(scene: Scene) {
       const flat = Math.hypot(look.x, look.z) || 1;
       const focusX = camera.position.x + (look.x / flat) * reach * Math.min(1, flat * 4);
       const focusZ = -(camera.position.z + (look.z / flat) * reach * Math.min(1, flat * 4));
+      // Keep the distribution even when switching between close and overhead cameras.
+      const rescale = span && (newSpan > span * 1.5 || newSpan < span / 1.5);
       span = newSpan;
-      const size = Math.min(3.2, Math.max(0.85, span / 48));
+      const size = Math.min(1.9, span / 48);
       if (gusts) patchState(gusts, raceSeconds, states);
       const step = still ? 0 : Math.min(dt, 0.25);
       travelled += wind.speed * DRIFT_PER_KNOT * step;
       mesh.count = 0;
       for (const arrow of arrows) {
         // Positions are kept in sim metres; the first frame lays the grid out over the square.
-        if (!arrow.placed) {
-          arrow.x = focusX + (arrow.x - 0.5) * span;
-          arrow.z = focusZ + (arrow.z - 0.5) * span;
+        if (!arrow.placed || rescale) {
+          arrow.x = focusX + (arrow.u - 0.5) * span;
+          arrow.z = focusZ + (arrow.v - 0.5) * span;
           arrow.placed = true;
         }
         const factor = gusts ? 1 + GUST_RANGE * patchSum(states, arrow.x, arrow.z) : 1;
@@ -106,11 +114,12 @@ export function createWindArrows(scene: Scene) {
         arrow.x = focusX + dx;
         arrow.z = focusZ + dz;
         if (land?.(arrow.x, arrow.z)) continue;
-        // Shrink to nothing toward the square's edge, so arrows wrap round out of sight.
+        // Fade out toward the square's edge, so arrows wrap round out of sight.
         const edge = Math.min(1, (span / 2 - Math.max(Math.abs(dx), Math.abs(dz))) / (span * 0.12));
         if (edge <= 0) continue;
         const strength = Math.min(1.6, Math.max(0.2, knots / 9));
-        const length = size * (0.55 + 0.45 * strength) * edge;
+        const length = size * (0.65 + 0.85 * strength);
+        arrow.phase += step * 4 * strength;
         centre.set(arrow.x, ARROW_HEIGHT, -arrow.z);
         // Lie along the breeze and turn round its axis toward the camera: the head always shows the wind's way.
         normal.subVectors(camera.position, centre);
@@ -118,8 +127,10 @@ export function createWindArrows(scene: Scene) {
         normal.crossVectors(toward, up);
         matrix.makeBasis(toward, up, normal).scale(scale.set(length, length * 0.5, 1));
         mesh.setMatrixAt(mesh.count, matrix.setPosition(centre));
-        // Additive: a brighter colour is a stronger arrow. Gusts glow, lulls fade.
-        mesh.setColorAt(mesh.count, colour.setScalar(Math.min(1, 0.35 + 0.5 * strength)));
+        const distance = camera.position.distanceTo(centre);
+        const haze = Math.max(0, Math.min(1, (height + 33 - distance) / 20));
+        const opacity = haze * edge * Math.min(0.88, 0.22 + 0.46 * strength);
+        mesh.setColorAt(mesh.count, colour.setRGB(opacity, arrow.phase, 0));
         mesh.count++;
       }
       mesh.instanceMatrix.needsUpdate = true;
@@ -128,7 +139,6 @@ export function createWindArrows(scene: Scene) {
     dispose() {
       scene.remove(mesh);
       mesh.geometry.dispose();
-      material.map?.dispose();
       material.dispose();
     },
   };

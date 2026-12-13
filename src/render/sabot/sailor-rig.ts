@@ -16,7 +16,7 @@ import { TICK, TICK_RATE } from "../../sim/race";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
 import {
-  boomDistance, boomSideSoon, boomSweepThreat, boomThreatAhead, capsizeProgress, capsizeRoll, glance, headCeiling, HELM_CROSSING,
+  boomDistance, boomSideSoon, boomSweepThreat, boomThreatAhead, capsizeProgress, capsizeRoll, glance, glare, headCeiling, HELM_CROSSING,
   inWater, rightHandSteers, seatPose, SEATED_WEIGHT,
   type Cockpit, type SeatInput, type SeatPose,
 } from "./sailor-pose";
@@ -352,11 +352,17 @@ export class SailorRig {
     const duck = this.duck;
     const swim = this.swim;
     const breath = 0.012 * Math.sin(time * 1.75 + this.phase);
+    const cross = glare(boat, this.tick);
     const turn = seat.facing * (1 - 0.3 * duck);
     const crossing = cockpit.crossing ?? HELM_CROSSING;
     const leanForward = lerp(seat.leanForward, crossing.pitch, duck) + breath + tuck;
     const leanOut = seat.leanOut * (1 - duck);
     facing.set(-side * Math.sin(turn), 0, -Math.cos(turn));
+    if (cross) {
+      const delta = cross.bearing + side * turn;
+      const twist = Math.atan2(Math.sin(delta), Math.cos(delta));
+      facing.applyAxisAngle(Y, -Math.max(-0.58, Math.min(0.58, twist)) * cross.weight * (1 - duck));
+    }
     outboard.set(side, 0, 0);
     up.set(0, Math.cos(leanForward) * Math.cos(leanOut), 0)
       .addScaledVector(facing, Math.sin(leanForward))
@@ -409,6 +415,10 @@ export class SailorRig {
       const bearing = radians(difference(bearingTo(boat.x, boat.z, raceTarget(boat)), boat.heading));
       lookWanted.set(Math.sin(bearing), -0.04, -Math.cos(bearing));
     } else lookWanted.set(sin * 0.25, 0.02, -1);
+    if (cross) {
+      const angle = cross.bearing + cross.shake;
+      lookWanted.normalize().lerp(v1.set(Math.sin(angle), -0.12, -Math.cos(angle)), cross.weight);
+    }
     lookWanted.normalize();
     // The eyes do the rest of the looking up: the head tips back only so far.
     lookWanted.y = Math.min(lookWanted.y, 0.2);

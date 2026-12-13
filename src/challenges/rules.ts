@@ -1,4 +1,5 @@
 import { giveWay, capsuleContact, between, dot } from "../sim/rules";
+import { hullImpact } from "../sim/impact";
 import { unit } from "../sim/math";
 import { crossed, heading, launch, offset, origin, timeStars, type Challenge, type Target } from "./course";
 import { steerToHeading, updateBoat } from "../sim/boat";
@@ -26,7 +27,11 @@ export const rules: Challenge = {
       check(i, { before }) {
         updateBoat(rival, steerToHeading(rival, rivalCourse), TICK, state.wind, false);
         const ruling = giveWay(boat, rival, [false, false]);
-        if (capsuleContact(boat, rival)) return { fail: "Boats touched! Ease the sheet earlier to give her room." };
+        const contact = capsuleContact(boat, rival);
+        if (contact) {
+          hullImpact(boat, rival, contact.normal, state.tick, true);
+          return { fail: "Boats touched! Ease the sheet earlier to give her room." };
+        }
         if (!crossed(before, boat, targets[i])) return;
         const behind = dot(between(boat, rival), unit(rivalCourse));
         if (ruling.rule !== 10 || ruling.boat !== 0 || behind < 1.6)

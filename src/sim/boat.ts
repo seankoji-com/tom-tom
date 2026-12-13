@@ -179,6 +179,9 @@ export interface WakePoint {
 }
 
 export interface Boat {
+  /** Most recent contact, in fixed simulation ticks. Normal points towards the object struck. */
+  impact?: { tick: number; strength: number; normal: Point; buoy?: number; glareAt?: Point };
+  touchingBuoy?: number;
   x: number;
   z: number;
   heading: number;

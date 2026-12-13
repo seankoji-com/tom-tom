@@ -125,6 +125,18 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
+#protest{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:16px 16px 16px 3px;
+  transform:translate(-15%,-100%) rotate(-6deg);font:23px/1 var(--display);color:white;background:#cc3424;
+  border:2px solid white;box-shadow:0 3px 0 var(--ink)}
+#protest svg{width:21px}
+#minimap{left:16px;top:clamp(138px,17vh,225px);width:clamp(164px,15vw,260px);height:auto;
+  border-radius:16px;background:#042f50dc;box-shadow:0 3px 0 #0533623d,0 5px 16px #07264730}
+.reviewing #minimap{display:none}
+@media(max-width:950px){#minimap{left:8px;top:112px;width:128px}}
+@media(max-width:690px){#minimap{top:136px;width:clamp(82px,24vw,110px);border-radius:10px}}
+@media(max-height:700px) and (orientation:portrait){#minimap{top:155px;width:82px}}
+@media(max-height:550px) and (orientation:landscape){#minimap{top:99px;width:88px;border-radius:10px}}
+@media(max-height:550px) and (max-width:690px) and (orientation:landscape){#minimap{top:95px;width:80px}#top #start-flags{left:92px}}
 #guide{position:fixed;pointer-events:none;filter:drop-shadow(0 2px 1px #002548);text-align:center;
   font:clamp(17px,2vw,34px)/1.1 var(--display);paint-order:stroke fill;-webkit-text-stroke:4px var(--ink)}
 #guide:not(:empty)::after{margin:0 auto 5px}

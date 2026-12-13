@@ -1,5 +1,5 @@
 import { CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh,
-  MeshStandardMaterial, Object3D, Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry,
+  MeshStandardMaterial, Object3D, Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace,
   type BufferGeometry, type Scene } from "three";
 import type { ChallengeRun } from "../challenges/runner";
 import { offset } from "../challenges/course";
@@ -39,7 +39,6 @@ export function createChallengeProps(scene: Scene, heightAt: (x: number, z: numb
   const caps = batch(new CylinderGeometry(0.55, 0.58, 0.27, 16), 0xffffff);
   const bands = batch(new CylinderGeometry(0.30, 0.34, 0.12, 16), 0xffffff);
   const lids = batch(new CircleGeometry(0.41, 16), 0xffefbc);
-  const rings = batch(new TorusGeometry(0.85, 0.055, 6, 32), 0xffdc38);
   const star = new Shape();
   for (let i = 0; i < 10; i++) {
     const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.12 : 0.27;
@@ -47,7 +46,7 @@ export function createChallengeProps(scene: Scene, heightAt: (x: number, z: numb
   }
   star.closePath();
   const stars = batch(new ShapeGeometry(star), 0xffdb42);
-  const batches = [balls, buoys, caps, bands, lids, rings, stars];
+  const batches = [balls, buoys, caps, bands, lids, stars];
   const stamp = new Object3D(), tint = new Color();
   let last: ChallengeRun | null = null, collected = 0, burstAt = -Infinity, burst: Point | undefined;
   return (run: ChallengeRun | null, time: number) => {
@@ -74,7 +73,6 @@ export function createChallengeProps(scene: Scene, heightAt: (x: number, z: numb
     for (let i = run.index; i < run.course.targets.length; i++) {
       const t = run.course.targets[i], active = i === run.index;
       const color = active ? 0xffcb27 : 0x46a6ae;
-      if (active && t.kind !== "gate") put(rings, t, 0.09, 0xffffff, Math.PI / 2, 0, 1 + 0.12 * Math.sin(time * 4));
       if (t.kind === "ball") put(balls, t, 0.18, active ? 0xffffff : 0x80ada5, 0, i + time * 0.25, active ? 1.18 : 0.86);
       else if (t.kind === "cap") {
         put(caps, t, 0.13, color);
