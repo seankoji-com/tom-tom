@@ -114,7 +114,7 @@
       </div>
       <p id="route-order"></p>
       <p><span id="start-tip"><strong>30 seconds to go!</strong> Cross the yellow line at the horn. </span> Keep orange buoys on your right.</p>
-      <p id="wash-tip"><strong>Spot the wash!</strong> Point your bow (the front) into the white waves to earn a star.</p>
+      <p id="wash-tip"><strong>Spot the wash!</strong> Point your bow (the front) into the white waves to earn a wash star.</p>
       <div><button id="brief-start" class="primary" autofocus>Start race</button><button id="brief-back">Back</button></div>
     </section>
   </dialog>
@@ -193,6 +193,7 @@
     <path d="m2 2 8 4m12-4-8 4M6 17q6-6 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
     <path d="M5 6h4v4H5zm10 0h4v4h-4z" fill="currentColor"/></svg>Oi!</div>
   <div id="guide" aria-hidden="true"></div>
+  <div id="countdown" class="hud" aria-hidden="true" hidden></div>
   <div id="bearing" class="hud card">Steer</div>
   <div id="message" role="status" class="hud card" hidden></div>
   <button id="view-toggle" class="hud" type="button" aria-pressed="false" aria-keyshortcuts="O">From above (O)</button>
@@ -256,6 +257,7 @@
 
   <div id="result" class="hud" hidden>
     <div class="card"><div class="trophy" aria-hidden="true">★</div><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
+      <ul id="skill-stars" hidden></ul><p id="stars-best" hidden></p>
       <p id="logbook"></p><table id="series-table" hidden></table>
       <button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
   </div>
@@ -273,6 +275,7 @@
     </div>
   </section>
 
+  <canvas id="confetti" aria-hidden="true"></canvas>
   <dialog id="river-dialog" aria-label="River skills ladder"></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -9,6 +9,8 @@ import { CLEAN_ANGLE, washTurn } from "./sim/wash";
 import { boatName, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
+import type { SkillStar } from "./replay/moments";
+import { starLine } from "./stars";
 import { createWindClock } from "./windclock";
 import type { ChallengeRun } from "./challenges/runner";
 import { lessonPrompt, lessonSteps } from "./challenges/first";
@@ -163,7 +165,34 @@ export interface HudExtras {
   savedRaces?: number;
   challenge?: ChallengeRun | null;
   clubLocked?: boolean;
-  logbook?: string;
+  /** The finish card's skill stars, top speed and one tip, once the race is over. */
+  debrief?: Debrief;
+}
+
+export interface Debrief {
+  stars: SkillStar[];
+  topSpeed?: number;
+  tip?: string;
+  /** The most stars earned on this course in this browser, this race included. */
+  bestStars?: number;
+}
+
+/**
+ * Says the capsize as a coach would: how a dinghy is righted, then how to stay up next time. The boat rights
+ * herself here, so the first line describes what the sailor is doing and never asks for a key that does nothing.
+ */
+function capsizeTip(tip: string) {
+  if (tip.includes(" capsized.")) return "Capsized! Hang on. Your sailor is pulling on the centreboard to right her.";
+  if (tip.startsWith("Back afloat.")) return "Back up! Next time, ease the sheet as she tips.";
+  return tip;
+}
+
+/** The last seconds before the horn as big numerals, then GO! as the fleet starts. Empty the rest of the time. */
+export function countdownText(state: RaceState) {
+  if (state.mode !== "sailing") return "";
+  if (state.countdown > 0) return state.countdown <= 5 ? String(Math.ceil(state.countdown)) : "";
+  // The race clock restarts at the horn. A boat called back for starting early is told that instead.
+  return state.boat.time < 1.2 && !state.boat.finished && !state.sailors[0].recalled ? "GO!" : "";
 }
 
 /** The leg Tom Tom is on: the start line, the next mark and the lap, or the finish. */
@@ -178,7 +207,7 @@ export function legText(boat: Boat) {
 }
 
 export function syncHud(
-  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, logbook }: HudExtras = {},
+  state: RaceState, cameraHeading: number, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, debrief }: HudExtras = {},
 ) {
   const { boat } = state;
   const club = state.startMode === "club";
@@ -285,6 +314,17 @@ export function syncHud(
       node.classList.toggle("lit", !!key && (node.dataset.key === key || node.textContent === symbol));
   }
   const message = byId("message");
+  if (!challenge) tip = capsizeTip(tip);
+  // Each numeral is a new element, so its pop plays once a second and never restarts between HUD updates.
+  const count = challenge ? "" : countdownText(state);
+  const countdown = byId("countdown");
+  if (countdown.dataset.count !== count) {
+    countdown.dataset.count = count;
+    countdown.hidden = !count;
+    const numeral = document.createElement("span");
+    numeral.textContent = count;
+    countdown.replaceChildren(numeral);
+  }
   if (!challenge && !club && state.mode === "sailing") {
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
     const rounded = /^(Top|Reach|Bottom|Wing) mark rounded\. (Lap (\d))?/.exec(tip);
@@ -321,11 +361,62 @@ export function syncHud(
       setText(byId("result-copy"), fmtTime(time) + (best !== null && time <= best ? " · Personal best" : best ? " · Best " + fmtTime(best) : ""));
       setText(byId("again"), controlNames("Race again (R)"));
     }
-    setText(byId("logbook"), (state.startTime !== null ? `Start · ${state.startTime.toFixed(1)} s after the horn\n` : "") +
-      (state.cleanCrossings ? `★ Bow-first crossings · ${state.cleanCrossings}\n` : "") + (logbook ?? ""));
+    // A win is gold, then silver and bronze; anything else keeps the club's blue.
+    result.dataset.place = boat.finished ? String(place) : "dnf";
+    // A Club result also carries the points table, so its star tiles take the compact layout.
+    result.classList.toggle("series", !!state.series);
+    // A menu drawn over the finish card updates the HUD without the debrief; what the card says stays as it was.
+    if (debrief) {
+      // The start and the sail's fill are on the stars; the logbook keeps what they don't say.
+      const facts = [
+        debrief.topSpeed !== undefined ? `Top speed ${debrief.topSpeed.toFixed(1)} kn` : "",
+        // The briefing promises a star for crossing a wash bow first. It is its own reward, apart from the three skills.
+        state.cleanCrossings ? `★ ${state.cleanCrossings} wash ${state.cleanCrossings === 1 ? "star" : "stars"}` : "",
+      ].filter(Boolean).join(" · ");
+      setText(byId("logbook"), facts + (debrief.tip ? (facts ? "\n" : "") + "Coach’s tip: " + debrief.tip : ""));
+      renderStars(state, debrief.stars, debrief.bestStars);
+    }
     renderSeries(state);
     result.hidden = false;
   } else result.hidden = true;
+}
+
+let starredResult: RaceState | undefined;
+/** The three skill stars under the placing. Drawn once per result, so each star's pop plays once. */
+function renderStars(state: RaceState, stars: SkillStar[], best?: number) {
+  if (starredResult === state) return;
+  starredResult = state;
+  const list = byId("skill-stars");
+  list.replaceChildren();
+  // A boat that didn't finish earned none; the placing already says so.
+  list.hidden = !stars.length || !state.boat.finished;
+  byId("stars-best").hidden = true;
+  if (list.hidden) return;
+  const earned = stars.filter(star => star.earned).length;
+  list.setAttribute("aria-label", `Skill stars: ${earned} of ${stars.length}`);
+  stars.forEach((star, i) => {
+    const item = document.createElement("li");
+    item.classList.toggle("earned", star.earned);
+    item.style.setProperty("--order", String(i));
+    const badge = document.createElement("span");
+    badge.className = "skill-badge";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = star.earned ? "★" : "☆";
+    const name = document.createElement("strong");
+    name.textContent = star.name;
+    const note = document.createElement("small");
+    note.textContent = star.note;
+    const spoken = document.createElement("span");
+    spoken.className = "sr-only";
+    spoken.textContent = star.earned ? "Star earned. " : "No star yet. ";
+    item.append(badge, spoken, name, note);
+    list.append(item);
+  });
+  const caption = byId("stars-best");
+  caption.hidden = best === undefined;
+  setText(caption, earned === stars.length ? "All three stars! A perfect race." :
+    best !== undefined && best > earned ? `Your best here is ${starLine(best)}. Race again for more.` :
+      "Race again to earn the missing " + (stars.length - earned === 1 ? "star." : "stars."));
 }
 
 /**

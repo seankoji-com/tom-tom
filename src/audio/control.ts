@@ -27,6 +27,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   const right = new Vector3();
   // One slot per rival; the fleet size changes between learn and club races.
   const positions: { distance: number; pan: number }[] = [];
+  const passing = { distance: 0, pan: 0 };
   let cpuMs = 0, frames = 0;
 
   function syncVolume() {
@@ -111,10 +112,18 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
         positions[i].distance = point.length();
         positions[i].pan = positions[i].distance ? point.dot(right) / positions[i].distance : 0;
       }
+      // The passing powerboat, so its engine is heard on the side it comes from and louder as it nears.
+      let traffic: typeof passing | null = null;
+      if (state.pass) {
+        toWorld(state.pass.x, state.pass.z, 0, point).sub(camera.position);
+        passing.distance = point.length();
+        passing.pan = passing.distance ? point.dot(right) / passing.distance : 0;
+        traffic = passing;
+      }
       // Direction the wind comes FROM, in Three space, against the listener's right ear.
       windToward(state.boat.from, point).negate();
       const windPan = point.dot(right);
-      const mix = mixRace(state, prev, positions, sternPan, windPan);
+      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic);
       prev = mix.next;
       levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);

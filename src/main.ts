@@ -1,6 +1,8 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
 import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
 import { brief } from "./briefing";
+import { createConfetti } from "./celebrate";
+import { saveStars } from "./stars";
 import { markPoint, PROTOTYPE_COURSE, SPRINT, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
@@ -26,10 +28,11 @@ import { kitTextures } from "./render/sabot/sailor-asset";
 import { createTraffic } from "./render/traffic";
 import { createSpray } from "./render/spray";
 import { createWindArrows } from "./render/wind-arrows";
+import { createGulls } from "./render/gulls";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import {
-  applyEvent, CLUB_RIVALS, createRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
+  applyEvent, CLUB_RIVALS, createRace, racePlace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
 import { raceLine } from "./render/marks";
@@ -116,6 +119,9 @@ const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
 let coach = new CoachMemory();
 let moments = new MomentLog(race);
+const confetti = createConfetti(document.querySelector<HTMLCanvasElement>("#confetti")!);
+/** The most skill stars earned on the course just raced, this race included; undefined for a scripted replay. */
+let courseStars: number | undefined;
 views.push(createBoatModel(fleetLivery(selected), quality, { player: true }));
 world.scene.add(views[0].group);
 /** Sail numbers/names of the rival models currently in the scene. */
@@ -226,6 +232,8 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   poseSailed();
   coach = new CoachMemory();
   moments = new MomentLog(race);
+  confetti.clear();
+  courseStars = undefined;
   best = loadTime();
   ghost.reset(race.boat.course);
   voice.clear();
@@ -365,6 +373,15 @@ function step() {
   moments.observe(race);
   const call = updateCoach(race, coach);
   if (call) voice.say(call.say);
+  // Crossing the finish line is the moment to celebrate, wherever Tom Tom placed: more paper for a podium.
+  if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null) {
+    const place = racePlace(race);
+    confetti.burst(Math.round((place === 1 ? 70 : place <= 3 ? 44 : 26) * (quality === "low" ? 0.6 : 1)));
+    // Scripted replays (the test hook) don't count towards the stars kept for a course.
+    if (!replaying) {
+      courseStars = saveStars(race.boat.course, race.startMode === "club", moments.stars(race).filter(star => star.earned).length);
+    }
+  }
   // Tom Tom crosses the finish. In a club race the race carries on while the fleet finishes,
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
@@ -416,6 +433,7 @@ const protest = document.querySelector<HTMLElement>("#protest")!;
 const guide = document.querySelector<HTMLElement>("#guide")!;
 const sailGuide = createSailGuide();
 const windArrows = createWindArrows(world.scene);
+const gulls = createGulls(world.scene);
 world.environment.ready.then((data) => windArrows.setLand((x, z) => data.ground(x, z) > -0.3), () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const projected = new Vector3();
@@ -562,6 +580,8 @@ function frame(now: number) {
   boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
   const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
+  // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
+  gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches);
   sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   for (const [index, bob] of world.markBobs.entries()) {
@@ -596,7 +616,8 @@ function frame(now: number) {
   hudClock += dt;
   if (!preview && hudClock > 0.075) {
     syncHud(shown, heading ?? overheadUp ?? chase.heading, best, {
-      coachLine: coach.active?.say, logbook: shown.mode === "finished" ? moments.summary() : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
+      coachLine: coach.active?.say,
+      debrief: shown.mode === "finished" ? { stars: moments.stars(race), ...moments.report(), bestStars: courseStars } : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club,
     });
     hudClock = 0;
   }
@@ -610,6 +631,8 @@ function raceAgain() {
 }
 document.getElementById("again")!.addEventListener("click", raceAgain);
 document.getElementById("watch")!.addEventListener("click", () => {
+  // The replay opens back at the start line: the finish's paper should not fall over it.
+  confetti.clear();
   jump = true;
   review.open(recorded, race.tick, moments.list(), moments.goTick, raceOptions);
   hudClock = Infinity;
@@ -641,6 +664,10 @@ declare global {
       replayRig: (events: InputEvent[]) => void;
       replayChallenge: (events: InputEvent[]) => void;
       ghost: typeof ghost.status;
+      /** The skill stars for the race being sailed, as the finish card shows them. */
+      stars: () => ReturnType<MomentLog["stars"]>;
+      /** Finish-line confetti: pieces in the air now and bursts fired since the page loaded. */
+      confetti: typeof confetti.status;
       recorded: () => InputEvent[];
       frames: () => number;
       audio: () => { state: AudioContextState; levels: Record<string, number>; cues: { tick: number; name: string }[] };
@@ -733,6 +760,8 @@ window.__tomtom = {
   replayRig: events => restart(events, { course: PROTOTYPE_COURSE, startMode: "learn" }),
   replayChallenge: events => ladder.retry(events),
   ghost: ghost.status,
+  stars: () => moments.stars(race),
+  confetti: confetti.status,
   recorded: () => [...recorded],
   frames: () => frames,
   audio: sound.status,

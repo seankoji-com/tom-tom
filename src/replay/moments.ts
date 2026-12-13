@@ -1,6 +1,7 @@
 import { capitalised, courseMark, lineCentre, markPoint } from "../sim/boat";
 import { bearingTo, difference } from "../sim/math";
 import { TICK_RATE, type RaceState } from "../sim/race";
+import { buoyContact } from "../sim/rules";
 
 export interface Moment { tick: number; label: string; note: string }
 
@@ -19,6 +20,23 @@ function speedNote({ boat }: RaceState) {
   return "The sail was drawing. Compare your heading and trim one second earlier.";
 }
 
+/**
+ * A skill star on the finish card. Stars reward how the race was sailed, not where it finished, so a sailor who
+ * comes last can still earn all three. `note` says what was done, or what to try for next time.
+ */
+export interface SkillStar { id: "start" | "trim" | "handling"; name: string; earned: boolean; note: string }
+/** Cross the line within this many seconds of the horn for the start star. */
+export const START_STAR_S = 3;
+/** Share of the race sailed with a full sail for the trim star. */
+export const TRIM_STAR = 0.75;
+/**
+ * Share of the race sailed flatter than FLAT_HEEL for the boat-handling star, which also needs no capsize and no
+ * bumped buoy. A 9-knot learn race rarely heels past 20°, so there the star turns on staying dry and clear of the
+ * buoys; the flat share starts to bite in the club series' stronger breeze.
+ */
+export const FLAT_STAR = 0.85;
+const FLAT_HEEL = 20;
+
 /** Observe the live race once. Keep the largest loss over a rolling second, in knots. */
 export class MomentLog {
   private events: Moment[] = [];
@@ -26,11 +44,52 @@ export class MomentLog {
   private speeds = new Float64Array(TICK_RATE);
   private samples = 0;
   private full = 0;
+  private flat = 0;
+  private capsizes = 0;
+  private bumps = 0;
+  /** The buoy the hull was against on the last tick observed, so one strike counts once. */
+  private touching?: number;
+  private closed = false;
+  /** True while the last tick observed was still counting down to the horn. */
+  private waiting = false;
   private peak = 0;
   summary() {
     if (!this.samples) return "";
     const highlight = `Top speed ${(this.peak * 1.944).toFixed(1)} kn · Sail full ${Math.round(100 * this.full / this.samples)}%`;
     return highlight + "\n" + (this.loss?.note ?? "Try following your wake in the replay.");
+  }
+  /** Top speed in knots and the coach's one tip for next time; null before the start. */
+  report() {
+    if (!this.samples) return null;
+    return { topSpeed: this.peak * 1.944, tip: this.loss?.note ?? "Try following your wake in the replay." };
+  }
+  /**
+   * The three skill stars for the race so far: a timed start, a full sail, and a boat kept dry, flat and clear of
+   * the buoys. Only a boat that finishes earns any, so sitting still with a full sail scores nothing.
+   */
+  stars(state: RaceState): SkillStar[] {
+    const start = state.startTime, home = state.boat.finished;
+    const share = (count: number) => this.samples ? count / this.samples : 0;
+    const percent = (count: number) => Math.round(100 * share(count));
+    // A near miss is rounded down, so the note never shows the target itself beside a star that was not earned.
+    const short = (count: number) => this.samples ? Math.floor(100 * count / this.samples) : 0;
+    const trim = share(this.full), flat = share(this.flat);
+    const handled = this.capsizes === 0 && this.bumps === 0 && flat >= FLAT_STAR;
+    const times = (count: number) => count === 1 ? "once" : count + " times";
+    return [
+      { id: "start", name: "Start", earned: home && start !== null && start <= START_STAR_S,
+        note: start === null ? "Cross between the yellow buoys to start"
+          : start <= START_STAR_S ? `Over the line ${start.toFixed(1)} s after the horn`
+            : `${start.toFixed(1)} s after the horn. Aim for under ${START_STAR_S} s` },
+      { id: "trim", name: "Sail trim", earned: home && trim >= TRIM_STAR,
+        note: trim >= TRIM_STAR ? `Sail full for ${percent(this.full)}% of the race`
+          : `Sail full ${short(this.full)}%. Keep both ribbons streaming for ${TRIM_STAR * 100}%` },
+      { id: "handling", name: "Boat handling", earned: home && handled,
+        note: handled ? "Stayed dry, flat and clear of the buoys"
+          : this.capsizes ? `Capsized ${times(this.capsizes)}. Ease the sheet when she tips`
+            : this.bumps ? `Bumped a buoy ${times(this.bumps)}. Leave more room as you turn`
+              : `Flat ${short(this.flat)}% of the race. Hike out to hold her level` },
+    ];
   }
   private largestLoss = 0;
   private previousTack: RaceState["boat"]["tack"];
@@ -45,15 +104,46 @@ export class MomentLog {
     this.previousPhase = initial.boat.phase;
     this.previousLeg = initial.boat.leg;
   }
+  /**
+   * Counts a capsize as it begins and a buoy as the hull first meets it. The hull's own contact is read, not the
+   * last knock, because a boat that touches a buoy and another hull on one tick keeps only the hull's knock.
+   */
+  private incidents({ boat }: RaceState) {
+    if (boat.recover > 0 && !this.recovering) this.capsizes++;
+    if (boat.touchingBuoy !== undefined && boat.touchingBuoy !== this.touching) this.bumps++;
+    this.touching = boat.touchingBuoy;
+  }
   observe(state: RaceState) {
     const { boat, tick } = state;
     if (state.countdown > 0) {
+      // A buoy leant on while waiting for the horn is forgiven; only bumps while racing count.
       this.previousTack = boat.tack;
       this.recovering = boat.recover > 0;
+      this.touching = boat.touchingBuoy;
+      this.waiting = true;
       return;
     }
-    if (boat.finished) return;
+    if (this.waiting) {
+      // The horn sounds at the end of the last waiting step, after the boats have moved: what happened in that
+      // step happened before the start, and is forgiven like the rest of the wait.
+      this.waiting = false;
+      this.recovering = boat.recover > 0;
+      this.touching = boat.touchingBuoy;
+    }
+    if (boat.finished) {
+      if (!this.closed) {
+        // A push can carry the boat over the line on the tick she capsizes or clips a pin: that tick still counts.
+        this.incidents(state);
+        // A boat that sails over the line is home before the sim looks at the buoys, so look at them here.
+        if (boat.touchingBuoy === undefined && state.buoys.some(buoy => buoyContact(boat, buoy, buoy.radius).depth > 0))
+          this.bumps++;
+      }
+      this.closed = true;
+      return;
+    }
     if (boat.recover <= 0 && boat.trimState === 'drawing') this.full++;
+    if (boat.recover <= 0 && Math.abs(boat.heel) < FLAT_HEEL) this.flat++;
+    this.incidents(state);
     this.peak = Math.max(this.peak, boat.speed);
     if (this.goTick === 0) this.goTick = tick;
     if (this.previousPhase === 0 && boat.phase === 1) {

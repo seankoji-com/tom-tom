@@ -16,6 +16,8 @@ export class AudioEngine {
   private readonly noise: AudioBuffer;
   private readonly voices: Record<keyof Mix["levels"], Voice>;
   private readonly rivals: { wash: Voice; luff: Voice; pan: AudioParam }[];
+  /** Where the passing powerboat's engine is heard, left to right. */
+  private readonly motorPan: AudioParam;
   private readonly targets = new WeakMap<AudioParam, number>();
   private readonly shots = new Set<AudioScheduledSourceNode>();
 
@@ -36,6 +38,9 @@ export class AudioEngine {
       fast = fast * 0.89 + white * 0.19;
       data[i] = 0.55 * white + slow + fast;
     }
+    const motorSide = ctx.createStereoPanner();
+    motorSide.connect(this.master);
+    this.motorPan = motorSide.pan;
     this.voices = {
       wind: this.voice(850, 0.48, 0.31, 0.12, this.windSide),
       wash: this.voice(2200, 0.56, 1.28, 0.25),
@@ -44,6 +49,7 @@ export class AudioEngine {
       luff: this.voice(1300, 0.72, 8.5, 0.97),
       rope: this.voice(2000, 1.15, 24, 0.46),
       creak: this.voice(340, 7.2, 19, 0.90),
+      motor: this.motor(motorSide),
     };
     this.rivals = Array.from({ length: low ? 1 : 3 }, (_, i) => {
       const panner = ctx.createStereoPanner();
@@ -89,6 +95,46 @@ export class AudioEngine {
     return voice;
   }
 
+  /**
+   * A powerboat engine: a buzzing note with a rumble an octave below, muffled as if heard across the water and
+   * pulsing at the engine's beat. One pitch control moves both notes, so each kind of boat has its own.
+   */
+  private motor(out: AudioNode): Voice {
+    const ctx = this.context;
+    const pitch = ctx.createConstantSource();
+    pitch.offset.value = 104;
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = "lowpass";
+    muffle.frequency.value = 620;
+    muffle.Q.value = 0.8;
+    const beat = ctx.createGain();
+    beat.gain.value = 0.78;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    for (const [type, octave, share] of [["sawtooth", 1, 0.5], ["square", 0.5, 0.34]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      // The oscillator's own frequency is zero; the shared pitch drives it.
+      osc.frequency.value = 0;
+      const tune = ctx.createGain();
+      tune.gain.value = octave;
+      pitch.connect(tune).connect(osc.frequency);
+      const part = ctx.createGain();
+      part.gain.value = share;
+      osc.connect(part).connect(muffle);
+      osc.start();
+    }
+    const lfo = ctx.createOscillator();
+    const depth = ctx.createGain();
+    lfo.frequency.value = 11.5;
+    depth.gain.value = 0.22;
+    lfo.connect(depth).connect(beat.gain);
+    muffle.connect(beat).connect(gain).connect(out);
+    pitch.start();
+    lfo.start();
+    return { level: gain.gain, hz: pitch.offset };
+  }
+
   private target(param: AudioParam, value: number, now: number, tolerance = 0.001) {
     const last = this.targets.get(param);
     if (last !== undefined && Math.abs(last - value) < tolerance && (value !== 0 || last === 0)) return;
@@ -123,6 +169,8 @@ export class AudioEngine {
     this.target(v.luff.hz, mix.clothHz, now, 2);
     this.target(v.luff.rate!, mix.flutterHz, now, 0.04);
     this.target(v.creak.hz, mix.creakHz, now, 1);
+    this.target(v.motor.hz, mix.motorHz, now, 1);
+    this.target(this.motorPan, mix.motorPan, now, 0.01);
     // A few rival voices go to the nearest boats; the fleet can be larger than the voice count.
     const nearest = [...mix.rivals].sort((a, b) => a.distance - b.distance);
     this.rivals.forEach((voice, i) => {
@@ -162,8 +210,42 @@ export class AudioEngine {
       osc.frequency.exponentialRampToValueAtTime(to, now + (horn ? 0.08 : duration));
       this.envelope(osc, osc, now, duration, horn ? 0.05 : 0.009, level * cue.strength, horn ? duration - 0.17 : 0);
     };
+    // A struck bell: the note, its octave and a faint twelfth, each dying away faster than the one below.
+    const bell = (hz: number, after: number, duration: number, level: number, type: OscillatorType = "sine") => {
+      for (const [partial, share, length] of [[1, 1, 1], [2, 0.3, 0.6], [3.01, 0.1, 0.35]]) {
+        const osc = this.context.createOscillator();
+        osc.type = type;
+        osc.frequency.value = hz * partial;
+        this.envelope(osc, osc, now + after, duration * length, 0.006, level * share * cue.strength);
+      }
+    };
     switch (cue.name) {
       case "countdown-pip": tone("sine", 630, 640, 0.17, 0.18); break;
+      // A rising fifth for a mark rounded; a quick sparkle up the chord for a star.
+      case "mark-chime":
+        bell(783.99, 0, 0.55, 0.12);
+        bell(1174.66, 0.11, 0.8, 0.12);
+        break;
+      case "star-chime":
+        bell(1318.51, 0, 0.3, 0.075);
+        bell(1567.98, 0.07, 0.3, 0.075);
+        bell(2093, 0.14, 0.7, 0.085);
+        break;
+      // After the finish horn has sounded: up the chord to the octave for a win, a shorter rise otherwise.
+      case "fanfare-win":
+        bell(523.25, 0.95, 0.22, 0.13, "triangle");
+        bell(659.25, 1.09, 0.22, 0.13, "triangle");
+        bell(783.99, 1.23, 0.22, 0.13, "triangle");
+        bell(1046.5, 1.37, 1.3, 0.14, "triangle");
+        bell(783.99, 1.37, 1.3, 0.07, "triangle");
+        bell(659.25, 1.37, 1.3, 0.06, "triangle");
+        break;
+      case "fanfare":
+        bell(392, 0.95, 0.22, 0.12, "triangle");
+        bell(523.25, 1.09, 0.22, 0.12, "triangle");
+        bell(659.25, 1.23, 0.95, 0.13, "triangle");
+        break;
+      case "gull": this.gull(now, cue.strength); break;
       case "rival-pip": tone("triangle", 510, 495, 0.25, 0.13); break;
       case "warning-horn":
       case "preparatory-horn":
@@ -210,14 +292,44 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * A silver gull somewhere off to one side: two to four cries, each a quick slide up and a longer fall, quiet
+   * and thinned so it sits behind the boat's own sounds.
+   */
+  private gull(now: number, strength: number) {
+    const ctx = this.context;
+    const side = ctx.createStereoPanner();
+    side.pan.value = Math.random() * 1.6 - 0.8;
+    side.connect(this.master);
+    const thin = ctx.createBiquadFilter();
+    thin.type = "bandpass";
+    thin.frequency.value = 1750;
+    thin.Q.value = 1.1;
+    thin.connect(side);
+    const cries = 2 + Math.floor(Math.random() * 3);
+    let at = now;
+    for (let i = 0; i < cries; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      const low = 1050 + Math.random() * 160, high = 1820 + Math.random() * 260;
+      osc.frequency.setValueAtTime(low, at);
+      osc.frequency.linearRampToValueAtTime(high, at + 0.07);
+      osc.frequency.exponentialRampToValueAtTime(low * 1.06, at + 0.27);
+      // Later cries fade, as a call does.
+      this.envelope(osc, osc, at, 0.29, 0.035, 0.05 * strength * (1 - i * 0.14), 0, thin);
+      if (i === cries - 1) osc.addEventListener("ended", () => { thin.disconnect(); side.disconnect(); });
+      at += 0.31 + Math.random() * 0.09;
+    }
+  }
+
   private envelope(source: AudioScheduledSourceNode, tail: AudioNode, now: number,
-    duration: number, attack: number, level: number, hold = 0) {
+    duration: number, attack: number, level: number, hold = 0, out: AudioNode = this.master) {
     const gain = this.context.createGain();
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(level, now + attack);
     if (hold) gain.gain.setValueAtTime(level, now + hold);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    tail.connect(gain).connect(this.master);
+    tail.connect(gain).connect(out);
     this.shots.add(source);
     source.onended = () => {
       this.shots.delete(source);
