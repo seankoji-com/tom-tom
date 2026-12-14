@@ -51,6 +51,7 @@ test("the first sail waits for each control, then offers a race with a real paus
   const waiting = await tick();
   await page.waitForTimeout(500);
   expect(await tick()).toBe(waiting);
+  await page.locator("#pause").click();
   await page.locator("#skills").click();
   await page.locator(".fleet-link", { hasText: "Spot the sail" }).click();
   await page.keyboard.press("r");
@@ -130,6 +131,7 @@ test("from a locked club series to a challenge briefing and back", async ({ page
   await page.getByRole("button", {name:"Set sail"}).click();
   await expect(page.locator("#race-stage")).toHaveText("Points of sail");
   await expect(page.locator("#pads-helm")).toBeVisible();
+  await page.locator("#pause").click();
   await page.locator("#skills").click();
   await page.getByRole("button", {name:"Back to race"}).click();
   await expect(page.locator("#race-stage")).toHaveText("Pre-start");

@@ -20,7 +20,7 @@ import { dragShare } from "./challenges/balance";
 
 const byId = (id: string) => document.getElementById(id)!;
 
-let windClock: ((boat: RaceState["boat"]) => void) | null = null;
+let windClock: ReturnType<typeof createWindClock> | null = null;
 let windSector: ReturnType<typeof bindWindSector> | undefined;
 const feelKey = "tom-tom-feel-mode";
 
@@ -236,7 +236,6 @@ export function syncHud(
   byId("class-flag").hidden = !state.flags.class;
   byId("p-flag").hidden = !state.flags.preparatory;
   byId("x-flag").hidden = !state.flags.recall;
-  byId("needle").setAttribute("transform", "rotate(" + (Math.min(1, boat.speed * 1.944 / 8) * 160 - 80) + " 32 31)");
   setText(byId("speed"), (boat.speed * 1.944).toFixed(1));
   byId("windclock").setAttribute("aria-label", "Wind from " + compassPoint(boat.from) + " " + bearingText(boat.from)
     + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from)));
@@ -263,7 +262,9 @@ export function syncHud(
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
   }
   windClock ??= createWindClock(byId("windclock"));
-  windClock(boat);
+  const ratio = windClock(boat, state.wind.responsive);
+  byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
+  byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));
   windSector(boat, true);
   const bearing = byId("bearing");

@@ -103,7 +103,6 @@
   <div id="tools">
     <button class="round" id="speaker" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M"><svg><use href="#sound"/></svg></button>
     <button class="round" id="settings" aria-label="Settings"><svg><use href="#gear"/></svg></button>
-    <button id="pause" aria-keyshortcuts="Escape">Menu</button>
   </div>
   <dialog id="briefing" aria-labelledby="brief-title">
     <div id="chart"></div>
@@ -149,7 +148,7 @@
         <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
       </dl>
     </details>
-    <div class="actions"><button id="resume" class="primary">Done</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
+    <div class="actions"><button id="resume" class="primary">Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -169,7 +168,7 @@
   </svg>
 
   <div id="top" class="hud">
-    <div class="card"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></div>
+    <button id="pause" class="card" aria-keyshortcuts="Escape" title="Pause sailing (Esc)" aria-label="Pause sailing"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></button>
     <div class="card"><span class="label" id="place-label">Place</span><span class="value" id="race-place">4 boats</span></div>
     <div class="card"><span class="label" id="clock-label">Time</span><span class="value" id="clock">0:00</span></div>
     <div class="card" id="speed-card"><svg viewBox="0 0 64 36" aria-hidden="true">
@@ -186,7 +185,6 @@
 
   <canvas id="minimap" class="hud" width="400" height="320" role="img" hidden></canvas>
   <div id="windclock" class="hud card" role="img" aria-label="Wind clock: points of sail"></div>
-  <button id="skills" class="hud" aria-label="River ladder"><svg><use href="#flag"/></svg>River ladder</button>
 
   <div id="protest" class="hud" aria-hidden="true" hidden><svg viewBox="0 0 24 20" aria-hidden="true">
     <path d="m2 2 8 4m12-4-8 4M6 17q6-6 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>

@@ -1,6 +1,6 @@
 // Sailing model ported from the 2D prototype (Tom-Tom-Harbour.html lines 256-483).
-// Coefficients are deliberately unchanged; tests/parity.test.ts compares against
-// the verbatim prototype copy. Change numbers here only with a matching parity update.
+// The archived one-mark race retains its original polar for tests/parity.test.ts.
+import { polarDrive } from "./polar";
 import type { FleetBoat } from "./fleet";
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
@@ -470,8 +470,8 @@ export function moveSheet(boat: Boat, command: number, dt: number) {
   boat.sheet = clamp(boat.sheet + command * rate * dt, 0, 1);
 }
 
-export function sailForWind(boat: Boat, offWind: number, wind: { speed: number }, dt: number) {
-  const pointOfSail = clamp((offWind - 40) / 32, 0, 1) * (1 - 0.38 * clamp((offWind - 104) / 76, 0, 1));
+export function sailForWind(boat: Boat, offWind: number, wind: { speed: number }, dt: number,
+  pointOfSail = polarDrive(offWind, wind.speed)) {
   const trimError = boat.sheet - sheetForWind(offWind);
   const eased = clamp((trimError - 0.035) / 0.34, 0, 1);
   const overtrimmed = clamp((-trimError - 0.08) / 0.33, 0, 1);
@@ -555,12 +555,19 @@ function settle(boat: Boat) {
 }
 
 /**
- * Speed lost to fore-and-aft trim, as a factor (1 = none). Slow boats want the sailor forward to lift the
+ * Ideal fore-and-aft position. Slow boats want the sailor forward to lift the
  * transom clear; fast ones want the weight aft to keep the bow up.
  */
+export function idealFore(speed: number) {
+  return mix(0.36, -0.23, clamp((speed - 1.7) / 1.25, 0, 1));
+}
+
 export function trimDrag(fore: number, speed: number) {
-  const bestFore = mix(0.36, -0.23, clamp((speed - 1.7) / 1.25, 0, 1));
-  return 1 - 0.16 * Math.max(0, Math.abs(fore - bestFore) - 0.25);
+  return 1 - 0.16 * Math.max(0, Math.abs(fore - idealFore(speed)) - 0.25);
+}
+
+export function heelEfficiency(heel: number) {
+  return 1 - 0.55 * clamp((Math.abs(heel) - 13) / 40, 0, 1);
 }
 
 /** Advances one boat by dt seconds. Returns an announcement, or "" when nothing happened. */
@@ -589,7 +596,12 @@ export function updateBoat(
   boat.board = approach(boat.board, Number(boat.boardRaised), 4.8, dt);
   const apparent = difference(boat.from, boat.heading);
   const offWind = Math.abs(apparent);
-  const sail = sailForWind(boat, offWind, wind, dt);
+  // Only the archived one-mark race follows the original drive law.
+  // Lessons reuse its layout but manage their own progress.
+  const legacy = trackProgress && boat.course === PROTOTYPE_COURSE
+    ? clamp((offWind - 40) / 32, 0, 1) * (1 - 0.38 * clamp((offWind - 104) / 76, 0, 1))
+    : undefined;
+  const sail = sailForWind(boat, offWind, wind, dt, legacy);
   const leeward = apparent < 0 ? 1 : -1;
   boat.boom = approach(boat.boom, leeward * boomAngle(boat.sheet), boat.sheetLoad < 0.15 ? 2.4 : 4.8, dt);
   // A responsive (lesson) wind scales heel and speed with its strength; race winds multiply by exactly 1.
@@ -597,7 +609,7 @@ export function updateBoat(
   const windHeel = leeward * sail.pressure * 15 * (wind.responsive ? strength ** 1.5 : 1);
   const heelTarget = input.neutral && !input.lean ? 0 : windHeel + boat.weight * 33;
   boat.heel = approach(boat.heel, heelTarget, 2.4, dt);
-  boat.drive = sail.drive * (1 - 0.55 * clamp((Math.abs(boat.heel) - 13) / 40, 0, 1));
+  boat.drive = sail.drive * heelEfficiency(boat.heel);
   const lessDrag = 0.25 * boat.board * clamp((offWind - 110) / 50, 0, 1);
   const targetSpeed = 0.16 + boat.drive * (2.35 + lessDrag) * trimDrag(boat.fore, boat.speed) * (boat.entry?.pace ?? 1) *
     (wind.responsive ? strength ** 0.5 : 1);

@@ -276,7 +276,10 @@ export function bindLadder(hooks: {
     osc.start(now); osc.stop(now + 0.15);
   }
   openButton.onclick = showMenu;
-  document.querySelector<HTMLButtonElement>("#skills")!.onclick = showMenu;
+  document.querySelector<HTMLButtonElement>("#skills")!.onclick = () => {
+    document.querySelector<HTMLDialogElement>("#options")!.close();
+    showMenu();
+  };
   document.querySelector<HTMLButtonElement>("#first")!.onclick = () => launch(firstSail);
   dialog.addEventListener("cancel", e => {
     e.preventDefault();

@@ -208,7 +208,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 #top #speed-card{background:#d4f8f0;border:0;border-radius:10px;padding-block:3px;margin-block:-3px}
 
 #top #speed{font-size:clamp(32px,min(3.7vw,5vh),78px);line-height:.83;color:#006154}
-#top #speed-card.fast{background:#ffdf54}
+#top #speed-card.full-speed{background:#ffdf54}
 #top #speed-card.fast :is(.label,#speed){color:#072f59}
 @media(prefers-reduced-motion:no-preference){
   #boat-drive.fast :is(text,#pace-stars),#speed-card.fast #speed{animation:speed-pop .55s ease-out;transform-origin:center;transform-box:fill-box}
@@ -482,4 +482,47 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   .coached #view-toggle{right:106px}
   body:not(.docked,.feel) #tools{top:103px}
   body:not(.feel) #skills{top:103px}
+}
+
+/* One rounded binnacle, with open water below the port side. */
+#top #pause{pointer-events:auto;border:0;text-align:left;align-self:stretch;cursor:pointer}
+#top #pause .label:after{content:"  Ⅱ";font-size:.72em;color:#537287}
+#options #skills{position:static;font-size:inherit;border-radius:16px}
+#windclock{background:#fffdf7;box-shadow:0 3px 5px #10365333}
+#windclock .goal,#windclock .speedo{display:none}
+#windclock .gleam{filter:drop-shadow(0 0 .6px #ff8800) drop-shadow(0 0 1.4px #ffe200)}
+#windclock.perfect .active-bearing{fill:url(#gold)}
+#windclock.no-go .active-bearing{fill-opacity:.3}
+#windclock .dial-boom.gleam path{stroke:#ffda26}
+#windclock .sail-force.gleam{fill:#ffdb31}
+#windclock .speedo.gleam .hand{stroke:#ed8300}
+#windclock .sector-speed,#windclock .breeze{paint-order:stroke;stroke:#ffffff70;stroke-width:.55px}
+#windclock .wisps{animation:breeze-flow 2.6s linear infinite}
+#windclock .glint{animation:gleam 1.6s ease-in-out infinite}
+@keyframes breeze-flow{to{transform:translateY(18px)}}
+@keyframes gleam{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){#windclock .glint,#windclock .wisps{animation:none}}
+@media(min-width:960px) and (min-height:540px){
+  :root{--dial:min(20vw,35vh,400px)}
+  body:not(.feel) #top #speed-card{display:none}
+  #windclock{font-size:calc(var(--dial) / 16);isolation:isolate;padding:.22em;top:.5em;right:.5em}
+  #windclock .instruments{position:absolute;z-index:-1;right:50%;top:0;width:24.3em;height:9em;background:#fffdf7;
+    border-radius:1.45em 0 0 1.45em;display:grid;grid-template-columns:7.25em 8.6em;grid-template-rows:2.25em 2.9em 2.9em;
+    padding:.5em .45em;box-shadow:-3px 3px 4px #10365323;text-align:left}
+  #windclock .instruments:after{content:"";position:absolute;left:100%;top:0;background:#fffdf7;width:8em;height:8em;border-radius:0 100% 0 0;z-index:-1}
+  #windclock .speedo{display:block;grid-column:1;grid-row:1/4;align-self:center}
+  #windclock .speedo text{fill:#103650;text-anchor:middle;font-weight:950}
+  .speedo.gleam .sweep{stroke:#ffbe00}
+  #windclock .windclock-name{position:static;grid-column:2;padding:0;text-align:center;background:none;box-shadow:none;
+    font-size:1.27em;border-radius:0;border-bottom:1px solid #c7dce4}
+  #windclock .goal{display:grid;grid-template-columns:1.7em auto;grid-column:2;align-content:center;font-size:.92em;line-height:1.15;color:#0e3459}
+  .goal:before{content:"☆";grid-row:1/3;font-size:1.5em;align-self:center;color:#6686a3}
+  .goal small{grid-column:2;font-size:.84em;color:#41637c}
+  #windclock .goal.gleam{background:linear-gradient(115deg,#ffcc39,#fff9c9 38%,#ffdc55);border-radius:.7em;filter:none;margin:.18em 0}
+  .goal.gleam:before{content:"★";color:#ffc400;-webkit-text-stroke:1px #ce6400;text-align:center}
+}
+@media(max-width:959px),(max-height:539px){
+  #windclock .sector-speed,#windclock .wisps{display:none}
+  #windclock .compass{font-size:8px}
+  #windclock .breeze{font-size:10px}
 }
