@@ -249,6 +249,14 @@ function measureShadows(boats: RaceBoat[], from: number, club: boolean) {
   });
 }
 
+/** Steady gain above hull drift after updateBoat's approach and the two
+ * local wind corrections below. Solve x = gain * (decay*x + 1-decay). */
+export function localSpeedScale(gust: number, shadow: number) {
+  const gain = (1 - shadow * 0.48 * TICK) * (1 + (gust - 1) * 0.6 * TICK);
+  const decay = Math.exp(-1.18 * TICK);
+  return gain * (1 - decay) / (1 - gain * decay);
+}
+
 function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: ReturnType<typeof boatFrame>,
   input: BoatInput, dt: number, club: boolean) {
   const shadow = boat.windShadow;

@@ -51,10 +51,12 @@ test("the first sail waits for each control, then offers a race with a real paus
   const waiting = await tick();
   await page.waitForTimeout(500);
   expect(await tick()).toBe(waiting);
+  await page.locator("#pause").click();
+  await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
   await page.locator("#skills").click();
-  await page.locator(".fleet-link", { hasText: "Spot the sail" }).click();
+  await page.locator(".fleet-link", { hasText: "Coach lessons" }).click();
   await page.keyboard.press("r");
-  await expect(page.locator(".fleet-choices")).toBeVisible();
+  await expect(page.locator("#lesson-cards")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#river-dialog")).toBeHidden();
   await expect(page.locator("#race-stage")).toHaveText("Straighten");
@@ -130,44 +132,29 @@ test("from a locked club series to a challenge briefing and back", async ({ page
   await page.getByRole("button", {name:"Set sail"}).click();
   await expect(page.locator("#race-stage")).toHaveText("Points of sail");
   await expect(page.locator("#pads-helm")).toBeVisible();
+  await page.locator("#pause").click();
   await page.locator("#skills").click();
   await page.getByRole("button", {name:"Back to race"}).click();
   await expect(page.locator("#race-stage")).toHaveText("Pre-start");
 });
 
-test("spot all ten club sails without starting the race or changing ladder stars", async ({ page }, info) => {
+test("Coach lessons keeps the river banner and leaves the race and stars alone", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?quality=" + info.project.name + "&touch=1");
   await expect(page.locator("#ladder-open")).toHaveAccessibleName("River ladder, 0 stars");
   await page.locator("#ladder-open").click();
-  await page.locator(".fleet-link", { hasText: "Spot the sail" }).click();
+  await page.locator(".fleet-link", { hasText: "Coach lessons" }).click();
   const dialog = page.locator("#river-dialog");
-  const seen = new Set<string>();
-  for (let i = 0; i < 10; i++) {
-    const heading = await dialog.locator("h1").innerText();
-    expect(heading).toMatch(/^Find sail \d{4}$/);
-    const number = heading.slice(-4);
-    seen.add(number);
-    const cards = dialog.locator(".fleet-choices button");
-    await expect(cards).toHaveCount(3);
-    const pictures = cards.locator("img");
-    await pictures.evaluateAll(nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
-    const sails = await pictures.evaluateAll(nodes => nodes.map(node => (node as HTMLImageElement).alt));
-    expect(new Set(sails).size).toBe(3);
-    if (!i) {
-      const wrong = cards.nth(sails.findIndex(label => label !== "Sail " + number));
-      await wrong.click();
-      await expect(wrong).toBeDisabled();
-      await expect(dialog.getByRole("status").last()).toContainText("Look for " + number);
-    }
-    const answer = dialog.getByRole("button", { name: "Sail " + number, exact: true });
-    await answer.click();
-    await expect(dialog.locator(".found")).toContainText(number);
-    if (i < 9) await dialog.getByRole("button", { name: "Next sail" }).click();
-  }
-  expect(seen.size).toBe(10);
-  await expect(dialog).toContainText("You found all 10!");
+  await expect(dialog.locator("#lesson-cards")).toBeVisible();
   await dialog.getByRole("button", { name: "River ladder" }).click();
+  await expect(dialog.locator(".fleet-link")).toHaveCount(1);
+  await expect(dialog.locator(".fleet-link")).toHaveCSS("background-image", /fleet\/river\.jpg/);
+  await expect(dialog).not.toContainText("Spot the sail");
+  expect((await page.request.get("/fleet/river.jpg")).headers()["content-type"]).toMatch(/^image\/jpeg/);
+  for (const sail of [1477, 1490, 1585, 7014, 7021, 7043, 7081, 7115, 7116, 7123]) {
+    const response = await page.request.get("/fleet/" + sail + ".jpg");
+    expect(response.headers()["content-type"]).not.toMatch(/^image\//);
+  }
   await expect(dialog.locator("output")).toHaveText("★ 0 / 18");
   await expect(dialog.locator("#river-cards button:disabled")).toHaveCount(5);
   expect(await page.evaluate(() => window.__tomtom.state().tick)).toBe(0);

@@ -133,6 +133,72 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
 });
 
+test("short desktop and phone keep the dial and pause menu readable", async ({ page }, info) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await expect(page.locator("#pause")).toHaveAccessibleName(/^Leg (Pre-start|Start line) Pause sailing$/i);
+  await expect(page.locator("#windclock")).toHaveAccessibleName(/kn.*%/);
+  await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "7px");
+  await page.screenshot({ path: ".artifacts/screens/short-panel.png" });
+  await page.locator("#pause").click();
+  for (const [width, height] of [[960, 540], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#skills")).toBeVisible();
+    await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
+    await page.screenshot({ path: ".artifacts/screens/pause-" + width + ".png", animations: "disabled" });
+  }
+});
+
+test("ideal trim lights the boom and easing clears the cue", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await page.evaluate(() => {
+    const race = window.__tomtom.state();
+    race.countdown = 0;
+    Object.assign(race.boat, { heading: 120, sheet: .51, steer: 0 });
+  });
+  // Hold the speed through each HUD refresh, independent of rendering speed.
+  const speed = await page.evaluateHandle(() => {
+    const control = { value: 2.35, frame: 0 };
+    function hold() {
+      window.__tomtom.state().boat.speed = control.value;
+      control.frame = requestAnimationFrame(hold);
+    }
+    hold();
+    return control;
+  });
+  const boom = page.locator("#windclock .dial-boom");
+  await expect(boom).toHaveAttribute("stroke", "#ffbe00", { timeout: 15000 });
+  await expect(boom.locator("circle")).toBeVisible();
+  await expect(page.locator(".sail-force")).toHaveClass(/gleam/);
+  await expect(page.locator(".trim-goal")).toHaveClass(/gleam/);
+  await expect(page.locator("#windclock .sector-speed")).toHaveCount(11);
+  await expect(page.locator("#windclock .speedo")).toBeVisible();
+  await expect(page.locator("#skills")).toBeHidden();
+
+  // Both trim goals can be met below top speed. Check the rendered fill, since
+  // the gold override comes from CSS rather than the SVG presentation attribute.
+  const clip = await page.locator("#windclock .polar").getAttribute("clip-path");
+  expect(clip).toMatch(/^url\(#windclock-\d+-sail-profile\)$/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveAttribute("clip-path", clip!);
+  await expect(page.locator(".balance-goal")).toHaveClass(/gleam/);
+  await expect(page.locator(".speedo")).not.toHaveClass(/gleam/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", "rgb(96, 73, 197)");
+  await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-panel.png" });
+  await page.locator("#windclock").screenshot({ path: ".artifacts/screens/ideal-trim.png" });
+  await speed.evaluate(control => { control.value = 2.65; });
+  await expect(page.locator(".speedo")).toHaveClass(/gleam/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", /url\(.*#windclock-\d+-gold/);
+  await speed.evaluate(control => cancelAnimationFrame(control.frame));
+  await page.keyboard.down("ArrowDown");
+  await expect(boom).toHaveAttribute("stroke", "#0f304a");
+  await page.keyboard.up("ArrowDown");
+  await expect(boom.locator("circle")).toBeHidden();
+  await expect(page.locator(".sail-force")).not.toHaveClass(/gleam/);
+  await expect(page.locator(".trim-goal")).not.toHaveClass(/gleam/);
+});
+
 test("wind trails agree with the instruments on either tack", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
@@ -225,9 +291,10 @@ test("Q and E turn the view while the wind clock stays bow-up", async ({ page },
   const label = await dial.locator(".windclock-name").boundingBox();
   expect(face!.width).toBeGreaterThan(175);
   expect(label!.x + label!.width).toBeLessThan(face!.x + face!.width / 2);
-  await expect(dial.locator("svg > text")).toHaveText(["N","NE","E","SE","S","SW","W","NW"]);
-  await expect(dial.locator("g text")).toHaveText(/\d+ kn/);
-  await expect(dial.locator("circle + path")).toHaveAttribute("d", /^M/);
+  await expect(dial.locator(".compass")).toHaveText(["N","NE","E","SE","S","SW","W","NW"]);
+  await expect(dial.locator(".breeze")).toHaveText(/\d+ kn/);
+  await expect(dial.locator(".active-bearing")).toHaveAttribute("d", /^M/);
+  await expect(dial.locator('[id$="-sail-profile"] path')).toHaveAttribute("d", /^M0 0 L/);
   const trim = await page.locator(".trim").boundingBox();
   expect(trim!.height).toBeGreaterThan(130);
   const helm = await page.locator("#controls").boundingBox();

@@ -67,7 +67,7 @@ Made up, and flagged in the data where it matters:
 
 ## Photo references
 
-The owner supplied the photos from the club and the water. The 3D models use them as references. Spot the sail uses face-free crops of ten sails and the view from the boat shed in `public/fleet/`. The source photos and their metadata stay out of the game.
+The owner supplied the photos from the club and the water. The 3D models use them as references. The Coach lessons banner uses the owner’s view from the boat shed.
 
 The mid-river photo informed the afternoon water, tree colours and details on the moored yachts. It stays out of the game.
 
@@ -75,7 +75,7 @@ The following photos served as modelling references only.
 
 - [LC12ftSSC Clubhouse 01](https://commons.wikimedia.org/wiki/File:LC12ftSSC_Clubhouse_01.jpg) and [Longueville Wharf](https://commons.wikimedia.org/wiki/File:LonguevilleWharf.JPG) on Wikimedia Commons.
 
-`public/lane-cove-river-view.jpg`, the far-bank plate from the 2D prototype, stays in the repository for history. The game no longer loads it.
+The start screen uses `public/lane-cove-river-view.jpg`, a generated view of Lane Cove based on the owner’s photos.
 
 ## Rebuilding the assets
 

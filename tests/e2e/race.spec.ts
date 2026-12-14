@@ -103,7 +103,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
     "Finished!",
   ]);
   // Same script, same fixed-step sim, gusts included: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(316.513112, 5);
+  expect(result.finishTime).toBeCloseTo(328.412666, 5);
   await expect(page.locator("#result")).toBeVisible();
   // The finish is celebrated once, and the card shows the three skill stars this sailor earned and one tip.
   expect((await page.evaluate(() => window.__tomtom.confetti())).bursts).toBe(1);
@@ -113,7 +113,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
   await expect(page.locator("#skill-stars li small")).toHaveText([
     /^Over the line \d\.\d s after the horn$/, /^Sail full for \d+% of the race$/, "Stayed dry, flat and clear of the buoys",
   ]);
-  await expect(page.locator("#logbook")).toContainText("Top speed 4.9 kn");
+  await expect(page.locator("#logbook")).toContainText("Top speed 4.7 kn");
   await expect(page.locator("#logbook")).toContainText("Coach’s tip: ");
   // A scripted replay isn't the player's own race, so it leaves the course's saved stars alone.
   await expect(page.locator("#stars-best")).toBeHidden();
@@ -153,7 +153,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
     "Go", "Over early", "You're back behind the line", "Started",
     "Top mark rounded", "Reach mark rounded", "Bottom mark rounded", "Wing mark rounded", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(410.272792, 5);
+  expect(result.finishTime).toBeCloseTo(340.940472, 5);
   expect(result.results?.[0]).toHaveLength(6);
   expect(result.results?.[0].every(time => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();

@@ -6,7 +6,7 @@ import { courseHeading, courseMark, coursePosition, roundings, sheetForWind, sta
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn } from "./sim/wash";
-import { boatName, racePlace, type RaceState } from "./sim/race";
+import { boatName, localSpeedScale, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import type { SkillStar } from "./replay/moments";
@@ -20,7 +20,7 @@ import { dragShare } from "./challenges/balance";
 
 const byId = (id: string) => document.getElementById(id)!;
 
-let windClock: ((boat: RaceState["boat"]) => void) | null = null;
+let windClock: ReturnType<typeof createWindClock> | null = null;
 let windSector: ReturnType<typeof bindWindSector> | undefined;
 const feelKey = "tom-tom-feel-mode";
 
@@ -236,10 +236,9 @@ export function syncHud(
   byId("class-flag").hidden = !state.flags.class;
   byId("p-flag").hidden = !state.flags.preparatory;
   byId("x-flag").hidden = !state.flags.recall;
-  byId("needle").setAttribute("transform", "rotate(" + (Math.min(1, boat.speed * 1.944 / 8) * 160 - 80) + " 32 31)");
   setText(byId("speed"), (boat.speed * 1.944).toFixed(1));
-  byId("windclock").setAttribute("aria-label", "Wind from " + compassPoint(boat.from) + " " + bearingText(boat.from)
-    + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from)));
+  const windDescription = "Wind from " + compassPoint(boat.from) + " " + bearingText(boat.from)
+    + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from));
   setText(byId("tack"), (boat.tack === "port" ? "Port" : "Starboard") + " tack");
   byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
   // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
@@ -263,7 +262,12 @@ export function syncHud(
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
   }
   windClock ??= createWindClock(byId("windclock"));
-  windClock(boat);
+  // Recover the gust at the last physics step from the displayed local breeze.
+  const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
+  const scale = localSpeedScale(gust, boat.windShadow);
+  const ratio = windClock(boat, state.wind.responsive, scale, windDescription);
+  byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
+  byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));
   windSector(boat, true);
   const bearing = byId("bearing");

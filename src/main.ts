@@ -330,6 +330,7 @@ function pause() {
   document.querySelector("#resume")!.textContent = docked ? "Done" : "Keep sailing";
   document.querySelector("#retry")!.textContent = ladder.run ? "Retry" : "Restart race";
   document.querySelector<HTMLElement>("#course-map")!.hidden = docked || !!ladder.run || !!review.state || race.boat.finished;
+  document.querySelector<HTMLElement>("#skills")!.hidden = docked || !!review.state;
   optionsPanel.showModal();
 }
 function home() {

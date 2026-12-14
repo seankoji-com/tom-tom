@@ -62,7 +62,7 @@ function keepClearOfMark(boat: Boat, heading: number) {
   const abeam = dot(toMark, unit(boat.heading + 90));
   // At full speed the boat needs several metres to turn. Start bearing away before the
   // buoy is in reach, including when avoiding another boat overrides the rounding target.
-  if (ahead <= 0 || ahead > 1.5 + 1.35 * boat.speed || Math.abs(abeam) >= 1.9) return heading;
+  if (ahead <= 0 || ahead > 2.25 + 1.35 * boat.speed || Math.abs(abeam) >= 1.9) return heading;
   const turn = abeam > 0 ? -1 : 1;
   if (difference(heading, boat.heading) * turn >= 45) return heading;
   const escape = boat.heading + turn * 65;

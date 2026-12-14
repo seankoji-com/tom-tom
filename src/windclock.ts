@@ -1,11 +1,21 @@
 // Wind clock: the points-of-sail diagram sailors learn on, drawn live in the HUD.
 // The bow stays up; the orange wedge is the no-go zone; the boat sits at its
-// real angle to the wind, with its boom and a dashed "where the boom should be" line.
+// real angle to the wind, with the actual and ideal boom angles.
 // Pure geometry lives in pointOfSail()/windClockPose() so it can be unit-tested.
-import { boomAngle, sheetForWind, type Boat } from "./sim/boat";
+import {
+  boomAngle,
+  idealFore,
+  heelEfficiency,
+  sheetForWind,
+  steadyWind,
+  trimDrag,
+  windwardSide,
+  type Boat,
+} from "./sim/boat";
 import { degrees, difference } from "./sim/math";
+import { fastestReach, polarDrive } from "./sim/polar";
 
-/** Matches the sim: the sail gives no drive below 40° and reports "into wind" below 43°. */
+/** The sail gives no drive inside this angle. */
 export const NO_GO_DEG = 43;
 
 const NAMES: readonly [number, string][] = [
@@ -34,6 +44,7 @@ export interface WindClockPose {
   idealBoomDeg: number;
   name: string;
   inNoGo: boolean;
+  trimmed: boolean;
 }
 
 export function windClockPose(boat: Pick<Boat, "heading" | "from" | "boom">): WindClockPose {
@@ -41,10 +52,13 @@ export function windClockPose(boat: Pick<Boat, "heading" | "from" | "boom">): Wi
   const offWind = Math.abs(boatDeg);
   // Same leeward side rule as the sim: wind over port → boom to starboard.
   const leeward = difference(boat.from, boat.heading) < 0 ? 1 : -1;
+  const boomDeg = degrees(boat.boom);
+  const idealBoomDeg = leeward * degrees(boomAngle(sheetForWind(offWind)));
   return {
     boatDeg,
-    boomDeg: degrees(boat.boom),
-    idealBoomDeg: leeward * degrees(boomAngle(sheetForWind(offWind))),
+    boomDeg,
+    idealBoomDeg,
+    trimmed: offWind > NO_GO_DEG && Math.abs(boomDeg - idealBoomDeg) <= 2,
     name: pointOfSail(offWind),
     inNoGo: offWind < NO_GO_DEG,
   };
@@ -52,13 +66,59 @@ export function windClockPose(boat: Pick<Boat, "heading" | "from" | "boom">): Wi
 
 const SVG = "http://www.w3.org/2000/svg";
 
-function arcPath(radius: number, fromDeg: number, toDeg: number) {
-  const point = (deg: number) => {
-    const rad = (deg * Math.PI) / 180;
-    return `${(Math.sin(rad) * radius).toFixed(2)} ${(-Math.cos(rad) * radius).toFixed(2)}`;
-  };
-  return `M0 0 L${point(fromDeg)} A${radius} ${radius} 0 0 1 ${point(toDeg)} Z`;
+// Board lift reduces drag only when running off the breeze.
+function relativeDrive(angle: number, knots: number, board: number) {
+  const bonus = 0.25 * board * Math.max(0, Math.min(1, (Math.abs(angle) - 110) / 50));
+  return (polarDrive(angle, knots) * (2.35 + bonus)) / 2.35;
 }
+
+export function speedFraction(speed: number, strength: number, pace: number) {
+  const ratio = speed / (0.16 + 2.35 * Math.sqrt(strength) * pace);
+  // The simulation approaches its target asymptotically.
+  return ratio >= 0.9999 ? 1 : Math.max(0, ratio);
+}
+
+// Compare headings with the sail drawing and the same amount of hike
+// to windward on each tack. The outer rim always represents a flat boat.
+export function crewProfile(knots: number, hike: number, fore: number, responsive: boolean, board = 0, pace = 1) {
+  const strength = responsive ? Math.min(1.8, Math.max(0.3, knots / steadyWind.speed)) : 1;
+  return (angle: number) => {
+    const drive = polarDrive(angle, knots);
+    const heel = drive * 15 * strength ** 1.5 - hike * 33;
+    const available = relativeDrive(angle, knots, board) * heelEfficiency(heel);
+    // Fore-and-aft drag depends on speed. Iterate to the settled trim.
+    let fraction = available;
+    for (let i = 0; i < 5; i++) {
+      fraction = available * trimDrag(fore, 0.16 + 2.35 * fraction * Math.sqrt(strength) * pace);
+    }
+    return fraction;
+  };
+}
+
+// Sample each tack from the no-go boundary to the stern. Include the
+// exact peak even when the wind puts it between whole degrees.
+export function profilePath(knots: number, fraction = (a: number) => polarDrive(a, knots)) {
+  const peak = fastestReach(knots);
+  const half = [];
+  for (let angle = NO_GO_DEG; angle <= 180; angle++) {
+    half.push(angle);
+    if (angle < peak && peak < angle + 1) half.push(peak);
+  }
+  const angles = half.concat(
+    half
+      .slice(0, -1)
+      .reverse()
+      .map((a) => -a),
+  );
+  const points = angles.map((a) => {
+    const r = 22 + 28 * fraction(a);
+    const rad = (a * Math.PI) / 180;
+    return (r * Math.sin(rad)).toFixed(3) + " " + (-r * Math.cos(rad)).toFixed(3);
+  });
+  return "M0 0 L" + points.join(" L") + " Z";
+}
+
+let clockSerial = 0;
 
 /** Builds the dial inside `host` and returns an updater. */
 export function createWindClock(host: HTMLElement) {
@@ -71,53 +131,253 @@ export function createWindClock(host: HTMLElement) {
     parent.appendChild(node);
     return node;
   };
+  // SVG paint and clipping references resolve against the whole document.
+  const prefix = `windclock-${++clockSerial}-`;
+  const paint = (name: string) => `url(#${prefix}${name})`;
+  svg.style.setProperty("--bearing-gold", paint("gold"));
+  const defs = make("defs", {});
+  defs.innerHTML = `
+    <clipPath id="${prefix}sail-profile"><path/></clipPath>
+    <clipPath id="${prefix}wind-disc"><circle r="50"/></clipPath>
+    <radialGradient id="${prefix}sea"><stop stop-color="#effffa"/><stop offset="1" stop-color="#45caaf"/></radialGradient>
+    <radialGradient id="${prefix}mist"><stop stop-color="white"/><stop offset=".55" stop-color="#f8fcff" stop-opacity=".94"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="${prefix}gold" x2=".4" y2="1"><stop stop-color="#ff9000"/><stop offset=".23" stop-color="#ffdb00"/><stop offset=".36" stop-color="#fffed9"/><stop offset=".5" stop-color="#ffdf00"/><stop offset="1" stop-color="#ff9b00"/></linearGradient>
+    <linearGradient id="${prefix}lift"><stop stop-color="#ef3121"/><stop offset="1" stop-color="#ef3121" stop-opacity="0"/></linearGradient>
+    <pattern id="${prefix}wisps" width="14" height="18" patternUnits="userSpaceOnUse"><path fill="none" stroke="#9c4b04" stroke-width=".45" opacity=".36"/></pattern>`;
+  const profile = defs.querySelector(`#${prefix}sail-profile path`)!;
+  const wisp = defs.querySelector(`#${prefix}wisps path`)!;
+  make("circle", { r: "64", fill: "#fffdf6", stroke: "#103650", "stroke-width": "1" });
   const face = make("g", {});
-  const draw = (tag: string, attrs: Record<string,string>) => make(tag, attrs, face);
-  draw("circle", { r: "50", fill: "rgba(255,255,255,.55)", stroke: "#0f2430", "stroke-opacity": ".25" });
-  draw("path", { d: arcPath(50, -NO_GO_DEG, NO_GO_DEG), fill: "#f08a24", "fill-opacity": ".55" });
-  // Spokes at the points-of-sail boundaries, both tacks.
-  for (const deg of [55, 80, 110, 150, 170]) {
-    for (const side of [-1, 1]) {
-      const rad = (side * deg * Math.PI) / 180;
-      draw("line", {
-        x1: (Math.sin(rad) * 40).toFixed(2), y1: (-Math.cos(rad) * 40).toFixed(2),
-        x2: (Math.sin(rad) * 50).toFixed(2), y2: (-Math.cos(rad) * 50).toFixed(2),
-        stroke: "#0f2430", "stroke-opacity": ".3", "stroke-width": "1",
+  const draw = (tag: string, attrs: Record<string, string>) => make(tag, attrs, face);
+  draw("circle", { r: "50", fill: "#ffd18c", class: "wind-disc" });
+  const flow = draw("g", { "clip-path": paint("wind-disc") });
+  make("rect", { x: "-50", y: "-70", width: "100", height: "140", fill: paint("wisps"), class: "wisps" }, flow);
+  const optimum = draw("path", { fill: "#d8faed" });
+  draw("path", { class: "polar", d: "M-50 -50H50V50H-50Z", fill: paint("sea"), "clip-path": paint("sail-profile") });
+  draw("circle", { r: "32", fill: paint("mist") });
+  const font = { fill: "#103650", "text-anchor": "middle", "font-weight": "900", y: "1.6", "font-size": "4.8" };
+  const slices: { a: number; b: number; mid: number; label: Element }[] = [];
+  for (const [a, b] of [
+    [43, 55],
+    [55, 80],
+    [80, 110],
+    [110, 150],
+    [150, 170],
+    [170, 190],
+  ]) {
+    for (const sign of [1, -1]) {
+      const transform = "rotate(" + a * sign + ")";
+      draw("path", { d: "M0 -22V-50", transform, stroke: "#fff", "stroke-width": ".5" });
+      draw("path", {
+        d: "M0 0V-22",
+        transform,
+        stroke: "#37667b",
+        "stroke-opacity": ".23",
+        "stroke-width": ".45",
+        "stroke-dasharray": "1.5 1.5",
       });
+      if (a === 170 && sign < 0) continue;
+      const mid = ((a + b) * sign) / 2;
+      const label = draw("text", { ...font, class: "sector-speed" });
+      slices.push({ a, b, mid, label });
     }
   }
-  // The wind arrow turns with the no-go sector.
-  draw("path", { d: "M0 -28 V-22 M-3 -25 L0 -22 L3 -25", stroke: "#052f54", "stroke-width": "2", fill: "none" });
-  const font = { fill: "#052f54", "text-anchor": "middle", "font-weight": "950", "font-size": "10", y: "3" };
-  const breeze = draw("text", { ...font, class: "breeze", "font-size": "9" });
-  const compass = ["N","NE","E","SE","S","SW","W","NW"].map((name, i) => {
-    const tick = make("text", { ...font, class: "compass", "font-size": i % 2 ? "8" : "10" });
+  const breeze = draw("text", { ...font, class: "breeze", "font-size": "7", fill: "#753600", y: "2.5" });
+  const rim = make("g", {});
+  for (let i = 0; i < 360; i += 5)
+    make(
+      "path",
+      {
+        d: "M0 -63v" + (i % 15 ? 1.7 : 3.2),
+        stroke: "#103650",
+        "stroke-width": i % 15 ? ".3" : ".65",
+        transform: "rotate(" + i + ")",
+      },
+      rim,
+    );
+  ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((name, i) => {
+    const tick = make(
+      "text",
+      {
+        ...font,
+        class: "compass",
+        fill: i ? "#103650" : "#d53238",
+        transform: "rotate(" + i * 45 + ") translate(0 -55)",
+      },
+      rim,
+    );
     tick.textContent = name;
-    return tick;
   });
-  const boatGroup = make("g", {});
-  make("path", { d: "M0 -22 C7 -16 8 6 6 18 L-6 18 C-8 6 -7 -16 0 -22 Z", fill: "#fff", stroke: "#0f2430", "stroke-width": "1.5" }, boatGroup);
-  const ideal = make("line", { x1: "0", y1: "-8", x2: "0", y2: "18", stroke: "#2f8f5b", "stroke-width": "2.5", "stroke-dasharray": "3 3" }, boatGroup);
-  const boom = make("line", { x1: "0", y1: "-8", x2: "0", y2: "18", stroke: "#0f2430", "stroke-width": "3", "stroke-linecap": "round" }, boatGroup);
+  make("path", { d: "M-2 -64H2L0 -59Z", fill: "#d53238" }, rim);
+  const bearing = make("circle", { r: "1.8", fill: "#006c55", stroke: "#fff", "stroke-width": ".7" });
+  const hullShape = "M0 -16 Q8 -9 5 13H-5Q-8 -9 0 -16Z";
+  const hull = make("path", { d: hullShape, fill: "#e5eff288", stroke: "#9dbac8", "stroke-width": ".9" });
+  const liftGradient = defs.querySelector(`#${prefix}lift`)!;
+  const lift = make("path", { d: hullShape, fill: "none", stroke: paint("lift"), "stroke-width": "1.4" });
+  const blade = make("path", {
+    d: "M-1.5 13H1.5L.4 20H-.4Z",
+    fill: "#ed8540",
+    stroke: "#a65420",
+    "stroke-width": ".5",
+  });
+  const ideal = make("path", {
+    d: "M0 0V20",
+    stroke: "#008668",
+    "stroke-width": "1.7",
+    "stroke-linecap": "round",
+  });
+  const force = make("path", { class: "sail-force", d: "M-.8 0V-12H-2L0 -16L2 -12H.8V0Z" });
+  const boom = make("g", { class: "dial-boom" });
+  make("path", { d: "M0 0V19", "stroke-width": "2.2", "stroke-linecap": "round" }, boom);
+  const tip = make("circle", { cy: "19", r: "1.6", fill: "white", "stroke-width": "1" }, boom);
+  make("circle", { r: "1.7", fill: "#103650" });
+  const cap = make("g", { class: "sailor-cap", stroke: "#fff", "stroke-width": ".65" });
+  cap.innerHTML =
+    '<path d="M-4 1Q-4 -4 0 -4Q4 -4 4 1L7 2Q7 3 4 3L-4 2Z"/><path d="M-3 1Q1 0 4 1M0 -4Q2 -2 1 0" fill="none" stroke-width=".44"/>';
+  const glint = make("path", { class: "glint", d: "M0 -3Q0 0 2.5 0Q0 0 0 3Q0 0 -2.5 0Q0 0 0 -3", fill: "white" });
   host.appendChild(svg);
-  const label = document.createElement("div");
-  label.className = "windclock-name";
-  host.appendChild(label);
-
-  return (boat: Boat) => {
+  const panel = document.createElement("div");
+  panel.className = "instruments";
+  panel.innerHTML = `<div class="windclock-name"></div>
+    <div class="goal balance-goal"><b>Boat flat</b><small></small></div>
+    <div class="goal trim-goal"><b>Trim ideal</b><small></small></div>
+    <div class="speedo"><svg viewBox="-36 -36 72 66">
+    <path d="M-28 10A30 30 0 1 1 28 10" stroke="#dce9ec" stroke-width="5" fill="none"/>
+    <path class="sweep" d="M-28 10A30 30 0 1 1 28 10" stroke="#009d87" stroke-width="5" pathLength="100" fill="none" stroke-linecap="round"/>
+    <path class="hand" d="M0 0V-24" stroke="#103650" stroke-width="2.3" stroke-linecap="round"/><circle r="3" fill="#103650"/>
+    <text y="16" font-size="14"></text><text y="25" font-size="7"></text></svg></div>`;
+  host.appendChild(panel);
+  const name = panel.querySelector(".windclock-name")!;
+  const balance = panel.querySelector(".balance-goal")!;
+  const trim = panel.querySelector(".trim-goal")!;
+  const gauge = panel.querySelector(".speedo")!;
+  const hand = gauge.querySelector(".hand")!,
+    sweep = gauge.querySelector(".sweep")!;
+  const balanceHint = balance.querySelector("small")!;
+  const trimHint = trim.querySelector("small")!;
+  const [reading, percent] = Array.from(gauge.querySelectorAll("text"));
+  const set = (el: Element, value: string) => {
+    if (el.textContent !== value) el.textContent = value;
+  };
+  const glow = (el: Element, on: boolean) => el.classList.toggle("gleam", on);
+  let lastProfile = "",
+    lastWind = "";
+  return (boat: Boat, responsive = false, scale = 1, description = "") => {
+    const knots = Math.round(boat.wind * 10) / 10;
+    const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
+    const fore = Math.round(boat.fore * 50) / 50;
+    const pace = boat.entry?.pace ?? 1;
+    const board = Math.round(boat.board * 50) / 50;
+    const key = [knots, hike, fore, responsive, board, pace].join("/");
     const pose = windClockPose(boat);
-    face.setAttribute("transform", `rotate(${-pose.boatDeg})`);
-    breeze.setAttribute("transform", `translate(0 -37) rotate(${pose.boatDeg})`);
-    const speed = Math.round(boat.wind) + " kn";
-    if (breeze.textContent !== speed) breeze.textContent = speed;
-    compass.forEach((tick, i) => {
-      const angle = i * 45 - boat.heading;
-      tick.setAttribute("transform", `rotate(${angle}) translate(0 -57) rotate(${-angle})`);
-    });
-    // Boom pivots at the mast (y = −8) and points aft; SVG rotate is clockwise, so starboard (+x) is −θ.
-    boom.setAttribute("transform", `rotate(${(-pose.boomDeg).toFixed(1)} 0 -8)`);
-    ideal.setAttribute("transform", `rotate(${(-pose.idealBoomDeg).toFixed(1)} 0 -8)`);
-    if (label.textContent !== pose.name) label.textContent = pose.name;
+    const off = pose.boatDeg;
+    const fraction = crewProfile(knots, hike, fore, responsive, board, pace);
+    if (key !== lastProfile) {
+      profile.setAttribute("d", profilePath(knots, fraction));
+      lastProfile = key;
+    }
+    const strength = responsive ? Math.min(1.8, Math.max(0.3, boat.wind / steadyWind.speed)) : 1;
+
+    const windKey = [knots, responsive, pace, board, scale.toFixed(3)].join("/");
+    if (lastWind !== windKey) {
+      optimum.setAttribute(
+        "d",
+        profilePath(knots, (a) => relativeDrive(a, knots, board)),
+      );
+      const length = Math.min(14, knots * 0.7 + 2);
+      wisp.setAttribute("d", `M7 1q-1 ${length / 4} 0 ${length / 2}T7 ${1 + length}m-1 -1.4l1 1.4 1 -1.4`);
+      for (const { a, b, label } of slices) {
+        let sum = 0;
+        for (let i = a + 0.5; i < b; i++) {
+          const angle = Math.min(i, 360 - i);
+          sum += 0.16 + relativeDrive(angle, knots, board) * 2.35 * Math.sqrt(strength) * pace * scale;
+        }
+        set(label, ((1.944 * sum) / (b - a)).toFixed(1));
+      }
+      lastWind = windKey;
+    }
+    face.setAttribute("transform", `rotate(${-off})`);
+    for (const { label, mid } of slices) {
+      label.setAttribute("transform", `rotate(${mid}) translate(0 -38) rotate(${off - mid})`);
+    }
+    breeze.setAttribute("transform", `translate(0 -36) rotate(${off})`);
+    set(breeze, Math.round(boat.wind) + " kn");
+    rim.setAttribute("transform", `rotate(${-boat.heading})`);
+    blade.setAttribute("transform", `rotate(${-35 * boat.steer} 0 13)`);
+    boom.setAttribute("transform", `rotate(${-pose.boomDeg})`);
+    ideal.setAttribute("transform", `rotate(${-pose.idealBoomDeg})`);
+    bearing.setAttribute("cy", String(-22 - 28 * fraction(off)));
+    const target = idealFore(boat.speed);
+    const flat = Math.abs(off) > 43 && Math.abs(boat.heel) <= 2 && Math.abs(boat.fore - target) <= 0.25;
+    const ratio = speedFraction(boat.speed, strength, pace * scale);
+    const full = ratio === 1;
+    const gold = "#ffbe00";
+    const perfect = full && flat && pose.trimmed;
+    host.classList.toggle("perfect", perfect);
+    for (const el of [cap, hull, bearing, balance]) glow(el, flat);
+    for (const el of [boom, force, trim]) glow(el, pose.trimmed);
+    glow(gauge, full);
+    glint.style.display = perfect ? "" : "none";
+    glint.setAttribute("transform", `translate(0 ${-22 - 28 * fraction(off)})`);
+    hull.setAttribute("stroke", flat ? gold : "#9dbac8");
+    bearing.setAttribute("fill", flat ? gold : "#006c55");
+    cap.setAttribute("fill", flat ? paint("gold") : "#1768d3");
+    cap.setAttribute(
+      "transform",
+      `translate(${boat.weight * 10} ${6 - boat.fore * 5}) scale(${boat.weight > 0 ? -0.8 : 0.8} .8)`,
+    );
+    const pitch = boat.fore - target;
+    liftGradient.setAttribute(
+      "gradientTransform",
+      `rotate(${(Math.atan2(-pitch * 22, boat.heel) * 180) / Math.PI} .5 .5)`,
+    );
+    lift.setAttribute(
+      "opacity",
+      String(flat ? 0 : Math.min(1, Math.max(Math.abs(boat.heel) / 18, Math.abs(pitch) - 0.25))),
+    );
+    force.setAttribute("fill", pose.trimmed ? gold : "#0074ce");
+    force.setAttribute(
+      "transform",
+      `rotate(${pose.boomDeg - Math.sign(pose.boomDeg) * 90}) scale(1 ${Math.sqrt(Math.max(0, boat.drive))})`,
+    );
+    boom.setAttribute("stroke", pose.trimmed ? gold : "#0f304a");
+    tip.setAttribute("visibility", pose.trimmed ? "visible" : "hidden");
+    ideal.setAttribute("visibility", pose.inNoGo || pose.trimmed ? "hidden" : "visible");
+    set(name, pose.name);
     host.classList.toggle("no-go", pose.inNoGo);
+    set(
+      balanceHint,
+      flat
+        ? ""
+        : Math.abs(off) <= 43
+          ? "Bear away"
+          : Math.abs(pitch) > 0.25
+            ? pitch > 0
+              ? "Move aft"
+              : "Move forward"
+            : boat.heel * windwardSide(boat) > 0
+              ? "Move in"
+              : "Hike out",
+    );
+    set(
+      trimHint,
+      pose.trimmed
+        ? ""
+        : Math.abs(off) <= 43
+          ? "Bear away"
+          : Math.abs(pose.boomDeg) > Math.abs(pose.idealBoomDeg)
+            ? "↑ Sheet in"
+            : "↓ Ease",
+    );
+    hand.setAttribute("transform", `rotate(${-110 + 220 * (full ? 1 : ratio)})`);
+    sweep.setAttribute("stroke-dasharray", (full ? 100 : ratio * 100) + " 100");
+    set(reading, (boat.speed * 1.944).toFixed(1));
+    set(percent, "kn · " + (full ? 100 : Math.floor(ratio * 100)) + "%");
+    host.setAttribute("aria-label", [
+      description, reading.textContent + " " + percent.textContent,
+      flat ? "Boat flat" : balanceHint.textContent,
+      pose.trimmed ? "Trim ideal" : trimHint.textContent,
+    ].join(" · "));
+    return ratio;
   };
 }
