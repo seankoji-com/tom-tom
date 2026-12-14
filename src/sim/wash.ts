@@ -1,5 +1,5 @@
-import { courseMark, markPoint, offAxis, type Boat } from "./boat";
-import { bearingTo, clamp, degrees, difference, radians, unit, type Point } from "./math";
+import { courseMark, lineCentre, markPoint, offAxis, type Boat } from "./boat";
+import { bearingTo, clamp, degrees, difference, distance, radians, unit, type Point } from "./math";
 import type { RaceState } from "./race";
 
 export const SLOPE = 0.36;
@@ -33,19 +33,41 @@ const traffic = {
   RiverCat: { speed: 8, angle: -90, stern: 9.5, ahead: 29 },
 };
 
-function crossing(boat: Boat, clearance: number): Pass {
-  const kind = boat.leg === 1 ? "RiverCat" : boat.leg === 2 ? "Cruiser" : "Speedboat";
-  const { speed, angle, stern, ahead: base } = traffic[kind];
-  const ahead = base + clearance;
+/** Deterministic [0, 1) draw from a race's trafficRoll, leg and channel. */
+function trafficDraw(seed: number, leg: number, channel: number): number {
+  const h = Math.imul(
+    Math.floor(seed * 0x1000000) ^ Math.imul(leg + 1, 0x9e3779b1) ^ Math.imul(channel + 1, 0x85ebca6b),
+    0x45d9f3b,
+  );
+  return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
+}
+
+/** Progress along the current leg from its start (0) to its mark (1). */
+function legFraction(boat: Boat) {
+  const { marks } = boat.course;
+  const from = boat.leg === 0 ? lineCentre() : markPoint(marks[(boat.leg - 1) % marks.length]);
+  const to = markPoint(courseMark(boat));
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const len2 = Math.max(1, dx * dx + dz * dz);
+  return clamp(((boat.x - from.x) * dx + (boat.z - from.z) * dz) / len2, 0, 1);
+}
+
+function crossing(
+  boat: Boat,
+  options?: { kind: Pass["kind"]; ahead: number; angle: number; speed: number },
+): Pass {
+  const kind = options?.kind ?? (boat.leg === 1 ? "RiverCat" : boat.leg === 2 ? "Cruiser" : "Speedboat");
+  const base = traffic[kind];
+  const speed = options?.speed ?? base.speed;
+  const angle = options?.angle ?? base.angle;
+  const ahead = options?.ahead ?? base.ahead;
   const course = bearingTo(boat.x, boat.z, markPoint(courseMark(boat)));
   const heading = course + angle;
   const forward = unit(course), track = unit(heading);
-  // Cross well ahead of the pack. Start the pass on leg entry, so a learner
-  // who takes a minute to get through the gate still gets to see it.
   return {
     x: boat.x + forward.x * ahead - track.x * speed * 5,
     z: boat.z + forward.z * ahead - track.z * speed * 5,
-    kind, leg: boat.leg, heading, speed, stern, age: 0, seen: false, clean: false,
+    kind, leg: boat.leg, heading, speed, stern: base.stern, age: 0, seen: false, clean: false,
   };
 }
 
@@ -79,14 +101,46 @@ export function washAt(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
 export function stepTraffic(state: RaceState, dt: number) {
   const { boat } = state;
   if (!offAxis(boat.course) || state.countdown > 0) return;
-  const scheduled = boat.leg % 2 === 0 || (boat.leg === 1 && state.riverCat);
-  if (boat.phase === 1 && scheduled && boat.leg !== state.lastPass && !boat.finished) {
-    // Old recordings retain their original crossings. New races vary each leg reproducibly.
-    const roll = state.trafficRoll === undefined ? undefined : (state.trafficRoll + boat.leg * .618034) % 1;
-    if (roll === undefined || boat.leg === 1 || roll < .75) {
-      state.pass = crossing(boat, roll === undefined ? 0 : 4 + roll * 4);
+  if (boat.phase === 1 && boat.leg !== state.lastPass && !boat.finished) {
+    if (state.trafficRoll === undefined) {
+      // Old recordings retain their original crossings.
+      const scheduled = boat.leg % 2 === 0 || (boat.leg === 1 && state.riverCat);
+      if (scheduled) {
+        state.pass = crossing(boat);
+        state.lastPass = boat.leg;
+      }
+    } else if (!state.pass) {
+      // New races vary which legs, where along the leg, which side, angle, distance and speed.
+      const roll = state.trafficRoll;
+      const ferry = boat.leg === 1 && state.riverCat;
+      const scheduled = boat.leg === 0 || ferry || trafficDraw(roll, boat.leg, 0) < 0.65;
+      if (!scheduled) {
+        state.lastPass = boat.leg;
+      } else {
+        const triggerAt = ferry ? 0 : trafficDraw(roll, boat.leg, 1) * (boat.leg === 0 ? 0.35 : 0.45);
+        if (legFraction(boat) >= triggerAt) {
+          const distToMark = distance(boat.x, boat.z, markPoint(courseMark(boat)));
+          if (!ferry && distToMark < 22) {
+            state.lastPass = boat.leg;
+          } else {
+            const kind: Pass["kind"] = ferry ? "RiverCat"
+              : boat.leg === 0 ? "Speedboat"
+              : trafficDraw(roll, boat.leg, 2) < 0.65 ? "Speedboat" : "Cruiser";
+            const side = ferry ? -1 : trafficDraw(roll, boat.leg, 3) < 0.5 ? 1 : -1;
+            const angle = ferry ? -90
+              : kind === "Speedboat" ? side * (66 + trafficDraw(roll, boat.leg, 4) * 26)
+              : side * (126 + trafficDraw(roll, boat.leg, 4) * 16);
+            const rawAhead = ferry ? 29 + trafficDraw(roll, boat.leg, 5) * 6 : 22 + trafficDraw(roll, boat.leg, 5) * 14;
+            const ahead = ferry ? rawAhead : Math.min(rawAhead, Math.max(20, distToMark - 6));
+            const speed = ferry ? 8
+              : kind === "Speedboat" ? 8 + trafficDraw(roll, boat.leg, 6) * 2.5
+              : 5.8 + trafficDraw(roll, boat.leg, 6) * 1.6;
+            state.pass = crossing(boat, { kind, ahead, angle, speed });
+            state.lastPass = boat.leg;
+          }
+        }
+      }
     }
-    state.lastPass = boat.leg;
   }
   const pass = state.pass;
   if (!pass) return;

@@ -98,22 +98,38 @@ it("gives a late starter the same chance to meet the speedboat", () => {
   expect(state.boat.trimPitch).toBe(0);
 });
 
-it("varies new crossings once per leg and leaves more water ahead than legacy recordings", () => {
-  function opening(trafficRoll?: number) {
+it("randomises speedboat timing, side, heading and legs reproducibly from trafficRoll", () => {
+  function runLeg(trafficRoll: number | undefined, leg = 0): { pass: Pass | null; t: number } {
     const state = createRace({ course: SPRINT, trafficRoll });
     state.countdown = 0;
     state.boat.phase = 1;
-    stepTraffic(state, TICK);
-    stepTraffic(state, TICK);
-    return state;
+    state.boat.leg = leg;
+    // Sail along the leg from start toward its mark until a pass spawns or we near the mark.
+    const fromX = leg === 0 ? state.boat.x : state.buoys[2 + leg - 1].x;
+    const fromZ = leg === 0 ? state.boat.z : state.buoys[2 + leg - 1].z;
+    const toX = state.buoys[2 + leg].x, toZ = state.buoys[2 + leg].z;
+    for (let i = 0; i <= 20 && !state.pass; i++) {
+      const t = i / 20;
+      state.boat.x = fromX + (toX - fromX) * t;
+      state.boat.z = fromZ + (toZ - fromZ) * t;
+      stepTraffic(state, TICK);
+      if (state.pass) return { pass: state.pass, t };
+    }
+    return { pass: null, t: -1 };
   }
-  const quiet = opening(.9);
-  expect(quiet.pass).toBeNull();
-  expect(quiet.lastPass).toBe(0);
-  const old = opening().pass!, fresh = opening(.5).pass!;
-  expect(fresh).toEqual(opening(.5).pass);
-  expect(opening(-.5).pass).toEqual(fresh);
-  expect(opening(1.5).pass).toEqual(fresh);
-  expect(opening(-.125).pass).toBeNull();
-  expect(Math.hypot(fresh.x - old.x, fresh.z - old.z)).toBeCloseTo(6);
+  // Same roll (and wrapped equivalents) produce the exact same crossing.
+  const a = runLeg(0.5), b = runLeg(-0.5), c = runLeg(1.5);
+  expect(a.pass).not.toBeNull();
+  expect(b).toEqual(a);
+  expect(c).toEqual(a);
+  // Across different rolls, leg 0 speedboats vary in trigger position, heading (both sides) and location.
+  const samples = Array.from({ length: 16 }, (_, i) => runLeg((i + 0.3) / 16));
+  const positions = new Set(samples.map(s => s.t));
+  const headings = new Set(samples.map(s => Math.round(s.pass!.heading)));
+  expect(positions.size).toBeGreaterThan(3);
+  expect(headings.size).toBeGreaterThan(8);
+  // Odd legs (e.g. leg 1) can now also spawn traffic on some rolls and stay quiet on others.
+  const oddLeg = Array.from({ length: 16 }, (_, i) => runLeg((i + 0.1) / 16, 1).pass);
+  expect(oddLeg.some(p => p !== null)).toBe(true);
+  expect(oddLeg.some(p => p === null)).toBe(true);
 });

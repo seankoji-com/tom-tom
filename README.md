@@ -23,7 +23,7 @@ Select **Change boat** on the start screen to try the club’s Sabots. Pick one 
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
-**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 30 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
+**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 15 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
 
 The last five seconds count down in big numbers, with a pip for each. When you finish, the card shows up to three skill stars, wherever you placed:
 
@@ -48,17 +48,17 @@ Keep the sheet marker in the green band to fill the sail. The orange part of the
 | Tack to the buoy | Point into the wind and watch the sail flap. Then sail to an upwind buoy with one tack: steer through the wind, duck the boom and move across. Try it from either tack. |
 | Wind lab | Turn the wind with Q and E and change its strength with Z and X, while the boat holds her heading. Then hold the wind steady and turn the boat. Guided runs ask you to predict what will happen first. |
 | Gybe round the buoy | Sheet in, turn your stern through the wind, stay low as the boom crosses and sail to the yellow mark. A gybe with the sheet out, or with your weight on the old side, is a crash gybe. |
-| Balance: light air, breezy upwind, downwind wave | Each tap of W, A, S or D moves the sailor one seat. Pictures of the hull from the side and from behind show the trim, the heel and the drag. |
+| Balance: light air, breezy upwind, downwind wave | Hold W, A, S or D (or two together) to choose any of the nine spots; release to sit in the middle. Pictures of the hull from the side and from behind show the trim, the heel and the drag. |
 
 Press O, or the view button, to watch a lesson from above (heading and wind) or close behind (boom and sailor). Each step starts in the view that suits it until you choose one.
 
 | Control | Keyboard | Touch |
 | --- | --- | --- |
 | Steer (the rudder holds its angle) | ← → | Helm pads |
-| Centre the rudder | C | Centre |
+| Centre the rudder | Space or C | Centre |
 | Sheet in / ease | ↑ / ↓ | Sheet in / Ease |
-| Move your weight | W A S D | Fwd / Port / Stbd / Aft |
-| Raise or lower the centreboard | Space | Board |
+| Move your weight (9 spots) | W A S D | Fwd / Port / Stbd / Aft |
+| Raise or lower the centreboard | B | Board |
 | Turn the wind / change its strength (wind lab) | Q E / Z X | Wind ⟲ ⟳ / Lighter, Stronger |
 | View from above or close (lessons) | O | View button |
 | Mute | M | Speaker button |

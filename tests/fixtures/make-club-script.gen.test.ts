@@ -17,9 +17,16 @@ it.runIf(process.env.GEN_CLUB_SCRIPT)("records a keyboard-only Club replay", () 
   while (race.mode === "sailing" && race.tick < TICK_RATE * 900) {
     if (!race.boat.finished) {
       // Deliberately pull the trigger early to exercise the recall and return.
-      const input = fleetInput(race.countdown > 0 ? { ...race, countdown: Math.max(.01, race.countdown - 2) } : race, 0);
-      set("ArrowRight", input.turn > 0.2);
-      set("ArrowLeft", input.turn < -0.2);
+      const input = fleetInput(race, 0);
+      if (race.countdown > 0) {
+        set("ArrowRight", race.tick < 39);
+        set("ArrowLeft", false);
+        set("c", race.boat.heading >= 85 && race.boat.heading < 180);
+      } else {
+        set("c", false);
+        set("ArrowRight", input.turn > 0.2);
+        set("ArrowLeft", input.turn < -0.2);
+      }
       set("ArrowUp", (input.sheet ?? 0) < 0);
       set("ArrowDown", (input.sheet ?? 0) > 0);
       set("a", input.lean < 0);

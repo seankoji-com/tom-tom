@@ -2,7 +2,7 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePoint, followMark, coursePosition, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
+  checkRaceProgress, coursePoint, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
@@ -22,7 +22,7 @@ import { gustFactor, gustField, type GustField } from "./gusts";
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
-export const COUNTDOWN_SECONDS = 30;
+export const COUNTDOWN_SECONDS = 15;
 /** A club race is called off this long after the start, and ends this long after Tom Tom finishes. */
 export const RACE_LIMIT = 900;
 const FINISH_WINDOW = 150;
@@ -221,10 +221,11 @@ export function applyEvent(state: RaceState, event: InputEvent) {
 const down = (state: RaceState, key: Key) => Number(state.held.has(key));
 
 function playerInput(state: RaceState): BoatInput {
+  const foreScale = state.boat.course === PROTOTYPE_COURSE ? 1 : FORE_SPOT;
   return {
     turn: down(state, "ArrowRight") - down(state, "ArrowLeft"),
     lean: down(state, "d") - down(state, "a"),
-    fore: down(state, "w") - down(state, "s"),
+    fore: (down(state, "w") - down(state, "s")) * foreScale,
     sheet: down(state, "ArrowDown") - down(state, "ArrowUp"),
     center: state.held.has("c"),
   };
@@ -387,7 +388,7 @@ function stepStart(state: RaceState, boats: Boat[]) {
   const club = state.startMode === "club";
   state.countdown = Math.max(0, COUNTDOWN_SECONDS * TICK_RATE - state.tick) * TICK;
   if (club && state.tick === 1) announce(state, "Sabot flag up. Sail behind the line and get ready.", 4, { signal: "warning", tick: 0 });
-  if (club && state.countdown === 20) {
+  if (club && state.countdown === 10) {
     state.flags.preparatory = true;
     announce(state, "P flag up. The preparatory signal.", 4, { signal: "preparatory" });
   }

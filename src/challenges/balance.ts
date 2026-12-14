@@ -5,9 +5,9 @@ import { heading, launch, origin, type Challenge, type LessonStep } from "./cour
 const knots = (metresPerSecond: number) => (metresPerSecond * 1.944).toFixed(1);
 /** Weight-shift lessons stay near the start: they are about the hull, not a destination. */
 const roam = { at: origin, radius: 35 };
-const coached = (done: string, mirror: boolean) => ({ mirror, weight: "notches" as const, done, group: "Balance the boat" });
-const brief = "Each tap of W, A, S or D moves Tom Tom's sailor one seat. Watch the hull pictures and the drag number. " +
-  "Press R to start the same conditions again.";
+const coached = (done: string, mirror: boolean) => ({ mirror, weight: "spots" as const, done, group: "Balance the boat" });
+const brief = "Hold W, A, S or D (or two together) to choose any of the nine spots; release to sit in the middle. " +
+  "Watch the hull pictures and the drag number. Press R to start the same conditions again.";
 
 /** Issue #4, light air: the sailor's weight aft drags the transom; forward lifts it clear. */
 export const lightAir: Challenge = {
@@ -21,17 +21,17 @@ export const lightAir: Challenge = {
     let movedAft = false, movedForward = false, count = 0, aftSpeed = 0;
     const steps: LessonStep[] = [
       { name: "Sit aft", key: "s", view: "close",
-        line: "Tap S twice to sit right at the back. Watch the stern sink and the drag go up.",
+        line: "Hold S to sit at the back. Watch the stern sink and the drag go up.",
         wait: ({ pressed }) => !(movedAft ||= pressed.has("s")) },
       { name: "Move forward", key: "w", view: "close",
-        line: "Now tap W until you're forward of the middle. The stern lifts clear of the water.",
+        line: "Now hold W to move forward. The stern lifts clear of the water.",
         wait: ({ pressed }) => !(movedForward ||= pressed.has("w")) },
     ];
     return {
       targets: [], steps, roam, overheadUp: "heading",
       hint: () => "",
       check(i) {
-        const hit = i === 0 ? boat.fore <= -0.75 : boat.fore >= 0.3 && boat.speed > aftSpeed + 0.08;
+        const hit = i === 0 ? boat.fore <= -0.4 : boat.fore >= 0.3 && boat.speed > aftSpeed + 0.08;
         count = hit ? count + 1 : 0;
         if (count < (i === 0 ? 120 : 180)) return;
         count = 0;
@@ -47,13 +47,13 @@ export const lightAir: Challenge = {
 
 /** Issue #4, breezy upwind: weight to windward stands the boat up; weight to leeward lays her over. */
 export const breezy: Challenge = {
-  id: "balance-breeze", title: "Balance: breezy upwind", skill: "Breezy upwind", seconds: Infinity, wind: 13,
+  id: "balance-breeze", title: "Balance: breezy upwind", skill: "Breezy upwind", seconds: Infinity, wind: 16,
   brief: "A fresh breeze, sailing upwind. " + brief, medals: "No clock. Try every seat you like.",
   coached: coached("You kept her flat in the breeze!", true),
   build(state, { side }) {
     const { boat } = state;
     state.wind = { ...state.wind, responsive: true };
-    launch(boat, origin, heading(side * 60), 2);
+    launch(boat, origin, heading(side * 70), 2);
     boat.weight = 0;
     // On port tack (side 1) the wind comes over the port side: port is the high side.
     const up: Key = side > 0 ? "a" : "d", down: Key = side > 0 ? "d" : "a";
@@ -62,18 +62,18 @@ export const breezy: Challenge = {
     const flat = () => -side * boat.weight >= 0.35 && Math.abs(boat.heel) < 9;
     const steps: LessonStep[] = [
       { name: "Hike out", key: up, view: "close",
-        line: `She's heeling! Tap ${upName} to move your weight up to the high side.`,
+        line: `She's heeling! Hold ${upName} to hike out on the high side.`,
         wait: ({ pressed }) => { movedUp ||= pressed.has(up); return Math.abs(boat.heel) >= 14 && !movedUp; } },
       { name: "Low side", key: down, view: "close",
-        line: `Now keep tapping ${downName}, one seat at a time, until you're on the low side. Watch what happens.` },
+        line: `Now hold ${downName} to sit on the low side. Watch what happens.` },
       { name: "Flat again", key: up, view: "close",
-        line: `Keep tapping ${upName} until you're back up on the high side and she's flat.` },
+        line: `Hold ${upName} to hike back out on the high side until she's flat.` },
     ];
     return {
       targets: [], steps, roam, overheadUp: "heading",
       hint(i) {
-        if (i === 1 && Math.abs(boat.weight) < 0.2) return `You're in the middle of the boat. Keep tapping ${downName} to reach the low side.`;
-        if (side * boat.heel < -9) return `Too far! She's heeling toward you now. Tap ${downName} to come in a little.`;
+        if (i === 1 && Math.abs(boat.weight) < 0.2) return `You're in the middle of the boat. Hold ${downName} to reach the low side.`;
+        if (side * boat.heel < -9) return `Too far! She's heeling toward you now. Release ${upName} to come in a little.`;
         return "";
       },
       check(i) {
@@ -117,10 +117,10 @@ export const wave: Challenge = {
       { name: "Feel a wave", view: "close",
         line: "A wave is rolling up behind you. Stay where you are and watch the bow as it lifts your stern." },
       { name: "Shift aft", key: "s", view: "close",
-        line: "Next wave: tap S twice to move aft just before it reaches you.",
+        line: "Next wave: hold S to move aft just before it reaches you.",
         wait: ({ input }) => { const p = phase(); return p !== null && p < 0 && p > -0.5 && (input.fore ?? 0) > -0.3; } },
       { name: "Forward again", key: "w", view: "close",
-        line: "The wave has passed. Tap W to move forward again so the stern doesn't drag." },
+        line: "The wave has passed. Release S or hold W to move forward again so the stern doesn't drag." },
     ];
     return {
       targets: [], steps, roam, overheadUp: "heading",

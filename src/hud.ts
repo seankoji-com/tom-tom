@@ -89,7 +89,7 @@ function startTip({ boat, countdown }: RaceState) {
   // Allow about half a second to react before the bow points down the course.
   if (Math.abs(turn) > 7)
     return turn > 0 ? "Hold → to turn towards the yellow line." : "Turn left towards the yellow line.";
-  if (Math.abs(boat.steer) > .08) return "Tap C to centre the rudder. Aim between the yellow buoys.";
+  if (Math.abs(boat.steer) > .08) return "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     const arrival = gap / along;
     const crossing = coursePosition(boat).across + across * arrival;
@@ -309,11 +309,11 @@ export function syncHud(
   };
   let tip = prompt?.line ?? (coached ? coachTip() : challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
     challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine));
-  const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && tip.startsWith("Tap C") ? "c" : "";
+  const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && (tip.startsWith("Tap Space") || tip.startsWith("Tap C")) ? "c" : "";
   const key = prompt?.key ?? (coached?.options.guided && coached.stars === null ? coached.stepInfo?.key ?? "" : startKey);
   if (byId("controls").dataset.lit !== key) {
     byId("controls").dataset.lit = key;
-    const symbol = ({ ArrowRight: "→", ArrowLeft: "←", ArrowDown: "↓", ArrowUp: "↑", c: "C" } as Record<string,string>)[key] ?? key.toUpperCase();
+    const symbol = ({ ArrowRight: "→", ArrowLeft: "←", ArrowDown: "↓", ArrowUp: "↑", c: "Space" } as Record<string,string>)[key] ?? key.toUpperCase();
     for (const node of document.querySelectorAll<HTMLElement>("kbd,.pad"))
       node.classList.toggle("lit", !!key && (node.dataset.key === key || node.textContent === symbol));
   }
@@ -435,7 +435,7 @@ function syncLessonPanels(state: RaceState, run: ChallengeRun) {
     byId("lab-wind-bar").style.width = (state.wind.speed / WIND_RANGE[1] * 100).toFixed(1) + "%";
     byId("lab-boat-bar").style.width = Math.min(100, boat.speed * 1.944 / 8 * 100).toFixed(1) + "%";
   }
-  if (run.challenge.coached?.weight !== "notches") return;
+  if (run.challenge.coached?.weight !== "spots") return;
   // The same trim the boat model draws (render/boat.ts), plus any wave, in degrees bow down.
   const bowDown = (0.045 * boat.fore - 0.025 * Math.min(1, boat.speed / 2.6)) * 180 / Math.PI + (boat.trimPitch ?? 0);
   byId("balance-side").setAttribute("transform", `rotate(${(bowDown * 1.6).toFixed(1)} 55 44)`);

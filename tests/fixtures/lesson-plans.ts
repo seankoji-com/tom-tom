@@ -90,21 +90,20 @@ export function windTurner(): LessonPlan {
   } };
 }
 
-/** Moves the sailor seat by seat as each balance lesson asks. */
+/** Holds the sailor in the spot each balance lesson asks for. */
 export function balancer(challenge: Challenge): LessonPlan {
-  const tap = tapper();
   return { keys(run) {
     const s = side(run);
-    const course = challenge === lightAir ? 100 : challenge === breezy ? s * 60 : s * 165;
+    const course = challenge === lightAir ? 100 : challenge === breezy ? s * 70 : s * 165;
     const keys = helm(run, wrap(from(run) + course));
     let key: Key | null = null;
-    if (challenge === lightAir) key = run.index === 0 ? (run.foreNotch > 0 ? "s" : null) : run.foreNotch < 3 ? "w" : null;
+    if (challenge === lightAir) key = run.index === 0 ? "s" : "w";
     if (challenge === breezy) {
-      const high = s > 0 ? 1 : 3, low = s > 0 ? 3 : 1, want = run.index === 1 ? low : high;
-      key = run.sideNotch === want ? null : run.sideNotch > want ? "a" : "d";
+      const up: Key = s > 0 ? "a" : "d", down: Key = s > 0 ? "d" : "a";
+      key = run.index === 1 ? down : up;
     }
-    if (challenge === wave) key = run.index === 1 ? (run.foreNotch > 1 ? "s" : null) : run.index === 2 && run.foreNotch < 2 ? "w" : null;
-    return [...keys, ...tap(key)];
+    if (challenge === wave) key = run.index === 1 ? "s" : run.index === 2 ? "w" : null;
+    return key ? [...keys, key] : keys;
   } };
 }
 
@@ -116,6 +115,6 @@ export const competent = new Map<Challenge, () => LessonPlan>([
 export const careless = new Map<Challenge, () => LessonPlan>([
   [tackLesson, () => tacker("cross")], [gybeLesson, () => gyber("sheet")], [windLab, () => ({ keys: () => [] })],
   [lightAir, () => ({ keys: run => helm(run, wrap(from(run) + 100)) })],
-  [breezy, () => ({ keys: run => helm(run, wrap(from(run) + side(run) * 60)) })],
+  [breezy, () => ({ keys: run => helm(run, wrap(from(run) + side(run) * 70)) })],
   [wave, () => ({ keys: run => helm(run, wrap(from(run) + side(run) * 165)) })],
 ]);
