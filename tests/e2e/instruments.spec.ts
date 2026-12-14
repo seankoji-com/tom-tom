@@ -149,8 +149,13 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
   await expect(page.locator("#windclock .sector-speed")).toHaveCount(11);
   await expect(page.locator("#windclock .speedo")).toBeVisible();
   await expect(page.locator("#skills")).toBeHidden();
-  await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-gold-panel.png" });
-  await expect(page.locator("#windclock .active-bearing")).toHaveAttribute("fill", "#6049c5");
+
+  // Both trim goals can be met below top speed. Check the rendered fill, since
+  // the gold override comes from CSS rather than the SVG presentation attribute.
+  await expect(page.locator(".balance-goal")).toHaveClass(/gleam/);
+  await expect(page.locator(".speedo")).not.toHaveClass(/gleam/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", "rgb(96, 73, 197)");
+  await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-panel.png" });
   await page.locator("#windclock").screenshot({ path: ".artifacts/screens/ideal-trim.png" });
   await page.keyboard.down("ArrowDown");
   await expect(boom).toHaveAttribute("stroke", "#0f304a");

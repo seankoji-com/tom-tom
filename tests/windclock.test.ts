@@ -8,6 +8,7 @@ describe("points of sail", () => {
     for (const strength of [.3, 1, 1.8]) {
       const max = .16 + 2.35 * Math.sqrt(strength) * .96;
       expect(speedFraction(max, strength, .96)).toBe(1);
+      expect(speedFraction(max * .94, strength, .96)).toBeCloseTo(.94);
       expect(speedFraction(max * .99, strength, .96)).toBeCloseTo(.99);
       expect(speedFraction(max * 1.2, strength, .96)).toBe(1);
     }

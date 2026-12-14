@@ -306,7 +306,7 @@ export function createWindClock(host: HTMLElement) {
     const ratio = speedFraction(boat.speed, strength, pace);
     const full = ratio === 1;
     const gold = "#ffbe00";
-    const perfect = flat && pose.trimmed;
+    const perfect = full && flat && pose.trimmed;
     host.classList.toggle("perfect", perfect);
     for (const el of [cap, hull, bearing, balance]) glow(el, flat);
     for (const el of [boom, force, trim]) glow(el, pose.trimmed);
