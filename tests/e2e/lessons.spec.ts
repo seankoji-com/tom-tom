@@ -136,9 +136,13 @@ test("the balance lessons draw the hull from the side and from behind", async ({
   await page.waitForFunction(() => window.__tomtom.state().boat.heel > 12);
   await expect(page.locator("#balance-text")).toContainText("to starboard");
   await page.screenshot({ path: ".artifacts/screens/" + quality + "-lesson-balance-heeled.png" });
-  await page.keyboard.press("a");
-  await page.waitForFunction(() => Math.abs(window.__tomtom.state().boat.heel) < 6);
+  await page.keyboard.down("a");
+  await page.waitForFunction(() => {
+    const { heel, weight } = window.__tomtom.state().boat;
+    return Math.abs(heel) < 6 && weight < -0.7;
+  });
   await page.screenshot({ path: ".artifacts/screens/" + quality + "-lesson-balance-flat.png" });
+  await page.keyboard.up("a");
   expect(errors).toEqual([]);
 });
 
@@ -157,7 +161,7 @@ test("a guided checkpoint keeps its instruction on screen while it waits, even w
     await page.waitForTimeout(400);
     return (await tickNow()) === before;
   }, { timeout: 20_000 }).toBe(true);
-  await expect(page.locator("#message")).toContainText("tap S twice to move aft");
+  await expect(page.locator("#message")).toContainText("hold S to move aft");
   expect(errors).toEqual([]);
 });
 

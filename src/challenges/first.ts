@@ -5,7 +5,7 @@ import type { Challenge } from "./course";
 export const lessonSteps = ["Steer", "Straighten", "Fill the sail"];
 export function lessonPrompt(index: number, boat: Boat) {
   if (index === 0) return { key: "ArrowRight", line: "Hold → to steer right. Sailors call this starboard." };
-  if (index === 1) return { key: "c", line: "Tap C to centre the rudder and stop turning." };
+  if (index === 1) return { key: "c", line: "Tap Space to centre the rudder and stop turning." };
   if (boat.trimState === "flapping") return { key: "ArrowUp", line: "Sheet on a touch with ↑." };
   if (boat.trimState === "drawing") return { key: "", line: "Let go! Both telltales stream aft when the sail’s drawing." };
   return { key: "ArrowDown", line: "Hold ↓ to ease the sheet. Watch the lower telltale lift." };

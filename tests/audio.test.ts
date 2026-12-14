@@ -143,24 +143,24 @@ describe("sailing sound", () => {
       }
     }
     expect(pips).toEqual(crossings);
-    // Ten seconds to go, then each of the last five: 30 s of start sequence at 60 ticks a second.
-    expect(pips).toEqual([1200, 1500, 1560, 1620, 1680, 1740]);
-    expect(horns).toEqual([1800]);
+    // Ten seconds to go, then each of the last five: 15 s of start sequence at 60 ticks a second.
+    expect(pips).toEqual([300, 600, 660, 720, 780, 840]);
+    expect(horns).toEqual([900]);
   });
   it.each([1, 2, 3, 5, 7, 9])("puts each countdown pip on its own tick at %i sim steps a frame", steps => {
-    // Frames of three steps reach tick 1200 from 1197, where the seconds left are not a whole number of ticks
-    // in floating point; the pip must still land on 1200, not 1201.
+    // Frames of three steps reach tick 300 from 297, where the seconds left are not a whole number of ticks
+    // in floating point; the pip must still land on 300, not 301.
     const race = createRace();
     const positions = race.rivals.map(() => ({ distance: 0, pan: 0 }));
     let prev = snapshot(race);
     const pips: number[] = [];
-    while (race.tick < 1810) {
+    while (race.tick < 910) {
       for (let i = 0; i < steps; i++) stepRace(race);
       const mix = mixRace(race, prev, positions);
       prev = mix.next;
       for (const c of mix.cues) if (c.name === "countdown-pip") pips.push(c.tick);
     }
-    expect(pips).toEqual([1200, 1500, 1560, 1620, 1680, 1740]);
+    expect(pips).toEqual([300, 600, 660, 720, 780, 840]);
   });
   it("rewards a rounding, a sharp start and a bow-first wash crossing, each once", () => {
     const { race, frame } = rig();

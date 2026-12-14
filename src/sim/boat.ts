@@ -558,6 +558,7 @@ function settle(boat: Boat) {
  * Ideal fore-and-aft position. Slow boats want the sailor forward to lift the
  * transom clear; fast ones want the weight aft to keep the bow up.
  */
+export const FORE_SPOT = 0.45;
 export function idealFore(speed: number) {
   return mix(0.36, -0.23, clamp((speed - 1.7) / 1.25, 0, 1));
 }

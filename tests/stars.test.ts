@@ -47,7 +47,7 @@ describe("skill stars", () => {
     // Nobody at the helm: the boat sits with a full sail and a flat hull, and goes nowhere near a mark.
     const idle = createRace();
     const log = new MomentLog(idle);
-    for (let i = 0; i < 60 * 90; i++) {
+    for (let i = 0; i < 60 * 60; i++) {
       stepRace(idle);
       log.observe(idle);
     }
@@ -186,8 +186,8 @@ describe("skill stars", () => {
     function capsizeAt(tick: number) {
       const race = createRace({ gusts: false });
       const log = new MomentLog(race);
-      race.tick = 1797;
-      while (race.tick < 1802) {
+      race.tick = 897;
+      while (race.tick < 902) {
         if (race.tick === tick - 1) Object.assign(race.boat, { spill: 0.68, heel: 55 });
         stepRace(race);
         log.observe(race);
@@ -196,9 +196,9 @@ describe("skill stars", () => {
       expect(race.countdown).toBe(0);
       return log.stars(race)[2].note;
     }
-    // Tick 1800 is the step the horn ends: the boats move first, so that capsize was before the start.
-    expect(capsizeAt(1800)).not.toMatch(/Capsized/);
-    expect(capsizeAt(1801)).toBe("Capsized once. Ease the sheet when she tips");
+    // Tick 900 is the step the horn ends: the boats move first, so that capsize was before the start.
+    expect(capsizeAt(900)).not.toMatch(/Capsized/);
+    expect(capsizeAt(901)).toBe("Capsized once. Ease the sheet when she tips");
   });
 });
 

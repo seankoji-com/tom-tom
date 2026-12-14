@@ -68,9 +68,10 @@ export interface LessonOptions {
 }
 /**
  * How a coached lesson reads the weight keys. `seat`: A and D move the sailor to that side, where they stay
- * (holding the key hikes out). `notches`: each tap of A, D, W or S moves one seat position across or along.
+ * (holding the key hikes out). `spots`: holding W/A/S/D (or any two-key corner) picks one of the nine spots;
+ * releasing all keys sits in the middle.
  */
-export type WeightControl = "seat" | "notches";
+export type WeightControl = "seat" | "spots";
 export interface Challenge {
   id: string;
   title: string;

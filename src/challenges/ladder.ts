@@ -84,7 +84,7 @@ export function bindLadder(hooks: {
     document.body.classList.toggle("lesson", run.lesson);
     document.body.classList.toggle("coached", run.coached);
     document.body.classList.toggle("wind-lab", challenge.id === "wind-lab");
-    document.body.classList.toggle("balance", challenge.coached?.weight === "notches");
+    document.body.classList.toggle("balance", challenge.coached?.weight === "spots");
     hooks.launched();
     syncQuestion();
     const step = run.stepInfo;

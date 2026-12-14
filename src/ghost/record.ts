@@ -7,7 +7,8 @@ import { Playback, type Follower } from "../replay/playback";
 // v3: the course follows the river round four marks, with gusts; a v2 ghost would sail off the course.
 // v5: the new pre-start changes the initial pose and input timing. Each course gets its own ghost.
 // v6: old inputs follow a different track with the new sail polar.
-const KEY = "tom-tom-ghost-v6";
+// v7: 15-second pre-start, 9-spot weight and randomised speedboat traffic change input timing and track.
+const KEY = "tom-tom-ghost-v7";
 // A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
 const MAX_CHARS = 384 * 1024;
 export interface BestRace { buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; finishTime: number; events: InputEvent[] }

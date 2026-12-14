@@ -6,7 +6,7 @@ import { gybeLesson } from "../src/challenges/gybe-lesson";
 import { windLab } from "../src/challenges/wind-lab";
 import { breezy, lightAir, wave, WAVE } from "../src/challenges/balance";
 import type { Key } from "../src/sim/race";
-import { helm, offWind, sailLesson, tapper, toward } from "./fixtures/lesson-sailor";
+import { helm, offWind, sailLesson, toward } from "./fixtures/lesson-sailor";
 import { careless, competent, from, gyber, side, tacker, windTurner, balancer } from "./fixtures/lesson-plans";
 
 const sides = [1, -1] as const;
@@ -186,29 +186,26 @@ describe("coached lessons", () => {
   });
 
   it("breezy upwind: weight on the high side flattens the boat; on the low side it heels more", () => {
-    const heelWith = (key: Key | null, taps: number) => {
-      const tap = tapper();
-      let n = 0;
-      const run = sailLesson(breezy, { keys: r => [...helm(r, wrap(from(r) + 60)), ...(n++ < taps * 2 ? tap(key) : [])] },
-        { guided: false }, 60 * 6).run;
+    const heelWith = (key: Key | null) => {
+      const run = sailLesson(breezy, { keys: r => [...helm(r, wrap(from(r) + 70)), ...(key ? [key] : [])] },
+        { guided: false }, 60 * 2).run;
       return run.state.boat.heel;
     };
-    const middle = heelWith(null, 0), high = heelWith("a", 1), low = heelWith("d", 1);
-    expect(middle).toBeGreaterThan(12);
-    expect(Math.abs(high)).toBeLessThan(middle - 8);
-    expect(low).toBeGreaterThan(middle + 8);
+    const middle = heelWith(null), high = heelWith("a"), low = heelWith("d");
+    expect(middle).toBeGreaterThan(15);
+    expect(Math.abs(high)).toBeLessThan(middle - 10);
+    expect(low).toBeGreaterThan(middle + 10);
   });
 
   it("downwind wave: weight forward buries the bow, weight aft keeps it up and surfs", () => {
     const ride = (key: Key | null) => {
-      const tap = tapper();
-      let peakPitch = 0, peakSpeed = 0, n = 0;
+      let peakPitch = 0, peakSpeed = 0;
       sailLesson(wave, { keys(r) {
         if (r.state.tick > WAVE.first) {
           peakPitch = Math.max(peakPitch, r.state.boat.trimPitch ?? 0);
           peakSpeed = Math.max(peakSpeed, r.state.boat.speed);
         }
-        return [...helm(r, wrap(from(r) + 165)), ...(n++ < 4 ? tap(key) : [])];
+        return [...helm(r, wrap(from(r) + 165)), ...(key ? [key] : [])];
       } }, { guided: false }, WAVE.first + WAVE.lift);
       return { peakPitch, peakSpeed };
     };

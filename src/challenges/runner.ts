@@ -1,8 +1,8 @@
 import { liveryKey, type FleetBoat } from "../sim/fleet";
 import { applyEvent, createRace, TICK, type InputEvent, type Key } from "../sim/race";
-import { PROTOTYPE_COURSE, updateBoat, windwardSide, type BoatInput } from "../sim/boat";
+import { FORE_SPOT, PROTOTYPE_COURSE, updateBoat, windwardSide, type BoatInput } from "../sim/boat";
 import { checkBuoy } from "../sim/impact";
-import { clamp, distance, type Point } from "../sim/math";
+import { distance, type Point } from "../sim/math";
 import { firstSail, lessonInput } from "./first";
 import { points } from "./points";
 import { brakes } from "./brakes";
@@ -35,11 +35,6 @@ export function releaseHelm(held: ReadonlySet<Key>, queued: readonly InputEvent[
   return [...keys].map(key => ({ tick, type: "up", key }));
 }
 
-/** Seat positions across the boat for notched weight: hiked to port … hiked to starboard. */
-export const SIDE_NOTCHES: readonly number[] = [-1, -0.42, 0, 0.42, 1];
-/** Seat positions along the boat for notched weight: right aft … well forward. */
-export const FORE_NOTCHES: readonly number[] = [-0.85, -0.35, 0, 0.35];
-
 export class ChallengeRun {
   readonly state;
   readonly course;
@@ -51,10 +46,8 @@ export class ChallengeRun {
   lineUntil = 0;
   /** True while a guided checkpoint holds the boat until its control is used. */
   waiting = false;
-  /** Coached lessons: which side the sailor sits (seat weight), or the seat notches (notched weight). */
+  /** Coached lessons: which side the sailor sits (seat weight). */
   seat = 1;
-  sideNotch = 2;
-  foreNotch = 2;
   /** Answers to the lesson's prediction questions by step: 0 or 1, or null when skipped. */
   readonly predictions = new Map<number, 0 | 1 | null>();
   private events: InputEvent[] = [];
@@ -77,8 +70,6 @@ export class ChallengeRun {
     for (const boat of s.rivals.slice(this.rivals.length)) boat.finished = true;
     this.course = challenge.build(s, this.options);
     this.seat = windwardSide(s.boat);
-    this.sideNotch = SIDE_NOTCHES.indexOf(nearest(SIDE_NOTCHES, s.boat.weight));
-    this.foreNotch = FORE_NOTCHES.indexOf(nearest(FORE_NOTCHES, s.boat.fore));
     this.events = [...script].sort((a, b) => a.tick - b.tick);
   }
   input(event: InputEvent) { if (!this.scripted && this.stars === null) this.events.push(event); }
@@ -115,7 +106,7 @@ export class ChallengeRun {
     // A zero lean requests the race's assisted hike. In the hiking game release means sit amidships.
     let input: BoatInput = { turn: axis("ArrowRight", "ArrowLeft"), lean: axis("d", "a") ||
       (this.challenge.manualWeight ? Number.EPSILON : 0), sheet: axis("ArrowDown", "ArrowUp"),
-      fore: axis("w", "s"), center: centreTap || s.held.has("c") };
+      fore: axis("w", "s") * FORE_SPOT, center: centreTap || s.held.has("c") };
     if (this.lesson) {
       const guided = lessonInput(this.index, boat, input);
       if (this.cursor) { this.events.splice(0, this.cursor); this.cursor = 0; }
@@ -178,18 +169,10 @@ export class ChallengeRun {
       const hiking = held.has(this.seat < 0 ? "a" : "d");
       return { ...input, lean: this.seat * (hiking ? 1 : 0.42) };
     }
-    if (control === "notches") {
-      const move = (notch: number, up: Key, down: Key, size: number) =>
-        clamp(notch + Number(pressed.has(up)) - Number(pressed.has(down)), 0, size - 1);
-      this.sideNotch = move(this.sideNotch, "d", "a", SIDE_NOTCHES.length);
-      this.foreNotch = move(this.foreNotch, "w", "s", FORE_NOTCHES.length);
+    if (control === "spots") {
       // Exactly amidships still has to be asked for, or updateBoat would hike the sailor out.
-      return { ...input, lean: SIDE_NOTCHES[this.sideNotch] || Number.EPSILON, fore: FORE_NOTCHES[this.foreNotch] };
+      return { ...input, lean: input.lean || Number.EPSILON, fore: input.fore };
     }
     return input;
   }
-}
-
-function nearest(values: readonly number[], value: number) {
-  return values.reduce((best, v) => Math.abs(v - value) < Math.abs(best - value) ? v : best);
 }

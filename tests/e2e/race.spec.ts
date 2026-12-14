@@ -103,7 +103,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
     "Finished!",
   ]);
   // Same script, same fixed-step sim, gusts included: the browser must match the headless run exactly.
-  expect(result.finishTime).toBeCloseTo(328.412666, 5);
+  expect(result.finishTime).toBeCloseTo(337.800981, 5);
   await expect(page.locator("#result")).toBeVisible();
   // The finish is celebrated once, and the card shows the three skill stars this sailor earned and one tip.
   expect((await page.evaluate(() => window.__tomtom.confetti())).bursts).toBe(1);
@@ -122,7 +122,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
 });
 
 test("sails a Club start, clears recall and scores the fleet", async ({ page }, testInfo) => {
-  // This replay includes the 30-second Club countdown and two laps round the bend until the last boat is home:
+  // This replay includes the 15-second Club countdown and two laps round the bend until the last boat is home:
   // about 460 s of sailing at six sim ticks per real tick.
   test.setTimeout(360_000);
   const errors: string[] = [];
@@ -153,7 +153,7 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
     "Go", "Over early", "You're back behind the line", "Started",
     "Top mark rounded", "Reach mark rounded", "Bottom mark rounded", "Wing mark rounded", "Mark rounded", "Finished",
   ]);
-  expect(result.finishTime).toBeCloseTo(340.940472, 5);
+  expect(result.finishTime).toBeCloseTo(384.479330, 5);
   expect(result.results?.[0]).toHaveLength(6);
   expect(result.results?.[0].every(time => time !== null)).toBe(true);
   await expect(page.getByRole("table").getByRole("rowheader", { name: "Tom Tom" })).toBeVisible();

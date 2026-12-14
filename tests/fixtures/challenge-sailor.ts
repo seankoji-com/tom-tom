@@ -32,8 +32,8 @@ export function sail(challenge: Challenge, ignore = false) {
       if ((cmd.sheet ?? 0) > 0) next.add("ArrowDown");
       if ((cmd.sheet ?? 0) < 0) next.add("ArrowUp");
     }
-    // A quarter-second hike, then a quarter-second sitting in. Both are playable key holds.
-    if (challenge.id === "hiking" && !ignore && tick % 30 < 15) next.add("a");
+    // Hold A to hike out flat on port tack.
+    if (challenge.id === "hiking" && !ignore) next.add("a");
     for (const key of new Set([...held, ...next])) {
       if (held.has(key) === next.has(key)) continue;
       const event: InputEvent = { tick, type: next.has(key) ? "down" : "up", key };
