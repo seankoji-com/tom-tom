@@ -256,7 +256,7 @@ export function createWindClock(host: HTMLElement) {
   const glow = (el: Element, on: boolean) => el.classList.toggle("gleam", on);
   let lastProfile = "",
     lastWind = "";
-  return (boat: Boat, responsive = false) => {
+  return (boat: Boat, responsive = false, scale = 1, description = "") => {
     const knots = Math.round(boat.wind * 10) / 10;
     const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
     const fore = Math.round(boat.fore * 50) / 50;
@@ -272,7 +272,7 @@ export function createWindClock(host: HTMLElement) {
     }
     const strength = responsive ? Math.min(1.8, Math.max(0.3, boat.wind / steadyWind.speed)) : 1;
 
-    const windKey = [knots, responsive, pace, board].join("/");
+    const windKey = [knots, responsive, pace, board, scale.toFixed(3)].join("/");
     if (lastWind !== windKey) {
       optimum.setAttribute(
         "d",
@@ -284,7 +284,7 @@ export function createWindClock(host: HTMLElement) {
         let sum = 0;
         for (let i = a + 0.5; i < b; i++) {
           const angle = Math.min(i, 360 - i);
-          sum += 0.16 + relativeDrive(angle, knots, board) * 2.35 * Math.sqrt(strength) * pace;
+          sum += 0.16 + relativeDrive(angle, knots, board) * 2.35 * Math.sqrt(strength) * pace * scale;
         }
         set(label, ((1.944 * sum) / (b - a)).toFixed(1));
       }
@@ -303,7 +303,7 @@ export function createWindClock(host: HTMLElement) {
     bearing.setAttribute("cy", String(-22 - 28 * fraction(off)));
     const target = idealFore(boat.speed);
     const flat = Math.abs(off) > 43 && Math.abs(boat.heel) <= 2 && Math.abs(boat.fore - target) <= 0.25;
-    const ratio = speedFraction(boat.speed, strength, pace);
+    const ratio = speedFraction(boat.speed, strength, pace * scale);
     const full = ratio === 1;
     const gold = "#ffbe00";
     const perfect = full && flat && pose.trimmed;
@@ -367,6 +367,11 @@ export function createWindClock(host: HTMLElement) {
     sweep.setAttribute("stroke-dasharray", (full ? 100 : ratio * 100) + " 100");
     set(reading, (boat.speed * 1.944).toFixed(1));
     set(percent, "kn · " + (full ? 100 : Math.floor(ratio * 100)) + "%");
+    host.setAttribute("aria-label", [
+      description, reading.textContent + " " + percent.textContent,
+      flat ? "Boat flat" : balanceHint.textContent,
+      pose.trimmed ? "Trim ideal" : trimHint.textContent,
+    ].join(" · "));
     return ratio;
   };
 }

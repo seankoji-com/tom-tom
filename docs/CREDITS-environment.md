@@ -67,7 +67,7 @@ Made up, and flagged in the data where it matters:
 
 ## Photo references
 
-The owner supplied the photos from the club and the water. The 3D models use them as references. Spot the sail uses face-free crops of ten sails and the view from the boat shed in `public/fleet/`. The source photos and their metadata stay out of the game.
+The owner supplied the photos from the club and the water. The 3D models use them as references. The Coach lessons banner uses the owner’s view from the boat shed.
 
 The mid-river photo informed the afternoon water, tree colours and details on the moored yachts. It stays out of the game.
 

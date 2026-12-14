@@ -133,6 +133,23 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
 });
 
+test("short desktop and phone keep the dial and pause menu readable", async ({ page }, info) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await expect(page.locator("#pause")).toHaveAccessibleName(/Leg.*(Pre-start|Start line).*Pause sailing/i);
+  await expect(page.locator("#windclock")).toHaveAccessibleName(/kn.*%/);
+  await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "7px");
+  await page.screenshot({ path: ".artifacts/screens/short-panel.png" });
+  await page.locator("#pause").click();
+  for (const [width, height] of [[960, 540], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#skills")).toBeVisible();
+    await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
+    await page.screenshot({ path: ".artifacts/screens/pause-" + width + ".png" });
+  }
+});
+
 test("ideal trim lights the boom and easing clears the cue", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);

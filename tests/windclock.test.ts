@@ -1,9 +1,24 @@
+import { localSpeedScale } from "../src/sim/race";
 import { describe, expect, it } from "vitest";
 import { makeBoat, sailForWind, sheetForWind } from "../src/sim/boat";
 import { fastestReach, polarDrive } from "../src/sim/polar";
 import { speedFraction, crewProfile, pointOfSail, profilePath, windClockPose } from "../src/windclock";
 
 describe("points of sail", () => {
+  it("tracks settled full speed through gusts, lulls and wind shadow", () => {
+    for (const [gust, shadow] of [[1, 0], [1.25, 0], [.75, 0], [1.1, .6]]) {
+      let speed = 0;
+      for (let i = 0; i < 1200; i++) {
+        speed += (2.51 - speed) * (1 - Math.exp(-1.18 / 60));
+        speed -= (speed - .16) * shadow * .48 / 60;
+        speed += (speed - .16) * (gust - 1) * .6 / 60;
+      }
+      const scale = localSpeedScale(gust, shadow);
+      expect(speed).toBeCloseTo(.16 + 2.35 * scale, 6);
+      expect(speedFraction(speed, 1, scale)).toBe(1);
+      expect(speedFraction(speed * .94, 1, scale)).toBeCloseTo(.94);
+    }
+  });
   it("only fills the speedo at the fastest reach for the breeze and crew", () => {
     for (const strength of [.3, 1, 1.8]) {
       const max = .16 + 2.35 * Math.sqrt(strength) * .96;

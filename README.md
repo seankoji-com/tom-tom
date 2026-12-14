@@ -52,8 +52,6 @@ Keep the sheet marker in the green band to fill the sail. The orange part of the
 
 Press O, or the view button, to watch a lesson from above (heading and wind) or close behind (boom and sailor). Each step starts in the view that suits it until you choose one.
 
-Choose **Spot the sail** in the River ladder to find ten sail numbers in photos taken at the club. Look for the digits that face you. You can play this game at any time without using or earning stars.
-
 | Control | Keyboard | Touch |
 | --- | --- | --- |
 | Steer (the rudder holds its angle) | ← → | Helm pads |
@@ -94,4 +92,4 @@ The browser tests use the installed Google Chrome and start their own preview se
 
 ## Assets and credits
 
-The owner supplied the ten sail photos and the view from the boat shed in `public/fleet/` for this game. They are cropped to exclude faces. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.
+The owner supplied the view from the boat shed in `public/fleet/river.jpg`. Sounds are synthesised in code. The boat, sail and course marks are modelled in code from photos of the real boat. `public/lane-cove-river-view.jpg` is a generated image of the river based on the owner's photos. Players reach the full list of sources and licences from the "Credits" link in the game, which opens `public/credits.html`.

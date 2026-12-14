@@ -1,4 +1,4 @@
-import { RIVALS, type FleetBoat } from "../sim/fleet";
+import type { FleetBoat } from "../sim/fleet";
 import { controlNames } from "../input";
 import { ChallengeRun, challenges, lessons } from "./runner";
 import { firstSail } from "./first";
@@ -141,56 +141,6 @@ export function bindLadder(hooks: {
     button(row, "Set sail", () => launch(c)).focus();
     button(row, "Back", showMenu, true);
   }
-  // A photo game on shore. Its shuffle never touches the race seed or the star ladder.
-  function spotSails() {
-    const boats = RIVALS.filter(b => b.livery.rig);
-    const pick = (size: number) => Math.floor(Math.random() * size);
-    const remaining = [...boats];
-    function round() {
-      const target = remaining.splice(pick(remaining.length), 1)[0];
-      const choices = boats.filter(b => b !== target);
-      const take = () => choices.splice(pick(choices.length), 1)[0];
-      const cards = [take(), take()];
-      cards.splice(pick(3), 0, target);
-      const panel = modal();
-      const header = el("header", "", "river-header");
-      const title = el("h1", "Find sail " + target.sail);
-      title.tabIndex = -1;
-      header.append(title, el("output", (boats.length - remaining.length) + " / " + boats.length));
-      const feedback = el("p", "Read the number that faces you. The other side can show through backwards.");
-      feedback.setAttribute("role", "status");
-      const gallery = el("div", "", "fleet-choices");
-      const row = el("div", "", "river-bottom");
-      panel.append(header, feedback, gallery, row);
-      button(row, "River ladder", showMenu, true);
-      for (const boat of cards) {
-        const tile = el("button");
-        const image = el("img");
-        image.alt = "Sail " + boat.sail;
-        image.src = "/fleet/" + boat.sail + ".jpg";
-        tile.append(image);
-        tile.onclick = () => {
-          if (boat !== target) {
-            feedback.textContent = "That’s " + boat.sail + ". Look for " + target.sail + ".";
-            tile.disabled = true;
-            return;
-          }
-          for (const b of gallery.querySelectorAll("button")) b.disabled = true;
-          tile.classList.add("found");
-          tile.append(el("strong", "✓ " + target.sail));
-          feedback.textContent = (remaining.length ? "Spotted! " : `You found all ${boats.length}! `) +
-            "In the game, " + target.sail + " sails as " + target.name + ".";
-          const next = button(row, remaining.length ? "Next sail" : "Play again", remaining.length ? round : spotSails);
-          row.prepend(next);
-          next.focus({ preventScroll: true });
-        };
-        gallery.append(tile);
-      }
-      dialog.scrollTop = 0;
-      title.focus({ preventScroll: true });
-    }
-    round();
-  }
   function showMenu() {
     menu = true;
     hooks.changed();
@@ -210,13 +160,10 @@ export function bindLadder(hooks: {
       b.onclick = () => brief(c);
       cards.append(b);
     });
-    const photos = el("button", "", "fleet-link");
-    photos.append(el("strong", "Spot the sail"), el("span", "Club photos ›"));
-    photos.onclick = spotSails;
     const coach = el("button", "", "fleet-link");
     coach.append(el("strong", "Coach lessons"), el("span", "Tack, gybe, wind and balance ›"));
     coach.onclick = showLessons;
-    panel.append(coach, photos);
+    panel.append(coach);
     const bottom = el("div", "", "river-bottom"); panel.append(bottom);
     button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
     if (progress.club) button(bottom, "Club series", () => hooks.race(true));

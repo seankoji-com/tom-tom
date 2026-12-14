@@ -458,8 +458,6 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 @media(max-width:690px),(max-height:550px){
   :root{--dial:108px}
   #windclock{padding:1px}
-  #windclock .compass{font-size:12px}
-  #windclock .breeze{font-size:13px;letter-spacing:-.5px}
   #top #speed{font-size:20px}
   #top #speed-card{column-gap:3px;padding-inline:5px}
   #speed-card svg{width:38px}
@@ -487,7 +485,7 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 /* One rounded binnacle, with open water below the port side. */
 #top #pause{pointer-events:auto;border:0;text-align:left;align-self:stretch;cursor:pointer}
 #top #pause .label:after{content:"  Ⅱ";font-size:.72em;color:#537287}
-#options #skills{position:static;font-size:inherit;border-radius:16px}
+#options #skills{color:var(--ink);position:static;font-size:inherit;border-radius:16px}
 #windclock{background:#fffdf7;box-shadow:0 3px 5px #10365333}
 #windclock .goal,#windclock .speedo{display:none}
 #windclock .gleam{filter:drop-shadow(0 0 .6px #ff8800) drop-shadow(0 0 1.4px #ffe200)}

@@ -200,7 +200,7 @@ The owner asked for a longer course and a few laps round the buoys.
 ## Lane Cove fleet photos
 
 - Match the ten rigs to the owner’s photos by sail number. Preserve the race roster, including Kekipi for 7043, where the partly obscured hull lettering looks different. The two boats named Need for Speed have different sails. Only 7081 has the photographed yellow numbers.
-- Use cropped photos without faces or embedded thumbnails for **River ladder → Spot the sail**. Show each sail once, let the sailor retry without penalty, and leave the race clock and stars alone. Check this in `tests/e2e/launch.spec.ts`.
+- Keep the numbered sail photos out of the public game assets. Retain the river banner for Coach lessons.
 - Keep the existing rival texture sizes. Check the coloured numbers against the sailcloth in `tests/livery.test.ts`, inspect 7116 from both sides and check the walkway from the water with `?debugCam=club`.
 
 ### M9 — River course, gusts and wind arrows (2026-12-13)
