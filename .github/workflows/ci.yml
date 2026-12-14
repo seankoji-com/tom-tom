@@ -24,19 +24,8 @@ jobs:
       - run: npm run build
       - run: npm test
 
-  # GitHub runs CodeQL through default setup. The branch ruleset requires it separately.
-  gatekeeper:
-    needs: [game]
-    if: always()
-    permissions: {}
-    uses: seankoji-com/.github/.github/workflows/reusable-ci-result.yml@86cee3c8f817b3ac3bd16c8845f7cb03896415cc
-    with:
-      needs_json: ${{ toJSON(needs) }}
-      expected_jobs: '["game"]'
-      runner-json: '["ubuntu-latest"]'
-
   deploy:
-    needs: [game, gatekeeper]
+    needs: [game]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
