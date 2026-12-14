@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
+import { loadEnvironment, type Manifest } from "../src/render/environment/data";
 import { fetchBinaryAsset, maybeGunzip } from "../src/render/gzip";
 import { ResolutionScaler, resolveQuality } from "../src/render/scaler";
 
@@ -53,6 +55,21 @@ describe("ResolutionScaler", () => {
     feed(scaler, 240, 20.0);
     expect(scaler.pixelRatio).toBe(1.5);
     expect(scaler.struggling).toBe(false);
+
+    // A single 40 ms or 21.3 ms spike in the first post-downscale window on a 50 Hz display
+    // must NOT defeat refresh-rate detection or strand High at 0.75x.
+    for (const spikeMs of [40.0, 21.3]) {
+      const spiky = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
+      for (let i = 0; i < 80; i++) {
+        if (spiky.sample(20.0) !== null) break;
+      }
+      expect(spiky.pixelRatio).toBeLessThan(1.5);
+      // Warmup (6 frames), then one spike inside the evaluation window, followed by 50 Hz frames.
+      feed(spiky, 8, 20.0);
+      spiky.sample(spikeMs);
+      feed(spiky, 300, 20.0);
+      expect(spiky.pixelRatio).toBe(1.5);
+    }
 
     // A genuine 4% GPU speedup (20.0 -> 19.2 ms) must NOT be misclassified as refresh-limited.
     const gpuBound = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
@@ -239,6 +256,51 @@ describe("gzip binary asset loader", () => {
     });
     expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor"))).toEqual(payload);
     expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+
+    // 6. Truncated 12-byte GLB header (declared length 542452 != actual 12) rejected by GLB validator
+    const truncatedGlb = new Uint8Array(12);
+    const dv = new DataView(truncatedGlb.buffer);
+    dv.setUint32(0, 0x46546c67, true);
+    dv.setUint32(4, 2, true);
+    dv.setUint32(8, 542452, true);
+    const gzTrunc = gzipSync(truncatedGlb);
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      if (url.includes(".gz")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/gzip" }),
+          arrayBuffer: async () => gzTrunc.buffer.slice(gzTrunc.byteOffset, gzTrunc.byteOffset + gzTrunc.byteLength),
+        };
+      }
+      return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => payload.buffer };
+    });
+    const isGlb = (buf: ArrayBuffer) =>
+      buf.byteLength >= 12 && new DataView(buf).getUint32(0, true) === 0x46546c67 && new DataView(buf).getUint32(8, true) === buf.byteLength;
+    expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor", isGlb))).toEqual(payload);
+    expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+
+    // 7. Malformed manifest (missing sections.trees) preserves its exact diagnostic error without retrying raw .bin
+    const manifest = JSON.parse(readFileSync("public/environment/lane-cove.json", "utf8")) as Manifest;
+    const bin = readFileSync("public/environment/lane-cove.bin");
+    const binGz = gzipSync(bin);
+    const brokenManifest = structuredClone(manifest);
+    delete (brokenManifest.sections as Partial<Manifest["sections"]>).trees;
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      if (url.endsWith(".json")) return { ok: true, status: 200, headers: new Headers(), json: async () => brokenManifest };
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/gzip" }),
+        arrayBuffer: async () => binGz.buffer.slice(binGz.byteOffset, binGz.byteOffset + binGz.byteLength),
+      };
+    });
+    await expect(loadEnvironment()).rejects.toThrow(/section trees is missing/);
+    expect(seen).toEqual(["environment/lane-cove.json", "environment/lane-cove.bin.gz"]);
     vi.unstubAllGlobals();
   });
 });

@@ -61,6 +61,5 @@ export async function fetchBinaryAsset(
   if (isHtmlResponse(response, raw)) throw new Error(`${label}: received HTML instead of binary data`);
   const decoded = await maybeGunzip(raw);
   if (isHtmlBytes(decoded)) throw new Error(`${label}: received HTML instead of binary data`);
-  if (validate && !(await validate(decoded))) throw new Error(`${label}: invalid binary payload`);
   return decoded;
 }

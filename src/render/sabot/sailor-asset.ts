@@ -41,9 +41,11 @@ declare const __SAILOR_ASSET_HASH__: string | undefined;
 
 let pending: Promise<SailorAsset> | null = null;
 
-/** Checks the 4-byte little-endian "glTF" magic header (0x46546c67) of a GLB binary. */
+/** Checks the 12-byte GLB header: "glTF" magic (0x46546c67) and exact declared total byte length. */
 function isGlb(buffer: ArrayBuffer): boolean {
-  return buffer.byteLength >= 12 && new DataView(buffer).getUint32(0, true) === 0x46546c67;
+  if (buffer.byteLength < 12) return false;
+  const view = new DataView(buffer);
+  return view.getUint32(0, true) === 0x46546c67 && view.getUint32(8, true) === buffer.byteLength;
 }
 
 /** Loads the sailor model once; every caller shares the same promise. */

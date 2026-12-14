@@ -283,8 +283,13 @@ export async function loadEnvironment(base = "environment/"): Promise<Environmen
     try {
       validateEnvironment(manifest, candidate);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      // Only fall back to the raw binary when the binary payload itself failed validation;
+      // manifest schema defects (e.g. missing sections) should pass through to parseEnvironment
+      // without triggering an unnecessary fallback download.
+      const msg = error instanceof Error ? error.message : String(error);
+      const binaryMismatch = /needs bytes|holds \d+ bytes|shoreline chains hold|starts past the end/.test(msg);
+      return !binaryMismatch;
     }
   };
   const [manifest, buffer] = await Promise.all([
