@@ -1,0 +1,131 @@
+{
+  "include": [
+    "**/*.md",
+    "**/.env.{example,sample,tpl,dist,template}",
+    "**/*.zsh-theme",
+    "**/*.php",
+    "**/*.{kt,kts}",
+    "**/*.{mjs,cjs}"
+  ],
+  "exclude": [
+    "**/{package-lock.json,pnpm-lock.yaml,yarn.lock,bun.lockb,composer.lock,Cargo.lock,Gemfile.lock,poetry.lock,Pipfile.lock,go.sum,Chart.lock}",
+    "**/.terraform.lock.hcl",
+    "**/*.tfstate*",
+    "**/{dist,build,out,.next,.nuxt,.output,.svelte-kit,.wrangler,.vercel,.netlify,_site,.docusaurus}/**",
+    "**/{node_modules,bower_components,vendor,third_party,external}/**",
+    "**/{coverage,.nyc_output}/**",
+    "**/*.min.{js,css}",
+    "**/*.{bundle,chunk}.js",
+    "**/*.d.ts",
+    "**/{generated,__generated__,autogen}/**",
+    "**/*_pb.{js,ts,py}",
+    "**/*.pb.{js,ts,py}",
+    "**/{swagger,openapi}.{json,yaml,yml}",
+    "**/*backup*.sql",
+    "**/*dump*.sql",
+    "**/.env",
+    "**/.env.{local,dev,development,prod,production,staging,test}",
+    "**/{.vscode,.idea}/**",
+    "**/*.stories.{ts,tsx,js,jsx}",
+    "**/{archive,archives,legacy,deprecated}/**",
+    "**/CHANGELOG.md",
+    "**/{LICENSE,LICENCE,CODE_OF_CONDUCT}.md",
+    "**/{gradlew,gradlew.bat,mvnw,mvnw.cmd}",
+    "**/tests/fixtures/*-script.json"
+  ],
+  "rules": [
+    {
+      "path": "**/.env.{example,sample,tpl,dist,template}",
+      "merge_system_rule": false,
+      "rule": "Environment-variable template. These are committed on purpose, so the review question is whether anything real leaked in.\n\n- Any value that looks like a live credential rather than a placeholder: a long random string, a recognisable key prefix (`sk-`, `ghp_`, `AKIA`, `xoxb-`, `-----BEGIN ... PRIVATE KEY-----`), a real hostname with embedded credentials, or a JWT. Placeholders should be obviously fake.\n- Internal hostnames, IPs, bucket names, or account identifiers that disclose infrastructure.\n- Variables the application requires but which are missing here, so a fresh checkout fails at runtime with no hint.\n- Comments that explain where to obtain a secret are good; comments containing the secret are not."
+    },
+    {
+      "path": "**/*.md",
+      "merge_system_rule": false,
+      "rule": "Flag instructions that no longer match the code they describe, broken or moved relative links, and commands that would fail if pasted verbatim."
+    },
+    {
+      "path": "**/*.{yml,yaml}",
+      "merge_system_rule": false,
+      "rule": "Review YAML workflow files, Kubernetes manifests, and configuration files for correctness, syntax, and security best practices. A misspelled key is usually ignored without error, so check new keys against what their consumer accepts.\n\nFor GitHub Actions workflows:\n- Script injection: untrusted event text (`github.event.*` titles, bodies and comments, `github.head_ref`) expanded with `${{ }}` inside `run:`. Pass it through `env:` instead.\n- `pull_request_target` or `workflow_run` with a checkout of untrusted PR code.\n- Unpinned third-party actions, `permissions` broader than the jobs need, and secrets exposed to fork PRs or echoed to logs.\n- `needs:` naming a job that does not exist, misspelled `with:` inputs (silently ignored), and `if:` conditions that test the wrong event or always pass.\n- Jobs on self-hosted runners without `timeout-minutes`, and the deprecated `::set-output`/`::save-state` commands."
+    },
+    {
+      "path": "**/*.{json,json5}",
+      "merge_system_rule": false,
+      "rule": "Configuration and data files. Beyond schema validity, check that values changed here match what the code reading them expects, that no credential or internal hostname has been committed, and that a key removed or misspelled here is not still required at runtime.\n\nIn `package.json`: a new dependency pinned to `latest` or `*`, one package listed in both `dependencies` and `devDependencies`, or a tool named in `scripts` that no dependency provides."
+    },
+    {
+      "path": "**/{Dockerfile,Dockerfile.*,*.dockerfile}",
+      "merge_system_rule": false,
+      "rule": "Dockerfile review.\n\n- Unpinned or floating base image tags where reproducibility matters.\n- Secrets introduced via `ARG`/`ENV` or a copied credential file: these persist in the image layers.\n- `COPY . .` that pulls in secrets or build junk when no `.dockerignore` covers it.\n- Running as root when the process does not need it; missing `USER`.\n- Layer ordering that defeats caching, and package installs without cleanup in the same layer.\n- `ADD` used where `COPY` is correct, or to fetch a remote URL unverified."
+    },
+    {
+      "path": "**/*.go",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\n- Unchecked or discarded `error` return values, and errors wrapped without context (`fmt.Errorf` without `%w`) that make the root cause unrecoverable upstream.\n- Goroutines started without a clear owner for their lifetime: no `context.Context` cancellation path, no `sync.WaitGroup`/channel to observe completion, a goroutine that outlives the request or job that spawned it.\n- Deadlock- or leak-prone channel use: sends with no receiver, unbuffered channels used for fire-and-forget, `select` without a `default` or timeout where one is needed.\n- Resource lifetime: missing or misordered `defer Close()`, file handles, DB connections, or HTTP response bodies left open on early-return or error paths.\n- Test quality: table-driven tests missing subtests (`t.Run`), assertions that only check no panic occurred, missing `t.Parallel()` where tests are independent, tests that skip `t.Cleanup` for resources they open."
+    },
+    {
+      "path": "**/*.swift",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\n- Retain cycles: closures capturing `self` strongly in stored properties, delegates, or async callbacks without `[weak self]`/`[unowned self]` where the lifetime relationship does not guarantee safety.\n- Force-unwraps (`!`) and force-casts (`as!`) on values that can plausibly be nil or the wrong type at runtime, especially from network responses or user input, versus a defensible `guard let`/`if let`.\n- Resource lifetime: file handles, `URLSession` tasks, and Core Data contexts not invalidated or cancelled on the failure or deinit path; `deinit` doing work that assumes a still-live object graph.\n- Concurrency: `@MainActor` isolation violated by dispatching UI updates from a background queue, unstructured `Task {}` with no cancellation handling, data races on mutable state shared across actors.\n- Test quality: async tests missing `await`/expectation timeouts, tests that assert only that compilation succeeds, missing coverage for the failure/nil branch of an optional API."
+    },
+    {
+      "path": "**/*.{ts,tsx,js,jsx,mjs,cjs}",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\n- Unhandled promise rejections: a `Promise` or `async` call with no `.catch`, no surrounding `try/catch`, or fired-and-forgotten without `await` where the caller needs the result or error.\n- `any`-typed escape hatches (`any`, unchecked `as` casts, `@ts-ignore`/`@ts-expect-error`) that silence the type checker exactly where a real defect is likely, rather than narrowing the type properly.\n- Resource lifetime: event listeners, timers (`setInterval`/`setTimeout`), and subscriptions added without a matching removal on unmount/teardown; open file handles or DB clients not closed on the error path.\n- Concurrency: race conditions from concurrent `Promise.all` calls sharing mutable state, missing `AbortController` on cancellable requests, unguarded reentrant async functions.\n- Test quality: tests that mock away the exact behavior under test, missing coverage for rejected promises or thrown errors, assertions on implementation details instead of observable behavior."
+    },
+    {
+      "path": "**/*.py",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\n- Bare `except:` (or a blanket `except Exception:`) that swallows errors silently, masks bugs, or catches `KeyboardInterrupt`/`SystemExit` unintentionally; re-raising without `raise ... from err` losing the original traceback.\n- Mutable default arguments (`def f(x, items=[])`) that persist state across calls, and mutable class-level attributes used as if they were instance-level.\n- Resource lifetime: files, sockets, and DB connections opened without `with`, left open on an exception path, or a context manager that doesn't clean up in `__exit__` on partial failure.\n- Concurrency: shared state mutated across threads without a lock, `asyncio` tasks created without being awaited or tracked, blocking calls inside `async def` that stall the event loop.\n- Test quality: tests relying on real time, network, or filesystem instead of mocks, missing coverage for the exception path, fixtures that leak state between tests."
+    },
+    {
+      "path": "**/*.php",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\n- Unvalidated superglobal access: `$_GET`/`$_POST`/`$_REQUEST`/`$_COOKIE`/`$_SERVER` values used directly in a query, shell command, file path, or output without validation, sanitization, or a prepared statement/ORM.\n- Error handling: `@` error suppression hiding a real failure, functions that return `false` on error left unchecked, exceptions caught and discarded with an empty `catch` block.\n- Resource lifetime: file handles, DB connections, and cURL handles not closed or `unset` on the error path; sessions started but never properly closed or regenerated after a privilege change.\n- Concurrency: race conditions in file-based locking or session handling under concurrent requests, missing transaction boundaries around multi-step DB writes.\n- Test quality: tests that stub the database instead of exercising real query logic where it matters, missing coverage for validation-failure and permission-denied paths."
+    },
+    {
+      "path": "**/*.{kt,kts}",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\n- Nullable-platform-type leaks: a Java interop call's platform type (`String!`) treated as non-null without a runtime check, propagating a hidden `NullPointerException` past the point where Kotlin's null-safety should have caught it.\n- Unsafe non-null assertions (`!!`) on values that can plausibly be null at runtime, versus a defensible `?.let`/`requireNotNull` with a clear failure message.\n- Coroutine scope misuse: `GlobalScope.launch` outliving its logical owner, a coroutine started without structured concurrency (no `viewModelScope`/`lifecycleScope`/a passed-in `CoroutineScope`), missing cancellation on `Job`s that should stop when their caller stops.\n- Resource lifetime: `Closeable`/`AutoCloseable` resources not wrapped in `use {}`, database or network handles left open on an exception path.\n- Test quality: tests that don't cover coroutine cancellation or exception propagation, `runBlocking` used in production code paths to dodge suspend-function correctness."
+    },
+    {
+      "path": "**/{*.sh,*.bash,*.zsh,*.ksh,*.fish,*.zsh-theme,completions/_*}",
+      "merge_system_rule": false,
+      "rule": "Shell script review.\n\n#### Correctness and safety\n- Unquoted expansions (`$var`, `$(cmd)`) that will word-split or glob. Require `\"$var\"` unless splitting is clearly intended.\n- Missing `set -euo pipefail` in a script meant to abort on failure, or reliance on `set -e` where it does not apply (inside `if`/`&&`/pipelines without `pipefail`, command substitutions, functions called in conditions).\n- `cd` without `|| exit`, and paths built from unvalidated input.\n- `rm -rf` on an interpolated path that could be empty. Require a guard.\n- Parsing `ls`, or `for f in $(...)` over filenames; prefer globs or `find -print0` with `read -r -d ''`.\n- Missing `local` on function variables, so state leaks between calls.\n- In CI scripts: secrets echoed to stdout or into `GITHUB_OUTPUT`/`GITHUB_STEP_SUMMARY`, and unvalidated interpolation of untrusted PR data into a shell command.\n\n#### Portability\n- Confirm the shebang matches the features used. bashisms under `#!/bin/sh` are defects.\n- BSD vs GNU differences for `sed -i`, `date`, `readlink`, `stat` matter when a script runs on both macOS and Linux runners.\n\n#### Scope\n- Do not restate what `shellcheck` reports deterministically unless the diff shows a concrete consequence."
+    },
+    {
+      "path": "**/*",
+      "merge_system_rule": false,
+      "rule": "Review correctness and reachable defects independently. Do not assume another reviewer has run. Avoid style-only findings.\n\nReport unhandled failure paths, resource leaks, concurrency hazards, unvalidated input crossing trust boundaries, and obvious performance faults such as N+1 queries.\n\n- C and C++: memory not freed on an error path, double free or use after free, and unchecked indexes or unbounded copies (`strcpy`, `sprintf`) into fixed buffers.\n- Terraform and other HCL: network rules open to `0.0.0.0/0`, wildcard IAM actions or principals, and credential variables without `sensitive = true`."
+    }
+  ],
+  "_comment": [
+    "Rule order is significant: FIRST MATCH WINS. Typed rules (.md/.yml/.json and the",
+    "per-language entries) must stay ahead of the shell entry, whose `completions/_*`",
+    "alternative would otherwise capture `completions/_guide.md` and friends. The",
+    "catch-all `**/*` must stay last.",
+    "",
+    "`include` and `rules` are coupled and nothing enforces it:",
+    "  **/*.md                                   -> rule **/*.md",
+    "  **/.env.{example,sample,tpl,dist,template} -> rule of the same path",
+    "  **/*.zsh-theme                            -> the shell rule",
+    "  **/*.php                                   -> rule of the same path",
+    "  **/*.{kt,kts}                              -> rule of the same path",
+    "  **/*.{mjs,cjs}                              -> the TS/JS rule (**/*.{ts,tsx,js,jsx,mjs,cjs})",
+    "Those six extensions are NOT in OCR's built-in allowlist, so removing an `include`",
+    "entry silently makes the matching files unreviewable and orphans its rule.",
+    "`include` is ADDITIVE on top of that built-in allowlist, not a restriction: Go,",
+    "Swift, TypeScript and the rest are reviewed without appearing here.",
+    "",
+    "`include`/`exclude` are NOT merged across layers: the highest-priority layer setting",
+    "either one wins wholesale. A repo-local rule.json must re-declare both.",
+    "",
+    "Every entry keeps merge_system_rule=false, and a new entry must too. A merging entry",
+    "gets OCR's built-in doc for each file's own path, so every file type it covers forms",
+    "a separate `<rules for>` block carrying another copy of the persona, and the",
+    "catch-all pulls in style-heavy language docs. The built-in checks worth keeping",
+    "(OCR v1.13.3 rule_docs) are folded into the guidelines here instead. Explicit",
+    "correctness rules apply regardless of Copilot availability."
+  ]
+}
