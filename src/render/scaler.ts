@@ -121,19 +121,20 @@ export class ResolutionScaler {
       this.pendingCheck = null;
       if (check.kind === "down") {
         // Steady p50/p90 cadence in the 46–55 Hz band (e.g. 50 Hz = 20 ms, 48 Hz = 20.8 ms)
-        // that didn't speed up after dropping resolution indicates a refresh-limited panel,
-        // not GPU overload: restore full resolution and adapt targetMs to the display cadence.
+        // that didn't speed up after dropping resolution indicates a refresh-locked display
+        // or a non-pixel-bound plateau: restore the prior ratio (keeping any earlier real gain)
+        // and adapt targetMs to the observed steady cadence.
         const steadyCadence = p90Ms <= p50Ms * REFRESH_MAX_SPREAD;
         const improved = p50Ms <= check.prevP50Ms * (1 - REFRESH_CHECK_GAIN);
         if (steadyCadence && !improved && p50Ms <= 21.5) {
           this.targetMs = Math.max(this.targetMs, p50Ms);
-          this.ratio = this.maxRatio;
+          this.ratio = check.prevRatio;
           this.warmup = 6;
           return this.ratio;
         }
       } else if (check.kind === "up") {
-        if (avgMs > this.targetMs * DOWN_TOLERANCE && p50Ms > this.targetMs * CLEAN_P50_FACTOR) {
-          // Recovery probe pushed us over budget: roll back and back off before probing again.
+        if (p50Ms > this.targetMs * CLEAN_P50_FACTOR || avgMs > this.targetMs * DOWN_TOLERANCE) {
+          // Recovery probe pushed us over the clean cadence: roll back and back off before probing again.
           this.ratio = check.prevRatio;
           this.backoffMs = Math.min(MAX_COOLDOWN_MS, this.backoffMs * 2);
           this.cooldownMs = this.backoffMs;

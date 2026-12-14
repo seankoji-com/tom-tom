@@ -71,13 +71,15 @@ describe("ResolutionScaler", () => {
       expect(spiky.pixelRatio).toBe(1.5);
     }
 
-    // A genuine 4% GPU speedup (20.0 -> 19.2 ms) must NOT be misclassified as refresh-limited.
-    const gpuBound = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
-    for (let i = 0; i < 220; i++) {
-      const dt = gpuBound.pixelRatio >= 1.4 ? 20.0 : gpuBound.pixelRatio >= 1.15 ? 19.2 : 16.5;
-      gpuBound.sample(dt);
+    // A genuine 4% GPU speedup (20.0 -> 19.2 ms) must NOT be misclassified as refresh-limited,
+    // and if frame time plateaus at 19.2 ms on lower ratios, the scaler keeps 1.27x across 1,200 frames
+    // rather than discarding the gain back to 1.50x.
+    const plateau = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
+    for (let i = 0; i < 1200; i++) {
+      const dt = plateau.pixelRatio > 1.3 ? 20.0 : 19.2;
+      plateau.sample(dt);
     }
-    expect(gpuBound.pixelRatio).toBeLessThan(1.2);
+    expect(plateau.pixelRatio).toBe(1.27);
   });
 
   it("recovers at vsynced 60 Hz (16.67 ms) after a temporary slowdown", () => {
@@ -300,6 +302,26 @@ describe("gzip binary asset loader", () => {
       };
     });
     await expect(loadEnvironment()).rejects.toThrow(/section trees is missing/);
+    expect(seen).toEqual(["environment/lane-cove.json", "environment/lane-cove.bin.gz"]);
+
+    // 8. Manifest count/bytes mismatch preserves its exact diagnostic error even if raw .bin returns 404
+    const badCountManifest = structuredClone(manifest);
+    badCountManifest.sections.trees.count += 1;
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      if (url.endsWith(".json")) return { ok: true, status: 200, headers: new Headers(), json: async () => badCountManifest };
+      if (url.endsWith(".gz")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/gzip" }),
+          arrayBuffer: async () => binGz.buffer.slice(binGz.byteOffset, binGz.byteOffset + binGz.byteLength),
+        };
+      }
+      return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) };
+    });
+    await expect(loadEnvironment()).rejects.toThrow(/section trees holds \d+ bytes/);
     expect(seen).toEqual(["environment/lane-cove.json", "environment/lane-cove.bin.gz"]);
     vi.unstubAllGlobals();
   });
