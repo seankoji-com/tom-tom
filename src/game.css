@@ -489,7 +489,7 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 #windclock{background:#fffdf7;box-shadow:0 3px 5px #10365333}
 #windclock .goal,#windclock .speedo{display:none}
 #windclock .gleam{filter:drop-shadow(0 0 .6px #ff8800) drop-shadow(0 0 1.4px #ffe200)}
-#windclock.perfect .active-bearing{fill:url(#gold)}
+#windclock.perfect .active-bearing{fill:var(--bearing-gold)}
 #windclock.no-go .active-bearing{fill-opacity:.3}
 #windclock .dial-boom.gleam path{stroke:#ffda26}
 #windclock .sail-force.gleam{fill:#ffdb31}

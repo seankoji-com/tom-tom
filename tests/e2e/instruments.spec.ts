@@ -179,6 +179,9 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
 
   // Both trim goals can be met below top speed. Check the rendered fill, since
   // the gold override comes from CSS rather than the SVG presentation attribute.
+  const clip = await page.locator("#windclock .polar").getAttribute("clip-path");
+  expect(clip).toMatch(/^url\(#windclock-\d+-sail-profile\)$/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveAttribute("clip-path", clip!);
   await expect(page.locator(".balance-goal")).toHaveClass(/gleam/);
   await expect(page.locator(".speedo")).not.toHaveClass(/gleam/);
   await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", "rgb(96, 73, 197)");
@@ -186,7 +189,7 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
   await page.locator("#windclock").screenshot({ path: ".artifacts/screens/ideal-trim.png" });
   await speed.evaluate(control => { control.value = 2.65; });
   await expect(page.locator(".speedo")).toHaveClass(/gleam/);
-  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", /url\(.*#gold/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", /url\(.*#windclock-\d+-gold/);
   await speed.evaluate(control => cancelAnimationFrame(control.frame));
   await page.keyboard.down("ArrowDown");
   await expect(boom).toHaveAttribute("stroke", "#0f304a");
@@ -291,7 +294,7 @@ test("Q and E turn the view while the wind clock stays bow-up", async ({ page },
   await expect(dial.locator(".compass")).toHaveText(["N","NE","E","SE","S","SW","W","NW"]);
   await expect(dial.locator(".breeze")).toHaveText(/\d+ kn/);
   await expect(dial.locator(".active-bearing")).toHaveAttribute("d", /^M/);
-  await expect(dial.locator("#sail-profile path")).toHaveAttribute("d", /^M0 0 L/);
+  await expect(dial.locator('[id$="-sail-profile"] path')).toHaveAttribute("d", /^M0 0 L/);
   const trim = await page.locator(".trim").boundingBox();
   expect(trim!.height).toBeGreaterThan(130);
   const helm = await page.locator("#controls").boundingBox();

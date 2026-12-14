@@ -15,7 +15,9 @@ export function bindWindSector(host: HTMLElement) {
   const dial = host.querySelector("svg")!, face = dial.querySelector(".wind-disc")!;
   const sector = document.createElementNS(dial.namespaceURI, "path");
   sector.setAttribute("class", "active-bearing");
-  dial.querySelector(".polar")!.after(sector);
+  const polar = dial.querySelector(".polar")!;
+  const clip = polar.getAttribute("clip-path")!;
+  polar.after(sector);
   const radius = Number(face.getAttribute("r"));
   const point = (deg: number) => [radius * Math.sin(radians(deg)), -radius * Math.cos(radians(deg))].join(" ");
   let last = "";
@@ -30,7 +32,7 @@ export function bindWindSector(host: HTMLElement) {
     const from = bounds.from === 0 ? -bounds.to : bounds.from;
     const to = bounds.to === 180 ? 360 - bounds.from : bounds.to;
     sector.setAttribute("fill", name === "No-go zone" ? "#ffab52" : "#6049c5");
-    sector.setAttribute("clip-path", name === "No-go zone" ? "none" : "url(#sail-profile)");
+    sector.setAttribute("clip-path", name === "No-go zone" ? "none" : clip);
     sector.setAttribute("d", active ? "M0 0 L" + point(side * from) + " A" + radius + " " + radius +
       " 0 0 " + (side > 0 ? 1 : 0) + " " + point(side * to) + " Z" : "");
   };

@@ -118,6 +118,8 @@ export function profilePath(knots: number, fraction = (a: number) => polarDrive(
   return "M0 0 L" + points.join(" L") + " Z";
 }
 
+let clockSerial = 0;
+
 /** Builds the dial inside `host` and returns an updater. */
 export function createWindClock(host: HTMLElement) {
   const svg = document.createElementNS(SVG, "svg");
@@ -129,26 +131,30 @@ export function createWindClock(host: HTMLElement) {
     parent.appendChild(node);
     return node;
   };
+  // SVG paint and clipping references resolve against the whole document.
+  const prefix = `windclock-${++clockSerial}-`;
+  const paint = (name: string) => `url(#${prefix}${name})`;
+  svg.style.setProperty("--bearing-gold", paint("gold"));
   const defs = make("defs", {});
   defs.innerHTML = `
-    <clipPath id="sail-profile"><path/></clipPath>
-    <clipPath id="wind-disc"><circle r="50"/></clipPath>
-    <radialGradient id="sea"><stop stop-color="#effffa"/><stop offset="1" stop-color="#45caaf"/></radialGradient>
-    <radialGradient id="mist"><stop stop-color="white"/><stop offset=".55" stop-color="#f8fcff" stop-opacity=".94"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-    <linearGradient id="gold" x2=".4" y2="1"><stop stop-color="#ff9000"/><stop offset=".23" stop-color="#ffdb00"/><stop offset=".36" stop-color="#fffed9"/><stop offset=".5" stop-color="#ffdf00"/><stop offset="1" stop-color="#ff9b00"/></linearGradient>
-    <linearGradient id="lift"><stop stop-color="#ef3121"/><stop offset="1" stop-color="#ef3121" stop-opacity="0"/></linearGradient>
-    <pattern id="wisps" width="14" height="18" patternUnits="userSpaceOnUse"><path fill="none" stroke="#9c4b04" stroke-width=".45" opacity=".36"/></pattern>`;
-  const profile = defs.querySelector("#sail-profile path")!;
-  const wisp = defs.querySelector("#wisps path")!;
+    <clipPath id="${prefix}sail-profile"><path/></clipPath>
+    <clipPath id="${prefix}wind-disc"><circle r="50"/></clipPath>
+    <radialGradient id="${prefix}sea"><stop stop-color="#effffa"/><stop offset="1" stop-color="#45caaf"/></radialGradient>
+    <radialGradient id="${prefix}mist"><stop stop-color="white"/><stop offset=".55" stop-color="#f8fcff" stop-opacity=".94"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="${prefix}gold" x2=".4" y2="1"><stop stop-color="#ff9000"/><stop offset=".23" stop-color="#ffdb00"/><stop offset=".36" stop-color="#fffed9"/><stop offset=".5" stop-color="#ffdf00"/><stop offset="1" stop-color="#ff9b00"/></linearGradient>
+    <linearGradient id="${prefix}lift"><stop stop-color="#ef3121"/><stop offset="1" stop-color="#ef3121" stop-opacity="0"/></linearGradient>
+    <pattern id="${prefix}wisps" width="14" height="18" patternUnits="userSpaceOnUse"><path fill="none" stroke="#9c4b04" stroke-width=".45" opacity=".36"/></pattern>`;
+  const profile = defs.querySelector(`#${prefix}sail-profile path`)!;
+  const wisp = defs.querySelector(`#${prefix}wisps path`)!;
   make("circle", { r: "64", fill: "#fffdf6", stroke: "#103650", "stroke-width": "1" });
   const face = make("g", {});
   const draw = (tag: string, attrs: Record<string, string>) => make(tag, attrs, face);
   draw("circle", { r: "50", fill: "#ffd18c", class: "wind-disc" });
-  const flow = draw("g", { "clip-path": "url(#wind-disc)" });
-  make("rect", { x: "-50", y: "-70", width: "100", height: "140", fill: "url(#wisps)", class: "wisps" }, flow);
+  const flow = draw("g", { "clip-path": paint("wind-disc") });
+  make("rect", { x: "-50", y: "-70", width: "100", height: "140", fill: paint("wisps"), class: "wisps" }, flow);
   const optimum = draw("path", { fill: "#d8faed" });
-  draw("path", { class: "polar", d: "M-50 -50H50V50H-50Z", fill: "url(#sea)", "clip-path": "url(#sail-profile)" });
-  draw("circle", { r: "32", fill: "url(#mist)" });
+  draw("path", { class: "polar", d: "M-50 -50H50V50H-50Z", fill: paint("sea"), "clip-path": paint("sail-profile") });
+  draw("circle", { r: "32", fill: paint("mist") });
   const font = { fill: "#103650", "text-anchor": "middle", "font-weight": "900", y: "1.6", "font-size": "4.8" };
   const slices: { a: number; b: number; mid: number; label: Element }[] = [];
   for (const [a, b] of [
@@ -206,8 +212,8 @@ export function createWindClock(host: HTMLElement) {
   const bearing = make("circle", { r: "1.8", fill: "#006c55", stroke: "#fff", "stroke-width": ".7" });
   const hullShape = "M0 -16 Q8 -9 5 13H-5Q-8 -9 0 -16Z";
   const hull = make("path", { d: hullShape, fill: "#e5eff288", stroke: "#9dbac8", "stroke-width": ".9" });
-  const liftGradient = defs.querySelector("#lift")!;
-  const lift = make("path", { d: hullShape, fill: "none", stroke: "url(#lift)", "stroke-width": "1.4" });
+  const liftGradient = defs.querySelector(`#${prefix}lift`)!;
+  const lift = make("path", { d: hullShape, fill: "none", stroke: paint("lift"), "stroke-width": "1.4" });
   const blade = make("path", {
     d: "M-1.5 13H1.5L.4 20H-.4Z",
     fill: "#ed8540",
@@ -315,7 +321,7 @@ export function createWindClock(host: HTMLElement) {
     glint.setAttribute("transform", `translate(0 ${-22 - 28 * fraction(off)})`);
     hull.setAttribute("stroke", flat ? gold : "#9dbac8");
     bearing.setAttribute("fill", flat ? gold : "#006c55");
-    cap.setAttribute("fill", flat ? "url(#gold)" : "#1768d3");
+    cap.setAttribute("fill", flat ? paint("gold") : "#1768d3");
     cap.setAttribute(
       "transform",
       `translate(${boat.weight * 10} ${6 - boat.fore * 5}) scale(${boat.weight > 0 ? -0.8 : 0.8} .8)`,
