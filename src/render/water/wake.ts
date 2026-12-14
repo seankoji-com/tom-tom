@@ -7,7 +7,8 @@ const WAKE_LIFE = 4;
 
 export function createWakeMask(quality: Quality) {
   const canvas = document.createElement("canvas");
-  const size = quality === "high" ? 512 : 384;
+  // Soft radial wake crests filter smoothly at half resolution, cutting upload bandwidth 4×.
+  const size = quality === "high" ? 256 : 192;
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const texture = new CanvasTexture(canvas);
@@ -26,14 +27,22 @@ export function createWakeMask(quality: Quality) {
   paint.fillStyle = edge;
   paint.fillRect(0, 0, 32, 32);
   let painted = false;
+  let lastPaint = -Infinity;
+  let lastOriginX = NaN;
+  let lastOriginZ = NaN;
+  const WAKE_INTERVAL = 1 / 30;
 
   function update(boats: readonly Boat[], cameraX: number, cameraZ: number, time: number) {
     const scale = size / WAKE_SPAN;
+    const nextX = Math.round(cameraX * scale) / scale - WAKE_SPAN / 2;
+    const nextZ = Math.round(cameraZ * scale) / scale - WAKE_SPAN / 2;
+    const jumped = Math.abs(nextX - lastOriginX) > 4 || Math.abs(nextZ - lastOriginZ) > 4;
+    if (!jumped && time >= lastPaint && time - lastPaint < WAKE_INTERVAL) return;
+    lastPaint = time;
+    lastOriginX = nextX;
+    lastOriginZ = nextZ;
     // Snapping the origin to a texel keeps thin wake crests stable as the camera moves.
-    origin.set(
-      Math.round(cameraX * scale) / scale - WAKE_SPAN / 2,
-      Math.round(cameraZ * scale) / scale - WAKE_SPAN / 2,
-    );
+    origin.set(nextX, nextZ);
     if (painted) ctx.clearRect(0, 0, size, size);
     const wasPainted = painted;
     painted = false;

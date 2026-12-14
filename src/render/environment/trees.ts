@@ -167,8 +167,9 @@ export function createTrees(data: EnvironmentData, quality: Quality) {
     `);
   };
   // Distances at which the modelled crowns give way to stand-ins.
-  const nearRange = quality === "high" ? 340 : 210;
-  const midRange = quality === "high" ? 560 : 400;
+  const nearRange = quality === "high" ? 220 : 170;
+  const midRange = quality === "high" ? 410 : 330;
+  const thinRange = quality === "high" ? 440 : 240;
 
   const buckets = new Map<string, number[]>();
   for (let k = 0; k < count; k++) {
@@ -176,8 +177,8 @@ export function createTrees(data: EnvironmentData, quality: Quality) {
     const x = view.getInt16(o, true) * 0.1;
     const z = view.getInt16(o + 2, true) * 0.1;
     const range = Math.hypot(x, z);
-    // Low quality keeps every tree on the nearest banks and every second one beyond.
-    if (quality === "low" && range > 260 && k % 2 === 1) continue;
+    // Keep every tree on the nearest banks and thin distant slopes (with fuller crowns to hold the canopy).
+    if (range > thinRange && k % 2 === 1) continue;
     const shape = KINDS[view.getUint8(o + 6)]?.shape ?? "round";
     let key: string;
     if (shape === "palm") key = "palm";
@@ -216,8 +217,9 @@ export function createTrees(data: EnvironmentData, quality: Quality) {
       const o = k * stride;
       const x = view.getInt16(o, true) * 0.1;
       const z = view.getInt16(o + 2, true) * 0.1;
-      const height = view.getUint8(o + 4) * 0.2 * (quality === "low" && Math.hypot(x, z) > 260 ? 1.12 : 1);
-      const spread = (view.getUint8(o + 5) / 32) * (quality === "low" && Math.hypot(x, z) > 260 ? 1.3 : 1);
+      const thinned = Math.hypot(x, z) > thinRange;
+      const height = view.getUint8(o + 4) * 0.2 * (thinned ? (quality === "low" ? 1.12 : 1.08) : 1);
+      const spread = (view.getUint8(o + 5) / 32) * (thinned ? (quality === "low" ? 1.3 : 1.25) : 1);
       const kind = KINDS[view.getUint8(o + 6)] ?? KINDS[1];
       const tone = view.getUint8(o + 7) / 255;
       const width = height * kind.aspect * spread * (0.85 + 0.3 * ((tone * 7) % 1));

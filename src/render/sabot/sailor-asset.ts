@@ -7,6 +7,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Boat } from "../../sim/boat";
 import type { Vector3 } from "three";
+import { fetchBinaryAsset } from "../gzip";
 import type { Cockpit } from "./sailor-pose";
 import { SharedCache } from "./shared-cache";
 import { SailorRig, type RigMeasures } from "./sailor-rig";
@@ -40,25 +41,27 @@ let pending: Promise<SailorAsset> | null = null;
 
 /** Loads the sailor model once; every caller shares the same promise. */
 export function loadSailorAsset(url: string): Promise<SailorAsset> {
-  pending ??= new GLTFLoader().loadAsync(url).then((gltf) => {
-    let mesh: SkinnedMesh | null = null;
-    gltf.scene.traverse((child) => {
-      if ((child as SkinnedMesh).isSkinnedMesh) mesh = child as SkinnedMesh;
+  pending ??= fetchBinaryAsset(url, "sailor model")
+    .then((buffer) => new GLTFLoader().parseAsync(buffer, ""))
+    .then((gltf) => {
+      let mesh: SkinnedMesh | null = null;
+      gltf.scene.traverse((child) => {
+        if ((child as SkinnedMesh).isSkinnedMesh) mesh = child as SkinnedMesh;
+      });
+      const skinned = mesh as SkinnedMesh | null;
+      const extras = (gltf.asset as { extras?: Record<string, unknown> }).extras;
+      const material = skinned?.material as MeshStandardMaterial | undefined;
+      if (!skinned || !extras || !material?.map) throw new Error("sailor.glb is missing its mesh, texture or measures");
+      const measures = extras.measures as { capTopM: number[] };
+      return {
+        scene: gltf.scene,
+        measures: { hands: extras.hands as RigMeasures["hands"], capTop: measures.capTopM },
+        regions: extras.kit as SailorAsset["regions"],
+        material,
+        map: material.map,
+        triangles: (skinned.geometry.index?.count ?? 0) / 3,
+      };
     });
-    const skinned = mesh as SkinnedMesh | null;
-    const extras = (gltf.asset as { extras?: Record<string, unknown> }).extras;
-    const material = skinned?.material as MeshStandardMaterial | undefined;
-    if (!skinned || !extras || !material?.map) throw new Error("sailor.glb is missing its mesh, texture or measures");
-    const measures = extras.measures as { capTopM: number[] };
-    return {
-      scene: gltf.scene,
-      measures: { hands: extras.hands as RigMeasures["hands"], capTop: measures.capTopM },
-      regions: extras.kit as SailorAsset["regions"],
-      material,
-      map: material.map,
-      triangles: (skinned.geometry.index?.count ?? 0) / 3,
-    };
-  });
   return pending;
 }
 
@@ -87,19 +90,28 @@ export function kitTexture(asset: SailorAsset, kit: SailorKit, opaque = false): 
   context.drawImage(image, 0, 0);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
   const data = pixels.data;
-  const byId = new Map<number, { colour: [number, number, number]; light: number }>();
+  const hasRegion = new Uint8Array(256);
+  const lutR = new Float32Array(256);
+  const lutG = new Float32Array(256);
+  const lutB = new Float32Array(256);
+  const lutInvLight = new Float32Array(256);
   for (const name of names) {
     const { id, base } = asset.regions[name];
     const to = kit[name];
-    byId.set(id, { colour: [(to >> 16) & 255, (to >> 8) & 255, to & 255], light: Math.max(1, luminance(...base)) });
+    hasRegion[id] = 1;
+    lutR[id] = (to >> 16) & 255;
+    lutG[id] = (to >> 8) & 255;
+    lutB[id] = to & 255;
+    lutInvLight[id] = 1 / Math.max(1, luminance(...base));
   }
   for (let i = 0; i < data.length; i += 4) {
-    const region = byId.get(data[i + 3]);
-    if (region) {
-      const shade = Math.min(1.5, luminance(data[i], data[i + 1], data[i + 2]) / region.light);
-      data[i] = Math.min(255, region.colour[0] * shade);
-      data[i + 1] = Math.min(255, region.colour[1] * shade);
-      data[i + 2] = Math.min(255, region.colour[2] * shade);
+    const id = data[i + 3];
+    if (hasRegion[id]) {
+      const lum = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      const shade = Math.min(1.5, lum * lutInvLight[id]);
+      data[i] = Math.min(255, lutR[id] * shade);
+      data[i + 1] = Math.min(255, lutG[id] * shade);
+      data[i + 2] = Math.min(255, lutB[id] * shade);
     }
     data[i + 3] = 255;
   }

@@ -65,7 +65,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 | Pause and see controls | Escape | Pause button |
 | Restart | R | Pause, then Restart |
 
-Touch devices default to low quality. Add `?quality=low` for older laptops or `?quality=high` for full detail. Touch pads appear on touch screens; `?touch=1` forces them on.
+Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. Touch pads appear on touch screens; `?touch=1` forces them on.
 
 ## How it is built
 

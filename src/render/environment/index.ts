@@ -47,6 +47,37 @@ export function buildEnvironment(data: EnvironmentData, quality: Quality, lighti
   return { group, yachts, stats };
 }
 
+const yieldMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Builds scenery in time-sliced chunks across macrotasks so constructing 16k instanced trees,
+ * 2.7k houses and terrain never freezes the start screen with one 160 ms long task.
+ */
+async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, lighting: Lighting) {
+  const group = new Group();
+  sceneryLight.fill.value.set(lighting.skyColour).multiplyScalar(lighting.sceneryFill);
+  sceneryLight.gain.value = lighting.sceneryGain;
+  const terrain = createTerrain(data, quality, lighting);
+  await yieldMain();
+  const shore = createShore(data, quality);
+  await yieldMain();
+  const trees = createTrees(data, quality);
+  await yieldMain();
+  const houses = createHouses(data, quality, lighting);
+  await yieldMain();
+  const yachts = createYachts(data, quality);
+  const builder = new MeshBuilder();
+  addJetties(builder, data, quality);
+  addClub(builder, data);
+  const waterfront = new Mesh(builder.build(), sceneryMaterial({ doubleSided: true }));
+  waterfront.name = "waterfront";
+  waterfront.frustumCulled = false;
+  waterfront.matrixAutoUpdate = false;
+  group.add(terrain, shore, trees, houses, waterfront, yachts.group);
+  const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
+  return { group, yachts, stats };
+}
+
 export function createEnvironment(scene: Scene, quality: Quality, lighting: Lighting): Environment {
   const group = new Group();
   group.name = "environment";
@@ -55,8 +86,8 @@ export function createEnvironment(scene: Scene, quality: Quality, lighting: Ligh
   const environment: Environment = {
     group,
     stats: {},
-    ready: loadEnvironment().then((data) => {
-      const built = buildEnvironment(data, quality, lighting);
+    ready: loadEnvironment().then(async (data) => {
+      const built = await buildEnvironmentSliced(data, quality, lighting);
       group.add(built.group);
       yachts = built.yachts;
       Object.assign(environment.stats, built.stats);

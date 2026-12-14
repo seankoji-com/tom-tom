@@ -1,5 +1,6 @@
 // Loads the baked Lane Cove River assets (public/environment/, made by tools/environment/bake.mjs).
 // Everything here is in sim metres: +x true east, +z true north of the course start.
+import { fetchBinaryAsset } from "../gzip";
 
 export interface GridSection {
   offset: number;
@@ -268,10 +269,7 @@ export async function loadEnvironment(base = "environment/"): Promise<Environmen
       if (!response.ok) throw new Error("environment manifest: " + response.status);
       return response.json() as Promise<Manifest>;
     }),
-    fetch(base + "lane-cove.bin").then((response) => {
-      if (!response.ok) throw new Error("environment data: " + response.status);
-      return response.arrayBuffer();
-    }),
+    fetchBinaryAsset(base + "lane-cove.bin", "environment data"),
   ]);
   return parseEnvironment(manifest, buffer);
 }

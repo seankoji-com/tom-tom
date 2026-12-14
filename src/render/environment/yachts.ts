@@ -111,9 +111,15 @@ export function createYachts(data: EnvironmentData, quality: Quality): Yachts {
   const scale = new Vector3();
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
+  let lastTime = -Infinity;
+  let lastFrom = NaN;
   return {
     group,
     update(time, from) {
+      // Moored hulls sway over ~57 s; 10 Hz updates stay smooth while cutting matrix uploads 6×.
+      if (from === lastFrom && time >= lastTime && time - lastTime < 0.1) return;
+      lastTime = time;
+      lastFrom = from;
       for (const { mesh, boats } of fleets) {
         boats.forEach((boat, k) => {
           // Sheering about on the mooring: a slow swing of a dozen degrees either side of the wind.

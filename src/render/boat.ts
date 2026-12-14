@@ -109,6 +109,7 @@ export interface BoatOptions {
 
 // Textures shared by every boat are made once and kept for the life of the page.
 let plainAtlas: Texture | null = null;
+let tomtomAtlas: Texture | null = null;
 let sheetRope: Texture | null = null;
 let built = 0;
 
@@ -158,7 +159,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   };
 
   // Materials.
-  const atlas = tomtom ? hullAtlas(true)
+  const atlas = tomtom ? (tomtomAtlas ??= hullAtlas(true))
     : fleet ? shared(":hull", () => hullLiveryTexture(fleet))
     : (plainAtlas ??= hullAtlas(false));
   const painted = new MeshStandardMaterial({
@@ -167,7 +168,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
   owned.push(painted, soft, metal);
-  if (tomtom) owned.push(atlas);
   const add = (parent: Group, geometry: BufferGeometry, material: MeshStandardMaterial, shadows = true) => {
     const mesh = new Mesh(geometry, material);
     mesh.castShadow = shadows;
@@ -194,7 +194,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rudder.position.set(0, 0, RUDDER_Z);
   rig.add(rudder);
   add(rudder, buildRudder(tomtom), painted);
-  const extension = add(rig, new CylinderGeometry(0.009, 0.011, EXTENSION_LEN, 6).translate(0, EXTENSION_LEN / 2, 0), metal);
+  const extension = add(rig, new CylinderGeometry(0.009, 0.011, EXTENSION_LEN, 6).translate(0, EXTENSION_LEN / 2, 0), metal, false);
   const centreboard = add(rig, buildCentreboard(tomtom), painted);
 
   // Boom, sail and telltales swing together about the mast.
