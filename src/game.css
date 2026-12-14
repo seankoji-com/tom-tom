@@ -484,7 +484,7 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 
 /* One rounded binnacle, with open water below the port side. */
 #top #pause{pointer-events:auto;border:0;text-align:left;align-self:stretch;cursor:pointer}
-#top #pause .label:after{content:"  Ⅱ";font-size:.72em;color:#537287}
+#top #pause .label:after{content:"  Ⅱ" / "";font-size:.72em;color:#537287}
 #options #skills{color:var(--ink);position:static;font-size:inherit;border-radius:16px}
 #windclock{background:#fffdf7;box-shadow:0 3px 5px #10365333}
 #windclock .goal,#windclock .speedo{display:none}

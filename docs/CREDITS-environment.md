@@ -75,7 +75,7 @@ The following photos served as modelling references only.
 
 - [LC12ftSSC Clubhouse 01](https://commons.wikimedia.org/wiki/File:LC12ftSSC_Clubhouse_01.jpg) and [Longueville Wharf](https://commons.wikimedia.org/wiki/File:LonguevilleWharf.JPG) on Wikimedia Commons.
 
-`public/lane-cove-river-view.jpg`, the far-bank plate from the 2D prototype, stays in the repository for history. The game no longer loads it.
+The start screen uses `public/lane-cove-river-view.jpg`, a generated view of Lane Cove based on the owner’s photos.
 
 ## Rebuilding the assets
 

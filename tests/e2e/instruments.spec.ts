@@ -137,7 +137,7 @@ test("short desktop and phone keep the dial and pause menu readable", async ({ p
   await page.setViewportSize({ width: 960, height: 540 });
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
-  await expect(page.locator("#pause")).toHaveAccessibleName(/Leg.*(Pre-start|Start line).*Pause sailing/i);
+  await expect(page.locator("#pause")).toHaveAccessibleName(/^Leg (Pre-start|Start line) Pause sailing$/i);
   await expect(page.locator("#windclock")).toHaveAccessibleName(/kn.*%/);
   await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "7px");
   await page.screenshot({ path: ".artifacts/screens/short-panel.png" });
@@ -146,7 +146,7 @@ test("short desktop and phone keep the dial and pause menu readable", async ({ p
     await page.setViewportSize({ width, height });
     await expect(page.locator("#skills")).toBeVisible();
     await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
-    await page.screenshot({ path: ".artifacts/screens/pause-" + width + ".png" });
+    await page.screenshot({ path: ".artifacts/screens/pause-" + width + ".png", animations: "disabled" });
   }
 });
 
