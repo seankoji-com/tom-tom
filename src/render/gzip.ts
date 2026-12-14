@@ -41,6 +41,7 @@ export async function fetchBinaryAsset(
   label: string,
   validate?: (buffer: ArrayBuffer) => boolean | Promise<boolean>,
 ): Promise<ArrayBuffer> {
+  let fallbackCandidate: ArrayBuffer | null = null;
   if (canGunzip()) {
     try {
       const gzResponse = await fetch(withGzPath(url));
@@ -48,18 +49,35 @@ export async function fetchBinaryAsset(
         const raw = await gzResponse.arrayBuffer();
         if (!isHtmlResponse(gzResponse, raw)) {
           const decoded = await maybeGunzip(raw);
-          if (!isHtmlBytes(decoded) && (!validate || (await validate(decoded)))) return decoded;
+          if (!isHtmlBytes(decoded)) {
+            if (!validate || (await validate(decoded))) return decoded;
+            fallbackCandidate = decoded;
+          }
         }
       }
     } catch {
       /* Fall back to uncompressed asset below. */
     }
   }
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${label}: ${response.status}`);
-  const raw = await response.arrayBuffer();
-  if (isHtmlResponse(response, raw)) throw new Error(`${label}: received HTML instead of binary data`);
-  const decoded = await maybeGunzip(raw);
-  if (isHtmlBytes(decoded)) throw new Error(`${label}: received HTML instead of binary data`);
-  return decoded;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      if (fallbackCandidate) return fallbackCandidate;
+      throw new Error(`${label}: ${response.status}`);
+    }
+    const raw = await response.arrayBuffer();
+    if (isHtmlResponse(response, raw)) {
+      if (fallbackCandidate) return fallbackCandidate;
+      throw new Error(`${label}: received HTML instead of binary data`);
+    }
+    const decoded = await maybeGunzip(raw);
+    if (isHtmlBytes(decoded)) {
+      if (fallbackCandidate) return fallbackCandidate;
+      throw new Error(`${label}: received HTML instead of binary data`);
+    }
+    return decoded;
+  } catch (error) {
+    if (fallbackCandidate) return fallbackCandidate;
+    throw error;
+  }
 }

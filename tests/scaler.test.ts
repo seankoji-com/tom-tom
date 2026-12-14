@@ -284,45 +284,33 @@ describe("gzip binary asset loader", () => {
     expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor", isGlb))).toEqual(payload);
     expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
 
-    // 7. Malformed manifest (missing sections.trees) preserves its exact diagnostic error without retrying raw .bin
+    // 7. Malformed manifests (missing section, bad count, or oversized shoreline.bytes) preserve their
+    // exact diagnostic error even when raw .bin returns 404.
     const manifest = JSON.parse(readFileSync("public/environment/lane-cove.json", "utf8")) as Manifest;
     const bin = readFileSync("public/environment/lane-cove.bin");
     const binGz = gzipSync(bin);
-    const brokenManifest = structuredClone(manifest);
-    delete (brokenManifest.sections as Partial<Manifest["sections"]>).trees;
-    seen.length = 0;
-    vi.stubGlobal("fetch", async (url: string) => {
-      seen.push(url);
-      if (url.endsWith(".json")) return { ok: true, status: 200, headers: new Headers(), json: async () => brokenManifest };
-      return {
-        ok: true,
-        status: 200,
-        headers: new Headers({ "content-type": "application/gzip" }),
-        arrayBuffer: async () => binGz.buffer.slice(binGz.byteOffset, binGz.byteOffset + binGz.byteLength),
-      };
-    });
-    await expect(loadEnvironment()).rejects.toThrow(/section trees is missing/);
-    expect(seen).toEqual(["environment/lane-cove.json", "environment/lane-cove.bin.gz"]);
-
-    // 8. Manifest count/bytes mismatch preserves its exact diagnostic error even if raw .bin returns 404
-    const badCountManifest = structuredClone(manifest);
-    badCountManifest.sections.trees.count += 1;
-    seen.length = 0;
-    vi.stubGlobal("fetch", async (url: string) => {
-      seen.push(url);
-      if (url.endsWith(".json")) return { ok: true, status: 200, headers: new Headers(), json: async () => badCountManifest };
-      if (url.endsWith(".gz")) {
-        return {
-          ok: true,
-          status: 200,
-          headers: new Headers({ "content-type": "application/gzip" }),
-          arrayBuffer: async () => binGz.buffer.slice(binGz.byteOffset, binGz.byteOffset + binGz.byteLength),
-        };
-      }
-      return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) };
-    });
-    await expect(loadEnvironment()).rejects.toThrow(/section trees holds \d+ bytes/);
-    expect(seen).toEqual(["environment/lane-cove.json", "environment/lane-cove.bin.gz"]);
+    const brokenCases: [string, (m: Manifest) => void, RegExp][] = [
+      ["missing trees", (m) => { delete (m.sections as Partial<Manifest["sections"]>).trees; }, /section trees is missing/],
+      ["bad trees count", (m) => { m.sections.trees.count += 1; }, /section trees holds \d+ bytes/],
+      ["oversized shoreline.bytes", (m) => { m.sections.shoreline.bytes += 1; }, /section shoreline needs bytes/],
+    ];
+    for (const [, mutate, pattern] of brokenCases) {
+      const broken = structuredClone(manifest);
+      mutate(broken);
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (url.endsWith(".json")) return { ok: true, status: 200, headers: new Headers(), json: async () => broken };
+        if (url.endsWith(".gz")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/gzip" }),
+            arrayBuffer: async () => binGz.buffer.slice(binGz.byteOffset, binGz.byteOffset + binGz.byteLength),
+          };
+        }
+        return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) };
+      });
+      await expect(loadEnvironment()).rejects.toThrow(pattern);
+    }
     vi.unstubAllGlobals();
   });
 });

@@ -283,13 +283,8 @@ export async function loadEnvironment(base = "environment/"): Promise<Environmen
     try {
       validateEnvironment(manifest, candidate);
       return true;
-    } catch (error) {
-      // Only fall back to the raw binary when the binary payload itself failed validation
-      // (truncated file or invalid shoreline binary bytes); manifest-internal defects (e.g.
-      // missing sections or count/bytes mismatches) pass through to parseEnvironment directly.
-      const msg = error instanceof Error ? error.message : String(error);
-      const binaryMismatch = /but the data file has|shoreline chains hold|starts past the end/.test(msg);
-      return !binaryMismatch;
+    } catch {
+      return false;
     }
   };
   const [manifest, buffer] = await Promise.all([
