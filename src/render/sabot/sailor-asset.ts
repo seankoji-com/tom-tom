@@ -39,24 +39,34 @@ export interface SailorAsset {
 
 declare const __SAILOR_ASSET_HASH__: string | undefined;
 
-let pending: Promise<SailorAsset> | null = null;
+const pending = new Map<string, Promise<SailorAsset>>();
 
-/** Checks the 12-byte GLB header: "glTF" magic (0x46546c67) and exact declared total byte length. */
-function isGlb(buffer: ArrayBuffer): boolean {
-  if (buffer.byteLength < 12) return false;
+/**
+ * Validates the 12-byte GLB 2.0 header ("glTF" magic, version 2, declared length in [12, byteLength])
+ * and returns the declared GLB byte length, or null if malformed or truncated.
+ */
+export function glbDeclaredLength(buffer: ArrayBuffer): number | null {
+  if (buffer.byteLength < 12) return null;
   const view = new DataView(buffer);
-  return view.getUint32(0, true) === 0x46546c67 && view.getUint32(8, true) === buffer.byteLength;
+  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) return null;
+  const declared = view.getUint32(8, true);
+  return declared >= 12 && declared <= buffer.byteLength ? declared : null;
 }
 
-/** Loads the sailor model once; every caller shares the same promise. */
+/** Loads the sailor model once per URL; concurrent/repeat callers for the same URL share one promise. */
 export function loadSailorAsset(url: string): Promise<SailorAsset> {
   const hash = typeof __SAILOR_ASSET_HASH__ === "string" && __SAILOR_ASSET_HASH__ && !url.includes("?")
     ? `?v=${__SAILOR_ASSET_HASH__}`
     : "";
-  pending ??= fetchBinaryAsset(url + hash, "sailor model", isGlb)
+  const requestUrl = url + hash;
+  const cached = pending.get(requestUrl);
+  if (cached) return cached;
+  const promise = fetchBinaryAsset(requestUrl, "sailor model", (buffer) => glbDeclaredLength(buffer) !== null)
     .then((buffer) => {
-      if (!isGlb(buffer)) throw new Error("sailor model: invalid GLB");
-      return new GLTFLoader().parseAsync(buffer, "");
+      const declared = glbDeclaredLength(buffer);
+      if (declared === null) throw new Error("sailor model: invalid GLB");
+      const glb = declared === buffer.byteLength ? buffer : buffer.slice(0, declared);
+      return new GLTFLoader().parseAsync(glb, "");
     })
     .then((gltf) => {
       let mesh: SkinnedMesh | null = null;
@@ -76,8 +86,13 @@ export function loadSailorAsset(url: string): Promise<SailorAsset> {
         map: material.map,
         triangles: (skinned.geometry.index?.count ?? 0) / 3,
       };
+    })
+    .catch((error) => {
+      if (pending.get(requestUrl) === promise) pending.delete(requestUrl);
+      throw error;
     });
-  return pending;
+  pending.set(requestUrl, promise);
+  return promise;
 }
 
 const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;

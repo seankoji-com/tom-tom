@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { loadEnvironment, type Manifest } from "../src/render/environment/data";
 import { fetchBinaryAsset, maybeGunzip } from "../src/render/gzip";
+import { glbDeclaredLength, loadSailorAsset } from "../src/render/sabot/sailor-asset";
 import { ResolutionScaler, resolveQuality } from "../src/render/scaler";
 
 function feed(scaler: ResolutionScaler, frames: number, dtMs: number) {
@@ -279,15 +280,26 @@ describe("gzip binary asset loader", () => {
       }
       return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => payload.buffer };
     });
-    const isGlb = (buf: ArrayBuffer) =>
-      buf.byteLength >= 12 && new DataView(buf).getUint32(0, true) === 0x46546c67 && new DataView(buf).getUint32(8, true) === buf.byteLength;
+    const isGlb = (buf: ArrayBuffer) => glbDeclaredLength(buf) !== null;
     expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor", isGlb))).toEqual(payload);
     expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
 
-    // 6b. Validation-rejected sailor .glb.gz with raw 404 rejects instead of passing invalid GLB bytes
-    const oversizedGlb = new Uint8Array(payload.length + 1);
-    oversizedGlb.set(payload);
-    const oversizedGlbGz = gzipSync(oversizedGlb);
+    // 6b. GLB header validator allows trailing padding (returning declared length) and rejects truncated/invalid payloads
+    const validGlb = new Uint8Array(20);
+    const validDv = new DataView(validGlb.buffer);
+    validDv.setUint32(0, 0x46546c67, true);
+    validDv.setUint32(4, 2, true);
+    validDv.setUint32(8, 20, true);
+    expect(glbDeclaredLength(validGlb.buffer)).toBe(20);
+    const paddedGlb = new Uint8Array(24);
+    paddedGlb.set(validGlb);
+    expect(glbDeclaredLength(paddedGlb.buffer)).toBe(20);
+    expect(glbDeclaredLength(truncatedGlb.buffer)).toBeNull();
+    validDv.setUint32(4, 1, true);
+    expect(glbDeclaredLength(validGlb.buffer)).toBeNull();
+
+    // 6c. Validation-rejected sailor .glb.gz with raw 404 rejects instead of passing invalid GLB bytes,
+    // and loadSailorAsset keys cache by URL and evicts failed loads so retries work.
     seen.length = 0;
     vi.stubGlobal("fetch", async (url: string) => {
       seen.push(url);
@@ -296,13 +308,19 @@ describe("gzip binary asset loader", () => {
           ok: true,
           status: 200,
           headers: new Headers({ "content-type": "application/gzip" }),
-          arrayBuffer: async () => oversizedGlbGz.buffer.slice(oversizedGlbGz.byteOffset, oversizedGlbGz.byteOffset + oversizedGlbGz.byteLength),
+          arrayBuffer: async () => gzTrunc.buffer.slice(gzTrunc.byteOffset, gzTrunc.byteOffset + gzTrunc.byteLength),
         };
       }
       return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) };
     });
-    await expect(fetchBinaryAsset("sailor.glb", "sailor model", isGlb)).rejects.toThrow("sailor model: 404");
-    expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+    await expect(loadSailorAsset("sailor-a.glb")).rejects.toThrow("sailor model: 404");
+    await expect(loadSailorAsset("sailor-b.glb")).rejects.toThrow("sailor model: 404");
+    await expect(loadSailorAsset("sailor-a.glb")).rejects.toThrow("sailor model: 404");
+    expect(seen).toEqual([
+      "sailor-a.glb.gz", "sailor-a.glb",
+      "sailor-b.glb.gz", "sailor-b.glb",
+      "sailor-a.glb.gz", "sailor-a.glb",
+    ]);
 
     // 7. Malformed manifests (missing section, bad count, or oversized shoreline.bytes) preserve their
     // exact diagnostic error even when raw .bin returns 404.
