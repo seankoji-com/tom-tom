@@ -13,11 +13,15 @@ export function createRippleTexture() {
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const v = y / size;
+      // Bend the short crests in the texture itself. The periodic noise keeps
+      // opposite edges joined without another texture lookup per frame.
+      const along = u + .076 * (noise(u, v, 6) - .5);
+      const across = v + .065 * (noise(v, u, 7) - .5);
       let dx = 0;
       let dy = 0;
       for (const [kx, ky, weight, phase] of ripples) {
         const magnitude = Math.hypot(kx, ky);
-        const slope = weight * Math.cos(2 * Math.PI * (kx * u + ky * v + phase));
+        const slope = weight * Math.cos(2 * Math.PI * (kx * along + ky * across + phase));
         dx += slope * kx / magnitude;
         dy += slope * ky / magnitude;
       }

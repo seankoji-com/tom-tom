@@ -1,4 +1,4 @@
-import { Mesh, Vector3, type Scene } from "three";
+import { Group, InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Mesh, Vector3, type Scene } from "three";
 import { type Pass } from "../sim/wash";
 import { MeshBuilder, sceneryMaterial } from "./environment/build";
 import { toWorld, yawFor } from "./frame";
@@ -103,11 +103,104 @@ function riverCat() {
   return new Mesh(b.build(), sceneryMaterial({ doubleSided: true }));
 }
 
+// Follow opposite halves of one continuous circuit outside the race marks.
+export function rowingPose(time: number, lane: number) {
+  const angle = time * .04 + lane * Math.PI / 2;
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  return { x: 30 + 105 * cos, z: -25 + 78 * sin, heading: Math.atan2(-105 * sin, 78 * cos) * 180 / Math.PI };
+}
+
+// A quad scull. All four seats share one hull mesh and eight instanced sculls.
+function quad(scene: Scene, strip: number) {
+  const shell = new MeshBuilder(), oar = new MeshBuilder();
+  const v = (x: number,y: number,z: number) => new Vector3(x,y,z);
+  for (let i = 0; i < 24; i++) {
+    const edge = (n: number, side: number, y: number) =>
+      v(side * .36 * Math.sin(n * Math.PI / 24), y, n * .5 - 6);
+    const j = i + 1;
+    shell.quad(edge(i,-1,.2), edge(i,1,.2), edge(j,1,.2), edge(j,-1,.2), 0xfffaf1);
+    for (const side of [-1,1]) {
+      shell.quad(edge(i,side,.2), edge(j,side,.2), edge(j,0,-.16), edge(i,0,-.16), strip);
+    }
+  }
+  for (let seat = 0; seat < 4; seat++) {
+    const z = (seat - 1.5) * 1.36;
+    shell.box(v(0,.3,z+.23),v(.34,.18,.65),0,0x122c46);
+    shell.cylinder(v(0,.35,z),.16,.46,strip,10,.22);
+    shell.cylinder(v(0,.81,z),.115,.22,0xc78960,10);
+    shell.cylinder(v(0,1.01,z),.14,.065,0xffffff,10);
+    shell.box(v(0,.36,z+.4),v(1.62,.045,.056),0,0xaabacc);
+    for (const side of [-1,1]) shell.box(v(side*.2,.7,z+.2),v(.085,.09,.5),0,0xd2966b);
+  }
+  oar.box(v(.5,0,0),v(2.9,.042,.042),0,0x122c46);
+  oar.box(v(1.82,0,0),v(.49,.06,.18),0,0xffec89);
+  const material = sceneryMaterial({ doubleSided: true });
+  const blades = new InstancedMesh(oar.build(), material, 8);
+  const crew = new Group(), pivot = new Object3D();
+  crew.add(new Mesh(shell.build(),material), blades);
+  scene.add(crew);
+  return (time: number, lane: number, visible: boolean) => {
+    crew.visible = visible;
+    if (!visible) return;
+    const phase = time * 2.9 + lane;
+    const pose = rowingPose(time, lane);
+    toWorld(pose.x, pose.z, .025 * Math.sin(phase), crew.position);
+    crew.rotation.y = yawFor(pose.heading);
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 ? 1 : -1;
+      pivot.position.set(side * .79,.36,(Math.floor(i/2)-1.5)*1.36+.4);
+      pivot.rotation.set(0,(side < 0 ? Math.PI : 0) + side*.63*Math.sin(phase),-.13-.09*Math.cos(phase),"YXZ");
+      pivot.updateMatrix();
+      blades.setMatrixAt(i,pivot.matrix);
+    }
+    blades.instanceMatrix.needsUpdate = true;
+  };
+}
+
+// Translucent bells with four pale rings just breaking the surface.
+function jellyfish(scene: Scene) {
+  const bells = new InstancedMesh(new SphereGeometry(1,12,6), new MeshBasicMaterial({
+    color: 0xb5edff, transparent: true, opacity: .53, depthWrite: false,
+  }), 96);
+  const rings = new MeshBuilder();
+  for (let lobe = 0; lobe < 4; lobe++) {
+    const a = lobe * Math.PI / 2;
+    const point = (i: number, r: number) => new Vector3(.32*Math.cos(a)+r*Math.cos(i*Math.PI/5),.93,.32*Math.sin(a)+r*Math.sin(i*Math.PI/5));
+    for (let i = 0; i < 10; i++) rings.quad(point(i,.15),point(i,.25),point(i+1,.25),point(i+1,.15),0xffebfc);
+  }
+  const petals = new InstancedMesh(rings.build(), sceneryMaterial({ doubleSided:true }), bells.count);
+  scene.add(bells, petals);
+  const pose = new Object3D();
+  return (time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }) => {
+    bells.visible = petals.visible = visible;
+    if (!visible) return;
+    let count = 0;
+    for (let i=0; i<96; i++) {
+      const x = (i*47 % 138)-35 + 1.3*Math.sin(time*.16+i);
+      const z = (i*71 % 103)-74 + Math.cos(time*.19+i);
+      if ((x-boat.x)**2 + (z-boat.z)**2 > 32**2) continue;
+      const r = .19 + .055*Math.sin(i*13) + .022*Math.sin(time*3+i);
+      toWorld(x,z,height(x,z,time)-.024,pose.position);
+      pose.scale.set(r,.1,r);
+      pose.updateMatrix();
+      bells.setMatrixAt(count,pose.matrix);
+      petals.setMatrixAt(count++,pose.matrix);
+    }
+    bells.count = petals.count = count;
+    bells.frustumCulled = petals.frustumCulled = false;
+    bells.instanceMatrix.needsUpdate = petals.instanceMatrix.needsUpdate = true;
+  };
+}
+
 export function createTraffic(scene: Scene) {
   const boats = { Speedboat: powerboat(false), Cruiser: powerboat(true), RiverCat: riverCat() };
   const fleet = Object.values(boats);
   scene.add(...fleet);
-  return (pass: Pass | null) => {
+  const first = quad(scene,0x117cb8), second = quad(scene,0xe44228), drift = jellyfish(scene);
+  return (pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }) => {
+    first(time,1,visible);
+    second(time,-1,visible);
+    drift(time,height,visible,boat);
     const hull = pass && boats[pass.kind];
     for (const mesh of fleet) mesh.visible = mesh === hull;
     if (!pass || !hull) return;

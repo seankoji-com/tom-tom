@@ -183,7 +183,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const hullColour = tomtom ? new Color(GRP)
     : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
     : new Color(livery.colour).multiplyScalar(0.7);
-  const hull = buildHull(hullColour, high ? 22 : 10, sheet, fleet?.livery.rig);
+  const stations = high ? 32 : 14;
+  const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom);
   add(rig, hull.painted, painted);
   add(rig, hull.soft, soft);
   add(rig, hull.metal, metal);
@@ -192,9 +193,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const rudder = new Group();
   rudder.position.set(0, 0, RUDDER_Z);
   rig.add(rudder);
-  add(rudder, buildRudder(), painted);
+  add(rudder, buildRudder(tomtom), painted);
   const extension = add(rig, new CylinderGeometry(0.009, 0.011, EXTENSION_LEN, 6).translate(0, EXTENSION_LEN / 2, 0), metal);
-  const centreboard = add(rig, buildCentreboard(), painted);
+  const centreboard = add(rig, buildCentreboard(tomtom), painted);
 
   // Boom, sail and telltales swing together about the mast.
   const boomPivot = new Group();
@@ -217,6 +218,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     rows: high ? (detailed ? 26 : 18) : 10,
     telltales: detailed ? "sim" : "none",
   });
+  // The helm needs a clear sightline through the laminate, even in a borrowed Sabot.
+  if (options.player && !options.seeThrough) sail.mesh.material.opacity = .66;
   boomPivot.add(sail.mesh);
   if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
   const ribbon = options.player && !options.seeThrough ? mastRibbon() : null;
@@ -291,7 +294,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     colorWrite: false, depthWrite: false, side: DoubleSide,
     stencilWrite: true, stencilRef: COCKPIT_STENCIL, stencilFunc: AlwaysStencilFunc, stencilZPass: ReplaceStencilOp,
   });
-  const lid = new Mesh(buildWaterMask(high ? 22 : 10), lidMaterial);
+  const lid = new Mesh(buildWaterMask(stations), lidMaterial);
   lid.renderOrder = -1;
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);

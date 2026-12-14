@@ -17,6 +17,7 @@ const MAX_LIFT = 2.6;
 export class ChaseCamera {
   readonly camera: PerspectiveCamera;
   heading = 96;
+  viewOffset = 0;
   private chaseHeading = 96;
   /** Current extra height used to see over a rival between the camera and Tom Tom. */
   lift = 0;
@@ -29,6 +30,7 @@ export class ChaseCamera {
   }
 
   reset(boat: Boat) {
+    this.viewOffset = 0;
     this.chaseHeading = 96;
     this.lift = 0;
     this.update(boat, 10);
@@ -42,7 +44,7 @@ export class ChaseCamera {
     // Blend the two views by time left, without feeding the blend back into the next frame.
     const t = clamp(countdown / 6, 0, 1);
     const wide = t * t * (3 - 2 * t);
-    this.heading = wrap(this.chaseHeading + difference(courseHeading, this.chaseHeading) * wide);
+    this.heading = wrap(this.chaseHeading + difference(courseHeading, this.chaseHeading) * wide + this.viewOffset);
     const extra = wide * Math.max(0, 1 / this.camera.aspect - 1);
     const yaw = yawFor(this.heading);
     toWorld(boat.x, boat.z, 0, this.target);

@@ -175,7 +175,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.waitForFunction(() => window.__tomtom?.frames() > 0);
       const layout = () => page.evaluate(() => {
         const selectors = ["#view-toggle", "#lab", "#balance", "#predict", "#pads-wind", "#pads-helm", "#pads-weight", "#windclock",
-          "#message", "#bearing", "#top .card:has(#race-stage)", "#top .card:has(#race-place)", "#speed-card", "#wind-card", "#pause"];
+          "#message", "#bearing", "#top .card:has(#race-stage)", "#top .card:has(#race-place)", "#speed-card", "#pause"];
         return selectors.flatMap(id => {
           const el = document.querySelector<HTMLElement>(id);
           if (!el || el.hidden) return [];

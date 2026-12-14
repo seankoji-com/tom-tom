@@ -16,7 +16,7 @@ import {
   type Rule,
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
-import { stepTraffic, type Pass } from "./wash";
+import { normaliseTrafficRoll, stepTraffic, type Pass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
 import { gustFactor, gustField, type GustField } from "./gusts";
 
@@ -57,6 +57,8 @@ export interface RaceEvent {
 export interface RaceOptions {
   /** Older ghosts sailed through marks. Replay their original path from the stored controls. */
   buoyContacts?: boolean;
+  /** One random draw per race. Older recordings omit it to keep their original crossings. */
+  trafficRoll?: number;
   /** Decided once at launch, so replays and ghosts meet the same ferry. */
   riverCat?: boolean;
   player?: string;
@@ -91,6 +93,7 @@ export interface RaceState {
   startMode: StartMode;
   flags: { class: boolean; preparatory: boolean; recall: boolean };
   wind: Wind;
+  trafficRoll?: number;
   riverCat: boolean;
   pass: Pass | null;
   lastPass: number;
@@ -149,7 +152,7 @@ export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_T
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
 export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
 
-export function createRace({ player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts = given !== PROTOTYPE_COURSE, riverCat = false }: RaceOptions = {}): RaceState {
+export function createRace({ player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts = given !== PROTOTYPE_COURSE, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -176,7 +179,7 @@ export function createRace({ player, startMode = "learn", series: saved, course:
   }
   return {
     mode: "sailing",
-    riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
+    trafficRoll: normaliseTrafficRoll(trafficRoll), riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
     startMode,
     flags: { class: club, preparatory: false, recall: false },
     wind,

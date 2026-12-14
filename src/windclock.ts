@@ -1,5 +1,5 @@
 // Wind clock: the points-of-sail diagram sailors learn on, drawn live in the HUD.
-// Wind comes from the top; the orange wedge is the no-go zone; the boat sits at its
+// The bow stays up; the orange wedge is the no-go zone; the boat sits at its
 // real angle to the wind, with its boom and a dashed "where the boom should be" line.
 // Pure geometry lives in pointOfSail()/windClockPose() so it can be unit-tested.
 import { boomAngle, sheetForWind, type Boat } from "./sim/boat";
@@ -63,7 +63,7 @@ function arcPath(radius: number, fromDeg: number, toDeg: number) {
 /** Builds the dial inside `host` and returns an updater. */
 export function createWindClock(host: HTMLElement) {
   const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "-60 -66 120 126");
+  svg.setAttribute("viewBox", "-65 -65 130 130");
   svg.setAttribute("aria-hidden", "true");
   const make = (tag: string, attrs: Record<string, string>, parent: Element = svg) => {
     const node = document.createElementNS(SVG, tag);
@@ -71,21 +71,30 @@ export function createWindClock(host: HTMLElement) {
     parent.appendChild(node);
     return node;
   };
-  make("circle", { r: "50", fill: "rgba(255,255,255,.55)", stroke: "#0f2430", "stroke-opacity": ".25" });
-  make("path", { d: arcPath(50, -NO_GO_DEG, NO_GO_DEG), fill: "#f08a24", "fill-opacity": ".55" });
+  const face = make("g", {});
+  const draw = (tag: string, attrs: Record<string,string>) => make(tag, attrs, face);
+  draw("circle", { r: "50", fill: "rgba(255,255,255,.55)", stroke: "#0f2430", "stroke-opacity": ".25" });
+  draw("path", { d: arcPath(50, -NO_GO_DEG, NO_GO_DEG), fill: "#f08a24", "fill-opacity": ".55" });
   // Spokes at the points-of-sail boundaries, both tacks.
   for (const deg of [55, 80, 110, 150, 170]) {
     for (const side of [-1, 1]) {
       const rad = (side * deg * Math.PI) / 180;
-      make("line", {
+      draw("line", {
         x1: (Math.sin(rad) * 40).toFixed(2), y1: (-Math.cos(rad) * 40).toFixed(2),
         x2: (Math.sin(rad) * 50).toFixed(2), y2: (-Math.cos(rad) * 50).toFixed(2),
         stroke: "#0f2430", "stroke-opacity": ".3", "stroke-width": "1",
       });
     }
   }
-  // Wind arrow blowing in from the top.
-  make("path", { d: "M0 -64 L0 -52 M-5 -57 L0 -51 L5 -57", stroke: "#0f2430", "stroke-width": "3", fill: "none", "stroke-linecap": "round" });
+  // The wind arrow turns with the no-go sector.
+  draw("path", { d: "M0 -28 V-22 M-3 -25 L0 -22 L3 -25", stroke: "#052f54", "stroke-width": "2", fill: "none" });
+  const font = { fill: "#052f54", "text-anchor": "middle", "font-weight": "950", "font-size": "10", y: "3" };
+  const breeze = draw("text", { ...font, class: "breeze", "font-size": "9" });
+  const compass = ["N","NE","E","SE","S","SW","W","NW"].map((name, i) => {
+    const tick = make("text", { ...font, class: "compass", "font-size": i % 2 ? "8" : "10" });
+    tick.textContent = name;
+    return tick;
+  });
   const boatGroup = make("g", {});
   make("path", { d: "M0 -22 C7 -16 8 6 6 18 L-6 18 C-8 6 -7 -16 0 -22 Z", fill: "#fff", stroke: "#0f2430", "stroke-width": "1.5" }, boatGroup);
   const ideal = make("line", { x1: "0", y1: "-8", x2: "0", y2: "18", stroke: "#2f8f5b", "stroke-width": "2.5", "stroke-dasharray": "3 3" }, boatGroup);
@@ -97,7 +106,14 @@ export function createWindClock(host: HTMLElement) {
 
   return (boat: Boat) => {
     const pose = windClockPose(boat);
-    boatGroup.setAttribute("transform", `rotate(${pose.boatDeg.toFixed(1)})`);
+    face.setAttribute("transform", `rotate(${-pose.boatDeg})`);
+    breeze.setAttribute("transform", `translate(0 -37) rotate(${pose.boatDeg})`);
+    const speed = Math.round(boat.wind) + " kn";
+    if (breeze.textContent !== speed) breeze.textContent = speed;
+    compass.forEach((tick, i) => {
+      const angle = i * 45 - boat.heading;
+      tick.setAttribute("transform", `rotate(${angle}) translate(0 -57) rotate(${-angle})`);
+    });
     // Boom pivots at the mast (y = −8) and points aft; SVG rotate is clockwise, so starboard (+x) is −θ.
     boom.setAttribute("transform", `rotate(${(-pose.boomDeg).toFixed(1)} 0 -8)`);
     ideal.setAttribute("transform", `rotate(${(-pose.idealBoomDeg).toFixed(1)} 0 -8)`);

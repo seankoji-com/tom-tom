@@ -245,7 +245,7 @@ export const MAST_RADIUS = 0.046;
 const solidBox = (solid: Solid) => new BoxGeometry(...solid.size);
 const solidAt = (solid: Solid) => at(...solid.centre);
 
-export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET, rig?: ClubRig): HullParts {
+export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET, rig?: ClubRig, timber = !rig): HullParts {
   const painted = new Bucket();
   const soft = new Bucket();
   const metal = new Bucket();
@@ -331,8 +331,8 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   painted.add(new TorusGeometry(0.055, 0.008, 6, 20), 0xd9d9d6, at(0.2, tankTop - 0.1, zAt(TANK_T, tankTop - 0.1) - 0.008));
 
   // White moulded gunwales on the photographed boats. Tom Tom has timber strips.
-  const railColour = rig ? GRP : TIMBER;
-  const railMap = rig ? ATLAS.white : ATLAS.timber;
+  const railColour = timber ? TIMBER : GRP;
+  const railMap = timber ? ATLAS.timber : ATLAS.white;
   const rail = [[-0.02, 0.01], [0.017, 0.01], [0.017, -0.028], [-0.02, -0.028], [-0.02, 0.01]];
   for (const side of [1, -1]) {
     painted.add(
@@ -348,9 +348,9 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   painted.add(new BoxGeometry(beam(1) * 2 + 0.03, 0.038, 0.034), railColour, at(0, sheer(1) - 0.009, zAt(1, sheer(1)) + 0.004), railMap);
 
   // Timber thwart and the centreboard case in front of it.
-  painted.add(solidBox(THWART), TIMBER, solidAt(THWART), ATLAS.timber);
+  painted.add(solidBox(THWART), railColour, solidAt(THWART), railMap);
   painted.add(solidBox(CASE), GRP, solidAt(CASE));
-  painted.add(solidBox(CASE_CAP), TIMBER, solidAt(CASE_CAP), ATLAS.timber);
+  painted.add(solidBox(CASE_CAP), railColour, solidAt(CASE_CAP), railMap);
   painted.add(solidBox(CASE_SLOT), 0x1c1c1c, solidAt(CASE_SLOT));
 
   // Mast, its deck collar and the gooseneck.
@@ -437,10 +437,11 @@ export function buildWaterMask(stations: number) {
 export const SHEET_TAIL: [number, number, number] = [0.04, floorAt(0.56) + 0.012, 0.56];
 
 /** Rudder blade, stock and tiller, built around the pintle axis at the origin. */
-export function buildRudder() {
+export function buildRudder(timber = true) {
   const painted = new Bucket();
+  const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
   // Stock (timber cheeks) and the blade below it.
-  painted.add(new BoxGeometry(0.028, 0.46, 0.095), TIMBER, at(0, 0.21, 0.06), ATLAS.timber);
+  painted.add(new BoxGeometry(0.028, 0.46, 0.095), colour, at(0, 0.21, 0.06), map);
   const blade = grid(7, 5, (r, c) => {
     const down = r / 6;
     const y = 0.02 - 0.6 * down;
@@ -450,19 +451,20 @@ export function buildRudder() {
     const thick = 0.011 * Math.sin(Math.PI * Math.min(1, s * 1.15)) + 0.002;
     return [thick, y, lead + chord * s, s, down];
   });
-  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), GRP);
-  painted.add(blade, GRP);
+  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), colour, undefined, map);
+  painted.add(blade, colour, undefined, map);
   // Tiller: runs forward over the transom from the head of the stock.
   painted.add(
     rod([0, TILLER_Y - 0.02, 0.06], [0, TILLER_Y, -TILLER_LEN], 0.019, 8, 0.014),
-    TIMBER, undefined, ATLAS.timber,
+    timber ? TIMBER : ALLOY, undefined, map,
   );
   return painted.build();
 }
 
 /** Centreboard, with its top at the lowered position; lifted by moving the mesh up. */
-export function buildCentreboard() {
+export function buildCentreboard(timber = true) {
   const painted = new Bucket();
+  const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
   const top = BOARD_TOP;
   const bottom = -0.68;
   const blade = grid(7, 5, (r, c) => {
@@ -473,9 +475,9 @@ export function buildCentreboard() {
     const thick = 0.009 * Math.sin(Math.PI * Math.min(1, s * 1.1)) + 0.002;
     return [thick, y, BOARD_Z - 0.135 + chord * s, down * 3, s];
   });
-  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), TIMBER, undefined, ATLAS.timber);
-  painted.add(blade, TIMBER, undefined, ATLAS.timber);
-  painted.add(solidBox(BOARD_HEAD), TIMBER, solidAt(BOARD_HEAD), ATLAS.timber);
+  painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), colour, undefined, map);
+  painted.add(blade, colour, undefined, map);
+  painted.add(solidBox(BOARD_HEAD), colour, solidAt(BOARD_HEAD), map);
   return painted.build();
 }
 

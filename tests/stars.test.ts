@@ -74,7 +74,7 @@ describe("skill stars", () => {
     luffing.sail(600 - Math.round(600 * TRIM_STAR) + 30);
     luffing.boat.finished = true;
     expect(earned(luffing.log, luffing.state)).toEqual(["start", "handling"]);
-    expect(luffing.log.stars(luffing.state)[1].note).toBe("Sail full 70%. Keep both ribbons streaming for 75%");
+    expect(luffing.log.stars(luffing.state)[1].note).toBe("Sail full 70%. Keep both telltales streaming for 75%");
 
     const swimmer = racing();
     swimmer.sail(300);
@@ -143,7 +143,7 @@ describe("skill stars", () => {
     close.sail(151);
     close.boat.finished = true;
     expect(earned(close.log, close.state)).toEqual(["start"]);
-    expect(close.log.stars(close.state)[1].note).toBe("Sail full 74%. Keep both ribbons streaming for 75%");
+    expect(close.log.stars(close.state)[1].note).toBe("Sail full 74%. Keep both telltales streaming for 75%");
     expect(close.log.stars(close.state)[2].note).toBe("Flat 84% of the race. Hike out to hold her level");
   });
   it("withholds the handling star when a rival's push finishes the race on the tick Tom Tom capsizes", () => {

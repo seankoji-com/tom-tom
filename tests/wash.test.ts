@@ -97,3 +97,23 @@ it("gives a late starter the same chance to meet the speedboat", () => {
   expect(state.pass).toBeNull();
   expect(state.boat.trimPitch).toBe(0);
 });
+
+it("varies new crossings once per leg and leaves more water ahead than legacy recordings", () => {
+  function opening(trafficRoll?: number) {
+    const state = createRace({ course: SPRINT, trafficRoll });
+    state.countdown = 0;
+    state.boat.phase = 1;
+    stepTraffic(state, TICK);
+    stepTraffic(state, TICK);
+    return state;
+  }
+  const quiet = opening(.9);
+  expect(quiet.pass).toBeNull();
+  expect(quiet.lastPass).toBe(0);
+  const old = opening().pass!, fresh = opening(.5).pass!;
+  expect(fresh).toEqual(opening(.5).pass);
+  expect(opening(-.5).pass).toEqual(fresh);
+  expect(opening(1.5).pass).toEqual(fresh);
+  expect(opening(-.125).pass).toBeNull();
+  expect(Math.hypot(fresh.x - old.x, fresh.z - old.z)).toBeCloseTo(6);
+});

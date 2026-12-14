@@ -44,23 +44,18 @@ button:enabled:active{transform:translateY(3px) scale(.98)}
 :is(#top,#controls) .card+.card{border-left:2px solid #d8e7eb}
 .label{font-size:13px;font-weight:900;color:#366183}
 .value{font:21px/1 var(--display);font-variant-numeric:tabular-nums}
-#top #wind-card{display:flex;align-items:center;gap:8px}
-#wind-arrow{width:30px;height:30px}
-#wind-arrow path{stroke:var(--blue)}
-#wind{font-size:17px}
+
 #top #start-flags{position:absolute;top:calc(100% + 10px);left:0;background:white;padding:6px;border:0;border-radius:10px}
 .flag{display:inline-block;border:1px solid #526775;width:23px;height:15px;vertical-align:middle;margin-right:4px}
 .flag-class{background:white;color:#b82030;text-align:center;font:bold 10px/13px system-ui}
 .flag-p{box-shadow:inset 0 0 0 3px #164886;background:white}
 .flag-x{background:linear-gradient(transparent 38%,#164886 38% 62%,transparent 62%),linear-gradient(90deg,#fff 41%,#164886 41% 59%,#fff 59%)}
-#windclock{top:82px;right:16px;width:120px;text-align:center;padding:3px 4px 8px;border-radius:60px 60px 20px 20px}
+
 #windclock svg{display:block;width:100%;margin:auto}
-.windclock-name{font-size:14px;font-weight:950}
 .no-go .windclock-name{color:#b74011}
-#skills{top:245px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
+#skills{pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
 #skills svg{stroke:white}
-body.feel :is(#windclock,#wind-card,#bearing,#guide,#sail-guide){display:none!important}
-.feel #skills{top:82px}
+body.feel :is(#windclock,#bearing,#guide,#sail-guide){display:none!important}
 #bearing,#message{left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);width:max-content;text-align:center}
 #bearing{top:93px;background:#032f5bee;color:white;padding:8px 17px;font-size:16px;font-weight:900;border-radius:25px}
 #message{bottom:121px;background:var(--gold);padding:10px 20px;font-weight:950;font-size:18px;max-width:min(560px,92%);border:2px solid var(--ink);box-shadow:0 3px var(--ink)}
@@ -73,11 +68,7 @@ kbd.lit,.pad.lit{background:var(--gold);box-shadow:0 0 0 2px var(--ink)}
 .keys{font-size:13px}
 .rudder{position:relative;height:9px;border-radius:6px;background:linear-gradient(90deg,#ffc8bc 49%,var(--ink) 49% 51%,#a7eed8 51%)}
 #rudder-mark{position:absolute;top:-3px;width:6px;height:15px;margin-left:-3px;border-radius:3px;background:var(--ink)}
-.trim{position:relative;height:9px;border-radius:6px;background:#d1e0ec;margin:3px 0}
-#good-trim{position:absolute;height:100%;border-radius:6px;background:#36c78a}
-#sheet-mark{position:absolute;top:-3px;width:6px;height:15px;margin-left:-3px;border-radius:3px;background:var(--ink)}
 .feel #good-trim,.trim.into-wind #good-trim{display:none}
-#sheet-feel{font-weight:850}
 #message.cheer{background:#97f8d1}
 #message.cheer::before{content:"★ ";color:#0e6257}
 @media(prefers-reduced-motion:no-preference){
@@ -215,8 +206,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 #boat-drive.fast text{fill:currentColor;font-size:24px}
 #boat-drive.fast #pace-stars{display:inline}
 #top #speed-card{background:#d4f8f0;border:0;border-radius:10px;padding-block:3px;margin-block:-3px}
-#top #speed-card + #wind-card{border:0}
-#top #speed{font-size:clamp(21px,min(2.7vw,4.4vh),70px);line-height:.83;color:#006154}
+
+#top #speed{font-size:clamp(32px,min(3.7vw,5vh),78px);line-height:.83;color:#006154}
 #top #speed-card.fast{background:#ffdf54}
 #top #speed-card.fast :is(.label,#speed){color:#072f59}
 @media(prefers-reduced-motion:no-preference){
@@ -249,15 +240,14 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   :root{--gauge:clamp(1px,min(.09vw,.145vh),2.2px)}
   #top,#controls{padding:calc(11 * var(--gauge)) calc(6 * var(--gauge))}
   #top .value,#controls .value{font-size:calc(21 * var(--gauge))}
-  #top .label,#controls .label,#controls .keys,kbd,.windclock-name,#skills{font-size:calc(15 * var(--gauge))}
+  #top .label,#controls .label,#controls .keys,kbd,#skills{font-size:calc(15 * var(--gauge))}
   #top .card,#controls .card{padding-inline:calc(14 * var(--gauge))}
   #controls .card{min-width:calc(174 * var(--gauge));gap:calc(5 * var(--gauge))}
   #controls{bottom:calc(22 * var(--gauge))}
-  .trim,.rudder{height:calc(10 * var(--gauge))}
-  #sheet-mark,#rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
-  #wind-arrow{width:calc(36 * var(--gauge));height:calc(36 * var(--gauge))}
-  #windclock{width:calc(150 * var(--gauge));border-radius:50% 50% 16% 16%}
-  #skills,body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
+  .rudder{height:calc(10 * var(--gauge))}
+  #rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
+
+  body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
   body:not(.feel) #review-notes{max-height:calc(100% - 265px - 190 * var(--gauge))}
   #bearing{top:calc(28px + 68 * var(--gauge));font-size:calc(17 * var(--gauge))}
   #message{bottom:calc(132 * var(--gauge));font-size:calc(19 * var(--gauge));max-width:min(92%,calc(590 * var(--gauge)))}
@@ -269,9 +259,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top .label{font-size:12px}
   #tools{right:8px;top:8px;gap:7px}
   .round{width:41px;height:41px;font-size:17px}
-  #windclock{right:8px;top:64px;width:92px}
-  .windclock-name{font-size:12px}
-  #skills{right:8px;top:191px;padding:7px 9px;font-size:12px}
+
+  #skills{padding:7px 9px;font-size:12px}
   #bearing{top:72px;font-size:14px}
   #message,.touch #message{font-size:15px;padding:7px 14px}
 }
@@ -279,14 +268,11 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top .card{padding:0 7px}
   #top .value{font-size:14px}
   #top .label{font-size:11px}
-  #top #wind-card{position:absolute;top:calc(100% + 8px);left:0;padding:5px 8px;background:var(--panel);border:0;border-radius:12px}
-  #top #wind-card :is(.label,br){display:none}
-  #top #wind-arrow{width:18px;height:18px}
-  #top #wind{font-size:13px}
+
   #top #start-flags{top:calc(100% + 44px);font-size:12px;white-space:nowrap}
   #tools{gap:5px}
-  #windclock{width:82px}
-  #skills{top:184px;font-size:0;border-radius:50%;padding:8px}
+
+  #skills{font-size:0;border-radius:50%;padding:8px}
   #skills svg{width:22px;height:22px}
   #bearing{top:145px;max-width:calc(100% - 185px);text-align:center;padding:6px 10px}
   #controls .card{min-width:0;padding:0 7px}
@@ -300,7 +286,6 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #result button{font-size:14px}
 }
 @media(max-width:460px){
-  #top{max-width:calc(100% - 109px)}
   #top .card:first-child{white-space:normal;overflow-wrap:anywhere;flex-shrink:1}
   #top .card:not(:first-child){flex-shrink:0;white-space:nowrap}
   /* Keep the start clock instead of the fleet count until the gun. */
@@ -316,8 +301,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top .card{padding:0 7px}
   #top .value{font-size:14px}
   #top .label{font-size:11px}
-  #windclock{width:74px;top:60px;padding:0 2px 4px}
-  #skills{right:92px;top:60px;font-size:0}
+
+  #skills{font-size:0}
   #skills svg{width:20px;height:20px}
   #bearing{top:59px;font-size:12px;padding:6px 10px}
   .pads{--pad:44px}
@@ -325,7 +310,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   body:not(.touch) #message{bottom:83px}
   #controls{bottom:19px;padding:5px}
   #controls .card{min-width:0}
-  #controls .card:last-child,#controls .keys:not(#sheet-feel){display:none}
+  #controls .card:last-child,#controls .keys{display:none}
   #credit{font-size:9px}
 }
 @media(max-height:420px) and (max-width:660px){
@@ -379,9 +364,9 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   left:10px;bottom:calc(var(--pad) / 2 + 23px)}
 .touch.wind-lab #lab kbd{display:none}
 #pads-wind .pad{font-size:12px}
-/* Below 690 px the wind card drops under the top bar; keep the lesson panel clear of it. */
+/* Keep the lesson panel clear of the instruments. */
 @media(max-width:690px){#lab,#balance{top:124px}}
-/* Phones held upright: the view button sits beside the wind readout, against the wind clock; the lesson panel
+/* Phones held upright: the view button sits beside the wind clock; the lesson panel
    goes under the bearing cue. The middle stays clear for the boat and the bottom for the instruction and pads. */
 @media(max-width:640px) and (orientation:portrait){
   #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
@@ -389,7 +374,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   /* A prediction goes under the readouts it asks about. */
   .coached #predict{top:298px}
 }
-/* Short portrait phones: the bearing cue moves under the wind readout (which drops lower when a long lesson title
+/* Short portrait phones: the bearing cue moves under the top bar (which drops lower when a long lesson title
    wraps), and the panel tightens up under it. */
 @media(max-width:640px) and (max-height:700px) and (orientation:portrait){
   .coached #bearing{top:110px}
@@ -402,7 +387,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .coached #predict p{font-size:14px;margin-bottom:6px}
 }
 /* Phones on their side: the panel runs across under the top bar, its two halves side by side, and the view button
-   sits beside the sound and pause buttons. */
+   sits beside the dial. */
 @media(max-height:550px) and (orientation:landscape){
   #lab,#balance{top:58px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
   #balance{grid-template-columns:120px 1fr}
@@ -416,11 +401,85 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .lab-row .label,#balance-text{font-size:10px}
   .lab-row strong{font-size:12px}
   .coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
-  /* A two-word point of sail under the dial would reach the helm pads. */
-  .touch.coached #windclock{top:54px;transform:scale(.86);transform-origin:top right}
   /* Coach lines run long: keep them between the two sets of pads. */
   .touch.coached #message{max-width:calc(100% - 300px)}
 }
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
 .coached #trim-pointer,.coached #trim-action{display:none}
+/* Keep the mainsheet travel independent of the height of the helm controls. */
+.mainsheet{
+  right:var(--edge);bottom:26px;display:grid;grid-template-columns:16px 7em;
+  grid-template-rows:auto 1fr auto;column-gap:16px;align-items:center;
+  height:clamp(172px,26vh,310px);padding:12px 16px 14px 20px;
+  font-size:clamp(14px,1.3vw,22px);font-weight:900
+}
+.touch .mainsheet,.reviewing .mainsheet{display:none}
+.trim{position:relative;grid-area:1/1/4/2;height:calc(100% - 18px);background:#c6dce9;border-radius:10px}
+.trim::after{content:"";position:absolute;inset:0 auto 0 -8px;width:5px;background:repeating-linear-gradient(#567993 0 2px,transparent 2px 10%)}
+#good-trim{position:absolute;width:100%;border-radius:6px;background:#36c78a}
+#sheet-mark{position:absolute;left:50%;width:calc(100% + 18px);height:10px;transform:translate(-50%,-50%);border-radius:6px;border:2px solid white;background:var(--ink);box-shadow:0 1px 3px #072f5960}
+.sheet-end{display:flex;gap:.45em;align-items:center;white-space:nowrap}
+.sheet-end kbd{font-size:1.1em;min-width:1.65em}
+#sheet-feel{color:#285779;line-height:1.25;text-wrap:balance}
+@media(max-width:950px),(max-height:600px){
+  .mainsheet{height:clamp(124px,25vh,162px);font-size:12px;grid-template-columns:12px 7em;column-gap:11px;padding:7px 8px 9px 15px}
+  body:not(.touch) #message{max-width:calc(100% - 306px)}
+}
+@media(max-width:560px){
+  body:not(.touch) #controls{left:8px;transform:none}
+  body:not(.touch) #message{bottom:200px;max-width:94%}
+}
+@media(max-height:420px){
+  .mainsheet{height:116px}
+}
+#top #speed-card{grid-template-columns:auto auto;align-items:end;gap:2px 5px}
+#speed-card svg{grid-row:1/3;width:clamp(64px,7.6vw,140px);align-self:center}
+#speed-card .label{grid-area:2/2;font-size:14px;line-height:1}
+#top #speed{grid-area:1/2;font-variant-numeric:tabular-nums}
+
+/* Leave the view down the course clear between the two instrument groups. */
+:root{--dial:clamp(184px,min(20vw,29vh),360px);--edge:16px}
+#windclock{top:var(--edge);right:var(--edge);width:var(--dial);border-radius:50%;padding:4px}
+.windclock-name{position:absolute;right:94%;top:0;white-space:nowrap;padding:.48em .95em;background:var(--panel);border-radius:2em;font:clamp(20px,2.1vw,40px)/1.15 var(--display);box-shadow:0 3px #032f5238}
+body:not(.docked) #speaker{display:none}
+body:not(.docked) #tools,#skills{top:calc(var(--edge) + var(--dial) + 10px)}
+body:not(.docked) #tools{right:var(--edge)}
+#pause{background:var(--panel);color:var(--ink);padding:8px 12px;font-size:clamp(14px,1.2vw,22px);border-radius:18px}
+#skills{right:calc(var(--edge) + clamp(78px,5.8vw,114px))}
+body.feel #tools,.feel #skills{top:var(--edge)}
+@media(max-width:950px),(max-height:649px){
+  :root{--dial:clamp(126px,19vw,164px);--edge:8px}
+  #top #speed{font-size:25px}
+  #speed-card svg{width:54px}
+  #speed-card .label{font-size:11px}
+  .windclock-name{font-size:17px}
+}
+@media(max-width:690px),(max-height:550px){
+  :root{--dial:108px}
+  #windclock{padding:1px}
+  #windclock .compass{font-size:12px}
+  #windclock .breeze{font-size:13px;letter-spacing:-.5px}
+  #top #speed{font-size:20px}
+  #top #speed-card{column-gap:3px;padding-inline:5px}
+  #speed-card svg{width:38px}
+  #top #speed-card .label{font-size:10px}
+  .windclock-name{font-size:14px;padding:5px 8px}
+  #pause{font-size:12px;padding:7px 9px}
+  #skills{right:68px}
+}
+@media(max-width:560px){
+  :root{--dial:96px}
+  .windclock-name{top:100%;right:0;font-size:13px}
+  body:not(.docked,.feel) #tools,body:not(.feel) #skills{top:136px}
+  #top{max-width:calc(100% - 116px)}
+  .coached #view-toggle{right:110px}
+  body:not(.coached) #bearing{max-width:calc(100% - 224px)}
+}
+@media(max-height:550px) and (orientation:landscape){
+  :root{--dial:90px}
+  .coached .windclock-name{top:64%;right:100%;white-space:normal;text-align:center;font-size:12px;padding:2px 4px}
+  .coached #view-toggle{right:106px}
+  body:not(.docked,.feel) #tools{top:103px}
+  body:not(.feel) #skills{top:103px}
+}

@@ -103,7 +103,7 @@
   <div id="tools">
     <button class="round" id="speaker" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M"><svg><use href="#sound"/></svg></button>
     <button class="round" id="settings" aria-label="Settings"><svg><use href="#gear"/></svg></button>
-    <button class="round" id="pause" aria-label="Pause sailing" aria-keyshortcuts="Escape"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="5"/></svg></button>
+    <button id="pause" aria-keyshortcuts="Escape">Menu</button>
   </div>
   <dialog id="briefing" aria-labelledby="brief-title">
     <div id="chart"></div>
@@ -127,22 +127,23 @@
       <button id="feel-toggle" aria-pressed="false" aria-keyshortcuts="H">Feel mode (H)</button>
     </div>
     <details open><summary>How to sail</summary>
-      <p class="lesson-help">Follow the yellow controls one at a time. Turn right, straighten up, then let the sail out until it fills.</p>
+      <p class="lesson-help">Follow the yellow controls one at a time. Turn to starboard, centre the helm, then ease the sheet until the sail fills.</p>
       <p class="race-help">Start between the yellow buoys. Keep each orange buoy on your right as you turn. Only the chequered line counts as the finish.</p>
-      <p>The white trails and the red ribbon point downwind. Longer, faster trails mean stronger wind. Watch the little ribbons on the sail. If one drops, ease the sheet. If one flicks up, pull in. Aim for both streaming back.</p>
+      <p>The white trails and the red ribbon point downwind. Longer, faster trails mean stronger wind. Watch the telltales on the sail. If one drops, ease the sheet. If one flicks up, sheet on. Aim for both streaming back.</p>
       <p>Keep your sail full above 4.3 knots to earn gold stars beside your speed. Cross the white wash bow first to lose less speed.</p>
       <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
         <dt>← →</dt><dd>Steer left or right. Tap C to go straight.</dd>
-        <dt>↑ ↓</dt><dd>Pull the sheet in with ↑ or ease it out with ↓. Watch the ribbons.</dd>
+        <dt>↑ ↓</dt><dd>Sheet on with ↑ or ease the mainsheet with ↓. Watch the telltales.</dd>
+        <dt>Q / E</dt><dd>Turn the view 90° to port or starboard.</dd>
         <dt class="weight-help">A D</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>W S</dt><dd>Move forwards or back.</dd>
         <dt>Space</dt><dd>Raise or lower the centreboard.</dd>
       </dl>
       <dl class="pad-help">
         <dt>Helm</dt><dd>Hold left or right to steer. Tap Centre to go straight.</dd>
-        <dt>Sheet in</dt><dd>Pull the sail in until it stops flapping.</dd>
-        <dt>Ease</dt><dd>Let the sail out if it’s too tight.</dd>
+        <dt>Sheet in</dt><dd>Sheet in until it stops flapping.</dd>
+        <dt>Ease</dt><dd>Ease the mainsheet if the sail’s in too tight.</dd>
         <dt class="weight-help">Port / Stbd</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>Fwd / Aft</dt><dd>Move forwards or back.</dd>
         <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
@@ -171,13 +172,11 @@
     <div class="card"><span class="label" id="stage-label">Leg</span><span class="value" id="race-stage">Start line</span></div>
     <div class="card"><span class="label" id="place-label">Place</span><span class="value" id="race-place">4 boats</span></div>
     <div class="card"><span class="label" id="clock-label">Time</span><span class="value" id="clock">0:00</span></div>
-    <div class="card" id="speed-card"><span class="label">Speed kn</span><span class="value" id="speed">0.0</span></div>
-    <div class="card" id="wind-card">
-      <svg id="wind-arrow" viewBox="-20 -20 40 40" aria-hidden="true">
-        <path d="M0 -16 L0 14 M-7 6 L0 15 L7 6" stroke="#0f2430" stroke-width="3.5" fill="none" stroke-linecap="round"/>
-      </svg>
-      <div><span class="label">Wind from</span><br><span class="value" id="wind">N 030° · 9 kn</span></div>
-    </div>
+    <div class="card" id="speed-card"><svg viewBox="0 0 64 36" aria-hidden="true">
+      <path d="M5 27 A27 27 0 0 1 59 27" stroke="#8ccec2" stroke-width="6" fill="none"/>
+      <path d="M5 27 A27 27 0 0 1 59 27" pathLength="80" stroke="#06485c" stroke-dasharray="1.5 8.3" stroke-width="5" fill="none"/>
+      <path id="needle" d="M29 31 L32 7 L35 31 Z" fill="#eb5925"/><circle cx="32" cy="31" r="4" fill="#063858"/>
+    </svg><span class="label">kn</span><span class="value" id="speed">0.0</span></div>
     <div class="card" id="start-flags" hidden aria-label="Start flags">
       <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true">9</span>Sabot flag</span>
       <span id="p-flag" hidden><span class="flag flag-p" aria-hidden="true"></span>P flag</span>
@@ -221,11 +220,15 @@
     <span id="balance-text"></span>
   </div>
 
+  <div class="hud card mainsheet">
+    <div class="trim" aria-hidden="true"><span id="good-trim"></span><span id="sheet-mark"></span></div>
+    <span class="sheet-end"><kbd>↑</kbd> Sheet in</span>
+    <span id="sheet-feel">Drawing</span>
+    <span class="sheet-end"><kbd>↓</kbd> Ease</span>
+  </div>
   <div id="controls" class="hud">
     <div class="card"><span class="label">Steer <kbd>←</kbd> <kbd>→</kbd></span><div class="rudder"><span id="rudder-mark" style="left:50%"></span></div>
       <span class="keys"><kbd>C</kbd> Centre rudder</span></div>
-    <div class="card"><span class="label">Sheet <kbd>↑</kbd> In <kbd>↓</kbd> Ease</span><div class="trim" aria-hidden="true"><span id="good-trim"></span><span id="sheet-mark"></span></div>
-      <span class="keys" id="sheet-feel">Drawing</span></div>
     <div class="card"><span class="label">Lean <kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> <kbd>S</kbd></span><span class="value" id="tack">Port tack</span>
       <span class="keys"><span id="board">Board down</span> · Space</span></div>
   </div>

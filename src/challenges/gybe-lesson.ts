@@ -51,7 +51,7 @@ export const gybeLesson: Challenge = {
         line: `You're on a broad reach with the wind behind your shoulder. Sail on until the orange buoy is right ` +
           `beside you, on your ${side > 0 ? "right" : "left"}.` },
       { name: "Sheet in", key: "ArrowUp", view: "close",
-        line: "Get ready to gybe. Hold ↑ to pull the sheet in, so the boom can't fly across." },
+        line: "Get ready to gybe. Hold ↑ to sheet on, so the boom can't fly across." },
       { name: "Stern to the wind", key: awayKey, view: "overhead",
         line: `Hold ${arrow} to turn away from the wind. Watch your stern swing toward the wind.`,
         wait: ({ input }) => !(turned ||= input.turn === side) },

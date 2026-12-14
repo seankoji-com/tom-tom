@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { Playback } from "../src/replay/playback";
 import { MomentLog } from "../src/replay/moments";
-import { loadBest, storeBest } from "../src/ghost/record";
+import { ghostPlayback, loadBest, storeBest } from "../src/ghost/record";
 import { createRace, runScript, stepRace, type InputEvent } from "../src/sim/race";
 // A learn race round the laps; tests/fixtures/reference-script.json is the prototype's one-mark race, for parity.
 import script from "./fixtures/learn-script.json";
@@ -94,6 +94,17 @@ it("stepping or seeking a ghost leaves the live boat, rivals, inputs and clock i
   expect(ghost.state.held).not.toBe(live.held);
   expect(live).toEqual(runScript([], 2100));
 });
+
+it.each([[.5, .5], [-.25, .75], [1, 0], [2.25, .25], [undefined, undefined]])(
+  "carries traffic draw %s through storage and ghost playback", (trafficRoll, expected) => {
+    let raw = "";
+    const storage = { getItem: () => raw, setItem: (_: string, value: string) => { raw = value; } };
+    storeBest(null, { finishTime: 320, events, trafficRoll }, storage);
+    const saved = loadBest(storage)!;
+    expect(saved.trafficRoll).toBe(expected);
+    expect(ghostPlayback(saved).state.trafficRoll).toBe(expected);
+  },
+);
 
 it("stores a ferry race and replays exactly one RiverCat pass, including its wash", () => {
   let raw = "";

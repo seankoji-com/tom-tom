@@ -3,8 +3,8 @@ import { SPRINT, type Course } from "../sim/boat";
 import { fleetBoat, type FleetBoat } from "../sim/fleet";
 import { createBoatModel, fleetLivery, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
-import { Playback } from "../replay/playback";
-import { loadBest, storeBest, type BestRace } from "./record";
+import type { Playback } from "../replay/playback";
+import { ghostPlayback, loadBest, storeBest, type BestRace } from "./record";
 
 /** How solid the ghost is drawn. */
 export const GHOST_OPACITY = 0.35;
@@ -84,7 +84,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     view?.restart();
     // The ghost's sailor is posed for every tick of its race, as Tom Tom's is, so it is drawn the same at any
     // display rate: switched off as well, so that switched on again it is where it would have been.
-    run = best ? new Playback(best.events, { player: best.player, course, riverCat: best.riverCat, buoyContacts: best.buoyContacts ?? false },
+    run = best ? ghostPlayback(best, course,
       { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
     cpu = samples = 0;
     sync();

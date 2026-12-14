@@ -5,6 +5,7 @@ import { KeepStencilOp, NotEqualStencilFunc, type BufferGeometry, type Mesh, typ
 import { describe, expect, it, vi } from "vitest";
 import { loadEnvironment, parseEnvironment, validateEnvironment, type Manifest } from "../src/render/environment/data";
 import { lightingFor, parseTime, sunPosition } from "../src/render/environment/sun";
+import { rowingPose } from "../src/render/traffic";
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
 import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
@@ -17,6 +18,15 @@ const file = readFileSync(binPath);
 const data = parseEnvironment(manifest, file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
 
 describe("baked river", () => {
+  it("keeps the rowing circuit on water and clear of the marks", () => {
+    const marks = RACE_MARKS.map(markPoint);
+    for (let t = 0; t < 158; t++) {
+      const { x, z } = rowingPose(t, 1);
+      for (const mark of marks) expect(Math.hypot(x - mark.x, z - mark.z)).toBeGreaterThan(25);
+      for (const dx of [-7, 0, 7]) for (const dz of [-7, 0, 7]) expect(data.ground(x + dx, z + dz)).toBeLessThan(0);
+    }
+  });
+
   it("keeps the whole river course, and 80 m around it, on open water", () => {
     // Every leg, start to finish, sampled every 5 m.
     const turns = [lineCentre(), ...RACE_MARKS.map(markPoint), markPoint(RACE_MARKS[0]), lineCentre()];
