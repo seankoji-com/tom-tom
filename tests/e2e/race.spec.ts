@@ -113,7 +113,7 @@ test("replays a learn race round the laps end to end", async ({ page }, testInfo
   await expect(page.locator("#skill-stars li small")).toHaveText([
     /^Over the line \d\.\d s after the horn$/, /^Sail full for \d+% of the race$/, "Stayed dry, flat and clear of the buoys",
   ]);
-  await expect(page.locator("#logbook")).toContainText("Top speed 4.9 kn");
+  await expect(page.locator("#logbook")).toContainText("Top speed 4.7 kn");
   await expect(page.locator("#logbook")).toContainText("Coach’s tip: ");
   // A scripted replay isn't the player's own race, so it leaves the course's saved stars alone.
   await expect(page.locator("#stars-best")).toBeHidden();

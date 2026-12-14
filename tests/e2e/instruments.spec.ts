@@ -141,6 +141,16 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
     race.countdown = 0;
     Object.assign(race.boat, { heading: 120, sheet: .51, steer: 0 });
   });
+  // Hold the speed through each HUD refresh, independent of rendering speed.
+  const speed = await page.evaluateHandle(() => {
+    const control = { value: 2.35, frame: 0 };
+    function hold() {
+      window.__tomtom.state().boat.speed = control.value;
+      control.frame = requestAnimationFrame(hold);
+    }
+    hold();
+    return control;
+  });
   const boom = page.locator("#windclock .dial-boom");
   await expect(boom).toHaveAttribute("stroke", "#ffbe00", { timeout: 15000 });
   await expect(boom.locator("circle")).toBeVisible();
@@ -157,6 +167,10 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
   await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", "rgb(96, 73, 197)");
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-panel.png" });
   await page.locator("#windclock").screenshot({ path: ".artifacts/screens/ideal-trim.png" });
+  await speed.evaluate(control => { control.value = 2.65; });
+  await expect(page.locator(".speedo")).toHaveClass(/gleam/);
+  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", /url\(.*#gold/);
+  await speed.evaluate(control => cancelAnimationFrame(control.frame));
   await page.keyboard.down("ArrowDown");
   await expect(boom).toHaveAttribute("stroke", "#0f304a");
   await page.keyboard.up("ArrowDown");

@@ -41,7 +41,7 @@ describe("skill stars", () => {
     expect(stars.map(star => [star.id, star.earned])).toEqual([["start", true], ["trim", true], ["handling", true]]);
     expect(stars[0].note).toMatch(/^Over the line \d\.\d s after the horn$/);
     expect(stars[1].note).toMatch(/^Sail full for \d+% of the race$/);
-    expect(log.report()!.topSpeed).toBeGreaterThan(4);
+    expect(log.report()!.topSpeed.toFixed(1)).toBe("4.7");
   });
   it("gives none to a boat that never finishes, however full its sail", () => {
     // Nobody at the helm: the boat sits with a full sail and a flat hull, and goes nowhere near a mark.
