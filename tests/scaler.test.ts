@@ -38,12 +38,29 @@ describe("ResolutionScaler", () => {
     expect(scaler.struggling).toBe(true);
   });
 
-  it("detects a steady 50 Hz refresh-limited display and rolls back to full resolution", () => {
+  it("detects a steady 50 Hz refresh-limited display even across a pause, while still scaling real 4% GPU gains", () => {
     const scaler = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
-    // Steady 50 Hz (20.0 ms/frame) regardless of pixel ratio must not waste resolution.
-    feed(scaler, 300, 20.0);
+    // Trigger the first 50 Hz step (1.5 -> 1.27), then immediately pause/resetWindow().
+    let stepped = false;
+    for (let i = 0; i < 80; i++) {
+      const next = scaler.sample(20.0);
+      if (next !== null) { stepped = true; break; }
+    }
+    expect(stepped).toBe(true);
+    expect(scaler.pixelRatio).toBeLessThan(1.5);
+    scaler.resetWindow();
+    // Resuming at steady 50 Hz (20.0 ms) must still roll back to 1.5x instead of stranding at 0.75x.
+    feed(scaler, 240, 20.0);
     expect(scaler.pixelRatio).toBe(1.5);
     expect(scaler.struggling).toBe(false);
+
+    // A genuine 4% GPU speedup (20.0 -> 19.2 ms) must NOT be misclassified as refresh-limited.
+    const gpuBound = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
+    for (let i = 0; i < 220; i++) {
+      const dt = gpuBound.pixelRatio >= 1.4 ? 20.0 : gpuBound.pixelRatio >= 1.15 ? 19.2 : 16.5;
+      gpuBound.sample(dt);
+    }
+    expect(gpuBound.pixelRatio).toBeLessThan(1.2);
   });
 
   it("recovers at vsynced 60 Hz (16.67 ms) after a temporary slowdown", () => {
@@ -185,7 +202,35 @@ describe("gzip binary asset loader", () => {
     expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor"))).toEqual(payload);
     expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
 
-    // 4. 404 on .gz falls back to raw URL
+    // 4. Gzipped HTML, BOM-prefixed HTML, and validator-rejected bytes on .gz all fall back to raw URL
+    const gzHtml = gzipSync(html);
+    const bomHtml = new Uint8Array([0xef, 0xbb, 0xbf, ...html]);
+    const shortGarbage = new Uint8Array([1, 2, 3, 4]);
+    for (const bad of [gzHtml, bomHtml, shortGarbage]) {
+      seen.length = 0;
+      vi.stubGlobal("fetch", async (url: string) => {
+        seen.push(url);
+        if (url.includes(".gz")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/octet-stream" }),
+            arrayBuffer: async () => bad.buffer.slice(bad.byteOffset, bad.byteOffset + bad.byteLength),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "model/gltf-binary" }),
+          arrayBuffer: async () => payload.buffer,
+        };
+      });
+      const result = await fetchBinaryAsset("sailor.glb", "sailor", (buf) => buf.byteLength === payload.byteLength);
+      expect(new Uint8Array(result)).toEqual(payload);
+      expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+    }
+
+    // 5. 404 on .gz falls back to raw URL
     seen.length = 0;
     vi.stubGlobal("fetch", async (url: string) => {
       seen.push(url);

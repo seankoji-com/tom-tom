@@ -3,15 +3,18 @@
 
 const canGunzip = () => typeof DecompressionStream === "function";
 
-function isHtmlPayload(response: Response, raw: ArrayBuffer): boolean {
-  const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
-  if (contentType.includes("text/html")) return true;
-  // Detect SPA HTML fallback even if content-type header is omitted.
+function isHtmlBytes(raw: ArrayBuffer): boolean {
   const bytes = new Uint8Array(raw, 0, Math.min(raw.byteLength, 32));
   let i = 0;
+  // Skip optional UTF-8 BOM (EF BB BF).
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) i = 3;
   while (i < bytes.length && (bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d)) i++;
-  if (i < bytes.length && bytes[i] === 0x3c) return true; // '<' (e.g. <!doctype html> or <html>)
-  return false;
+  return i < bytes.length && bytes[i] === 0x3c; // '<' (e.g. <!doctype html> or <html>)
+}
+
+function isHtmlResponse(response: Response, raw: ArrayBuffer): boolean {
+  const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";
+  return contentType.includes("text/html") || isHtmlBytes(raw);
 }
 
 /** Decompresses a buffer if it starts with the gzip magic header (0x1f 0x8b); otherwise returns it as-is. */
@@ -30,21 +33,22 @@ function withGzPath(url: string): string {
 
 /**
  * Fetches a binary asset, preferring a `.gz` sibling when `DecompressionStream` is supported
- * and falling back cleanly to `url` on 404, SPA HTML fallback, corrupt gzip, or validation failure.
+ * and falling back cleanly to `url` on 404, SPA HTML fallback (plain, BOM, or gzipped),
+ * corrupt gzip, or caller validation failure.
  */
 export async function fetchBinaryAsset(
   url: string,
   label: string,
-  validate?: (buffer: ArrayBuffer) => boolean,
+  validate?: (buffer: ArrayBuffer) => boolean | Promise<boolean>,
 ): Promise<ArrayBuffer> {
   if (canGunzip()) {
     try {
       const gzResponse = await fetch(withGzPath(url));
       if (gzResponse.ok) {
         const raw = await gzResponse.arrayBuffer();
-        if (!isHtmlPayload(gzResponse, raw)) {
+        if (!isHtmlResponse(gzResponse, raw)) {
           const decoded = await maybeGunzip(raw);
-          if (!validate || validate(decoded)) return decoded;
+          if (!isHtmlBytes(decoded) && (!validate || (await validate(decoded)))) return decoded;
         }
       }
     } catch {
@@ -54,8 +58,9 @@ export async function fetchBinaryAsset(
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${label}: ${response.status}`);
   const raw = await response.arrayBuffer();
-  if (isHtmlPayload(response, raw)) throw new Error(`${label}: received HTML instead of binary data`);
+  if (isHtmlResponse(response, raw)) throw new Error(`${label}: received HTML instead of binary data`);
   const decoded = await maybeGunzip(raw);
-  if (validate && !validate(decoded)) throw new Error(`${label}: invalid binary payload`);
+  if (isHtmlBytes(decoded)) throw new Error(`${label}: received HTML instead of binary data`);
+  if (validate && !(await validate(decoded))) throw new Error(`${label}: invalid binary payload`);
   return decoded;
 }

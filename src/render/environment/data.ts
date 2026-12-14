@@ -259,20 +259,37 @@ export function parseEnvironment(manifest: Manifest, buffer: ArrayBuffer): Envir
   };
 }
 
-declare const __ENV_ASSET_HASH__: string | undefined;
-
 /**
  * Fetches the two baked files that ship with the game. No remote data is used at runtime.
  * Rejects if either file is missing or they fail validation; the game then runs without scenery.
  */
 export async function loadEnvironment(base = "environment/"): Promise<EnvironmentData> {
-  const hash = typeof __ENV_ASSET_HASH__ === "string" && __ENV_ASSET_HASH__ ? `?v=${__ENV_ASSET_HASH__}` : "";
+  const manifestPromise = fetch(base + "lane-cove.json").then((response) => {
+    if (!response.ok) throw new Error("environment manifest: " + response.status);
+    return response.json() as Promise<Manifest>;
+  });
+  const validateCandidate = async (candidate: ArrayBuffer): Promise<boolean> => {
+    let manifest: unknown;
+    try {
+      manifest = await manifestPromise;
+    } catch {
+      // Let Promise.all surface the manifest error directly.
+      return true;
+    }
+    // If the manifest itself is invalid (e.g. unsupported version), let parseEnvironment throw that exact error.
+    if (!isRecord(manifest) || manifest.version !== ENVIRONMENT_VERSION || !isRecord(manifest.sections)) {
+      return true;
+    }
+    try {
+      validateEnvironment(manifest, candidate);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const [manifest, buffer] = await Promise.all([
-    fetch(base + "lane-cove.json").then((response) => {
-      if (!response.ok) throw new Error("environment manifest: " + response.status);
-      return response.json() as Promise<Manifest>;
-    }),
-    fetchBinaryAsset(base + "lane-cove.bin" + hash, "environment data"),
+    manifestPromise,
+    fetchBinaryAsset(base + "lane-cove.bin", "environment data", validateCandidate),
   ]);
   return parseEnvironment(manifest, buffer);
 }

@@ -6,25 +6,32 @@ import { defineConfig, type Plugin, type ResolvedConfig } from "vite";
 
 const GZIP_ASSETS = ["environment/lane-cove.bin", "sailor.glb"];
 
-function hashFiles(root: string, rels: string[]): string {
-  const hash = createHash("sha256");
-  for (const rel of rels) {
-    const file = resolve(root, rel);
-    if (existsSync(file)) hash.update(readFileSync(file));
-  }
-  return hash.digest("hex").slice(0, 10);
+function hashFile(publicDir: string, rel: string): string {
+  const file = resolve(publicDir, rel);
+  if (!existsSync(file)) return "";
+  return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 10);
 }
 
 /**
  * Emits `.gz` siblings for large binary assets through Rollup's asset pipeline (honouring
- * `root`, `publicDir`, `build.outDir`, and `build.write`), and serves them in dev mode with
- * automatic mtime/size invalidation.
+ * `root`, `publicDir`, `build.outDir`, and `build.write`), computes content hashes from the
+ * resolved `publicDir`, and serves `.gz` siblings in dev mode with mtime/size invalidation.
  */
 function gzipBinaryAssets(): Plugin {
   let config: ResolvedConfig;
   const devCache = new Map<string, { mtimeMs: number; size: number; gz: Buffer }>();
   return {
     name: "gzip-binary-assets",
+    config(userConfig) {
+      const root = resolve(userConfig.root ?? ".");
+      const pubDir = userConfig.publicDir === false ? "" : resolve(root, userConfig.publicDir ?? "public");
+      const sailorHash = pubDir ? hashFile(pubDir, "sailor.glb") : "";
+      return {
+        define: {
+          __SAILOR_ASSET_HASH__: JSON.stringify(sailorHash),
+        },
+      };
+    },
     configResolved(resolved) {
       config = resolved;
     },
@@ -60,16 +67,8 @@ function gzipBinaryAssets(): Plugin {
   };
 }
 
-const publicDir = resolve("public");
-const ENV_ASSET_HASH = hashFiles(publicDir, ["environment/lane-cove.json", "environment/lane-cove.bin"]);
-const SAILOR_ASSET_HASH = hashFiles(publicDir, ["sailor.glb"]);
-
 export default defineConfig({
   plugins: [gzipBinaryAssets()],
-  define: {
-    __ENV_ASSET_HASH__: JSON.stringify(ENV_ASSET_HASH),
-    __SAILOR_ASSET_HASH__: JSON.stringify(SAILOR_ASSET_HASH),
-  },
   build: {
     // Three.js alone is ~688 kB minified (173 kB gzip) in its own cacheable vendor chunk.
     chunkSizeWarningLimit: 700,

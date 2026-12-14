@@ -24,8 +24,10 @@ const DEFAULT_TARGET_MS = 1000 / 60;
 const DOWN_TOLERANCE = 1.11;
 /** Faster downscale step when severely GPU-bound (>1.68× target, ~35 FPS at 60 Hz). */
 const SEVERE_TOLERANCE = 1.68;
-/** Minimum speedup required after a downscale step to prove we were GPU-bound rather than refresh-limited. */
-const REFRESH_CHECK_GAIN = 0.06;
+/** Minimum speedup required after a downscale step to distinguish GPU load from a refresh-locked display. */
+const REFRESH_CHECK_GAIN = 0.025;
+/** Maximum jitter allowed when classifying a steady display refresh rate (e.g. 50 Hz = 20.0 ms). */
+const REFRESH_MAX_JITTER = 1.06;
 /** Clean window thresholds for recovery probes (allows normal vsync jitter around targetMs). */
 const CLEAN_AVG_FACTOR = 1.04;
 const CLEAN_MAX_FACTOR = 1.25;
@@ -73,14 +75,17 @@ export class ResolutionScaler {
     return this.struggleStreak >= 2;
   }
 
-  /** Resets the current sampling window (e.g. after pause, resume, fleet swap, or resize). */
+  /**
+   * Resets the current sampling window (e.g. after pause, resume, fleet swap, or resize).
+   * Preserves any pending refresh-rate or recovery probe so pausing mid-probe cannot strand
+   * a refresh-limited display at reduced resolution.
+   */
   resetWindow(warmup = WARMUP_FRAMES) {
     this.warmup = warmup;
     this.windowMs = 0;
     this.windowFrames = 0;
     this.windowMaxMs = 0;
     this.cleanStreak = 0;
-    this.pendingCheck = null;
   }
 
   /**
@@ -115,7 +120,7 @@ export class ResolutionScaler {
         // Steady low-jitter frames in the 46–55 Hz band (e.g. 50 Hz = 20 ms, 48 Hz = 20.8 ms)
         // that didn't speed up after dropping from maxRatio indicate a refresh-limited panel,
         // not GPU overload: roll back and adapt targetMs to the display's refresh interval.
-        const lowJitter = maxMs <= avgMs * 1.15;
+        const lowJitter = maxMs <= avgMs * REFRESH_MAX_JITTER;
         const improved = avgMs <= check.prevAvgMs * (1 - REFRESH_CHECK_GAIN);
         if (check.prevRatio === this.maxRatio && lowJitter && !improved && avgMs <= 21.5) {
           this.targetMs = Math.max(this.targetMs, avgMs);
