@@ -54,7 +54,10 @@ export function loadSailorAsset(url: string): Promise<SailorAsset> {
     ? `?v=${__SAILOR_ASSET_HASH__}`
     : "";
   pending ??= fetchBinaryAsset(url + hash, "sailor model", isGlb)
-    .then((buffer) => new GLTFLoader().parseAsync(buffer, ""))
+    .then((buffer) => {
+      if (!isGlb(buffer)) throw new Error("sailor model: invalid GLB");
+      return new GLTFLoader().parseAsync(buffer, "");
+    })
     .then((gltf) => {
       let mesh: SkinnedMesh | null = null;
       gltf.scene.traverse((child) => {

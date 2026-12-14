@@ -284,6 +284,26 @@ describe("gzip binary asset loader", () => {
     expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor", isGlb))).toEqual(payload);
     expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
 
+    // 6b. Validation-rejected sailor .glb.gz with raw 404 rejects instead of passing invalid GLB bytes
+    const oversizedGlb = new Uint8Array(payload.length + 1);
+    oversizedGlb.set(payload);
+    const oversizedGlbGz = gzipSync(oversizedGlb);
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      if (url.endsWith(".gz")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/gzip" }),
+          arrayBuffer: async () => oversizedGlbGz.buffer.slice(oversizedGlbGz.byteOffset, oversizedGlbGz.byteOffset + oversizedGlbGz.byteLength),
+        };
+      }
+      return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) };
+    });
+    await expect(fetchBinaryAsset("sailor.glb", "sailor model", isGlb)).rejects.toThrow("sailor model: 404");
+    expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+
     // 7. Malformed manifests (missing section, bad count, or oversized shoreline.bytes) preserve their
     // exact diagnostic error even when raw .bin returns 404.
     const manifest = JSON.parse(readFileSync("public/environment/lane-cove.json", "utf8")) as Manifest;

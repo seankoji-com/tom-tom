@@ -40,6 +40,7 @@ export async function fetchBinaryAsset(
   url: string,
   label: string,
   validate?: (buffer: ArrayBuffer) => boolean | Promise<boolean>,
+  keepInvalidOnRawError = false,
 ): Promise<ArrayBuffer> {
   let fallbackCandidate: ArrayBuffer | null = null;
   if (canGunzip()) {
@@ -51,7 +52,7 @@ export async function fetchBinaryAsset(
           const decoded = await maybeGunzip(raw);
           if (!isHtmlBytes(decoded)) {
             if (!validate || (await validate(decoded))) return decoded;
-            fallbackCandidate = decoded;
+            if (keepInvalidOnRawError) fallbackCandidate = decoded;
           }
         }
       }

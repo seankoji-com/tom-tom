@@ -289,7 +289,7 @@ export async function loadEnvironment(base = "environment/"): Promise<Environmen
   };
   const [manifest, buffer] = await Promise.all([
     manifestPromise,
-    fetchBinaryAsset(base + "lane-cove.bin", "environment data", validateCandidate),
+    fetchBinaryAsset(base + "lane-cove.bin", "environment data", validateCandidate, true),
   ]);
   return parseEnvironment(manifest, buffer);
 }
