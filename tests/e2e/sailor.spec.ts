@@ -236,7 +236,7 @@ test.describe("rigged sailor", () => {
   test("the ghost's sailor is as see-through as its boat and casts no shadow", async ({ page }) => {
     const errors = watchErrors(page);
     const best = JSON.stringify({ finishTime: 327.4, events: JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) });
-    await page.addInitScript((saved) => localStorage.setItem("tom-tom-ghost-v6", saved), best);
+    await page.addInitScript((saved) => localStorage.setItem("tom-tom-ghost-v7", saved), best);
     await page.goto("/?debugCam=portquarter&debugBoat=ghost");
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.ghostSailor() !== null);
     const look = await page.evaluate(() => window.__tomtom.ghostSailor()!);

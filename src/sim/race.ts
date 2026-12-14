@@ -224,6 +224,7 @@ function playerInput(state: RaceState): BoatInput {
   const foreScale = state.boat.course === PROTOTYPE_COURSE ? 1 : FORE_SPOT;
   return {
     turn: down(state, "ArrowRight") - down(state, "ArrowLeft"),
+    // A zero lean keeps the race's assisted hike (windwardSide * 0.42); balance/hiking lessons sit amidships.
     lean: down(state, "d") - down(state, "a"),
     fore: (down(state, "w") - down(state, "s")) * foreScale,
     sheet: down(state, "ArrowDown") - down(state, "ArrowUp"),

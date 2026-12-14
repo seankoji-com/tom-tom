@@ -62,7 +62,8 @@ it("replays a club race as a club race, not a learn race", () => {
 it("times moments on the race clock and ignores the settle after the gun", () => {
   const replay = new Playback(events);
   const log = new MomentLog(replay.state);
-  while (replay.state.mode === "sailing") { replay.step(); log.observe(replay.state); }
+  while (replay.state.mode === "sailing" && replay.state.tick < 60 * 600) { replay.step(); log.observe(replay.state); }
+  expect(replay.state.mode).toBe("finished");
   const go = replay.state.log.find(entry => entry.text.startsWith("Go!"))!;
   expect(log.goTick).toBe(go.tick);
   const loss = log.list().find(m => m.label === "Biggest speed loss");

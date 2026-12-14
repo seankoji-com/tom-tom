@@ -133,3 +133,17 @@ it("randomises speedboat timing, side, heading and legs reproducibly from traffi
   expect(oddLeg.some(p => p !== null)).toBe(true);
   expect(oddLeg.some(p => p === null)).toBe(true);
 });
+
+it("never awards a clean crossing for drifting straight through a seeded speedboat wake", () => {
+  const rolls = [0.1953125, ...Array.from({ length: 32 }, (_, i) => i / 32)];
+  for (const trafficRoll of rolls) {
+    const state = createRace({ course: SPRINT, trafficRoll });
+    while (state.tick < 60 / TICK && !state.pass?.seen) {
+      state.held.clear();
+      if (state.countdown <= 14 && state.countdown > 13.35) state.held.add("ArrowRight");
+      if (state.boat.heading >= 85 && state.boat.heading < 180 && !state.pass) state.held.add("c");
+      stepRace(state);
+    }
+    expect(state.cleanCrossings, `roll=${trafficRoll}`).toBe(0);
+  }
+});

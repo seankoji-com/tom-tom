@@ -128,8 +128,8 @@ export function stepTraffic(state: RaceState, dt: number) {
               : trafficDraw(roll, boat.leg, 2) < 0.65 ? "Speedboat" : "Cruiser";
             const side = ferry ? -1 : trafficDraw(roll, boat.leg, 3) < 0.5 ? 1 : -1;
             const angle = ferry ? -90
-              : kind === "Speedboat" ? side * (66 + trafficDraw(roll, boat.leg, 4) * 26)
-              : side * (126 + trafficDraw(roll, boat.leg, 4) * 16);
+              : kind === "Speedboat" ? side * (56 + trafficDraw(roll, boat.leg, 4) * 24)
+              : side * (138 + trafficDraw(roll, boat.leg, 4) * 16);
             const rawAhead = ferry ? 29 + trafficDraw(roll, boat.leg, 5) * 6 : 22 + trafficDraw(roll, boat.leg, 5) * 14;
             const ahead = ferry ? rawAhead : Math.min(rawAhead, Math.max(20, distToMark - 6));
             const speed = ferry ? 8

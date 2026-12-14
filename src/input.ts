@@ -13,15 +13,20 @@ export interface InputSink {
 const keySet = new Set<string>(KEYS);
 
 function normalise(key: string) {
-  if (key === " ") return "c";
   return key.length === 1 ? key.toLowerCase() : key;
+}
+
+function toSimKey(raw: string): Key | null {
+  if (raw === " ") return "c";
+  return keySet.has(raw) ? (raw as Key) : null;
 }
 
 /** Use the same control names in on-water prompts, briefings and spoken instructions. */
 export function controlNames(line: string) {
   if (!document.body.classList.contains("touch")) return line;
   return line.replace("Hold →", "Hold ▶ Helm").replace("Tap Space to", "Tap Centre to").replace("Tap C to", "Tap Centre to")
-    .replace("Tap A ", "Tap Port ").replace("Press R for another go.", "Tap Retry.")
+    .replace("Hold W, A, S or D (or two together)", "Hold Fwd, Port, Aft or Stbd (or two together)")
+    .replace("Tap A ", "Tap Port ").replace("Press R for another go.", "Tap Retry.").replace(/Press R to /g, "Tap Retry to ")
     .replace("Hold ↓ to ease the sheet.", "Hold Ease to let the sail out.")
     .replace("with ↑", "with Sheet in").replace(/ \([RHO]\)$/, "")
     // The coach lessons name keys too: say the pad instead.
@@ -33,22 +38,28 @@ export function controlNames(line: string) {
 }
 
 export function bindKeyboard(sink: InputSink) {
-  const held = new Set<Key>();
+  // Track physical keys so releasing Space does not cancel a held C (or vice versa).
+  const held = new Map<string, Key>();
+  const holding = (simKey: Key) => {
+    for (const mapped of held.values()) if (mapped === simKey) return true;
+    return false;
+  };
   const release = () => {
-    for (const key of held) sink.push({ tick: sink.tick(), type: "up", key });
+    const keys = new Set(held.values());
     held.clear();
+    for (const key of keys) sink.push({ tick: sink.tick(), type: "up", key });
   };
   window.addEventListener("keydown", (event) => {
     if (event.target instanceof Element && event.target.closest("dialog") && event.key.toLowerCase() !== "r" ||
         (event.key === " " && event.target instanceof HTMLButtonElement)) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const key = normalise(event.key);
-    if (key === "b") {
+    const raw = normalise(event.key);
+    if (raw === "b") {
       event.preventDefault();
       if (!event.repeat) sink.push({ tick: sink.tick(), type: "board" });
       return;
     }
-    if (key === "r") {
+    if (raw === "r") {
       event.preventDefault();
       if (!event.repeat) {
         held.clear();
@@ -56,16 +67,20 @@ export function bindKeyboard(sink: InputSink) {
       }
       return;
     }
-    if (!keySet.has(key)) return;
+    const simKey = toSimKey(raw);
+    if (!simKey) return;
     event.preventDefault();
-    if (event.repeat || held.has(key as Key)) return;
-    held.add(key as Key);
-    sink.push({ tick: sink.tick(), type: "down", key: key as Key });
+    if (event.repeat || held.has(raw)) return;
+    const wasHeld = holding(simKey);
+    held.set(raw, simKey);
+    if (!wasHeld) sink.push({ tick: sink.tick(), type: "down", key: simKey });
   });
   window.addEventListener("keyup", (event) => {
-    const key = normalise(event.key) as Key;
-    if (!held.delete(key)) return;
-    sink.push({ tick: sink.tick(), type: "up", key });
+    const raw = normalise(event.key);
+    const simKey = held.get(raw);
+    if (!simKey) return;
+    held.delete(raw);
+    if (!holding(simKey)) sink.push({ tick: sink.tick(), type: "up", key: simKey });
   });
   window.addEventListener("blur", release);
   document.addEventListener("visibilitychange", () => {
