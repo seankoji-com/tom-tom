@@ -32,8 +32,8 @@ export const waterFragment = /* glsl */ `
   #include <fog_pars_fragment>
 
   // Sparse, asymmetric streaks with a broad breaking head and a thinner tail.
-  float crestFoam(vec2 windPoint, float grain, float distanceToEye, float breeze) {
-    vec2 uv = (windPoint - vec2(time * 0.58 * windStrength, 0.0)) / vec2(2.75, 0.91);
+  // UV and filter width are computed in uniform control flow before any distance guard.
+  float crestFoam(vec2 uv, float aa, float grain, float distanceToEye, float breeze) {
     vec2 cell = floor(uv);
     float seed = rand(cell);
     vec2 p = fract(uv) - vec2(
@@ -41,7 +41,6 @@ export const waterFragment = /* glsl */ `
       0.24 + 0.52 * rand(cell + 5.8));
     float tail = smoothstep(-0.10, 0.02, p.x) * (1.0 - smoothstep(0.08, 0.54, p.x));
     float width = mix(0.145, 0.052, smoothstep(0.0, 0.48, p.x));
-    float aa = min(0.12, fwidth(uv.y) * 0.7);
     float ribbon = (1.0 - smoothstep(width * 0.28, width + aa, abs(p.y))) * tail;
     float crest = smoothstep(0.005, 0.070, vWaterPosition.y + (grain - 0.5) * 0.020);
     // Beaufort 3 on a sheltered river: only the occasional crest breaks.
@@ -70,8 +69,8 @@ export const waterFragment = /* glsl */ `
     // breeze has no bank shelter.
     float shelter = shore.g;
     // Race gusts and lulls (src/sim/gusts.ts): the same patches the boats sail through. gustRange is 0
-    // in lessons, whose breeze is steady.
-    float gust = gustRange > 0.0 ? gustSum(vec2(p.x, -p.y)) : 0.0;
+    // in lessons, whose breeze is steady. Distant water beyond 260 m fades gusts out completely.
+    float gust = gustRange > 0.0 && distanceToEye < 265.0 ? gustSum(vec2(p.x, -p.y)) : 0.0;
     float breeze = windStrength * (1.0 - 0.74 * shelter) * (1.0 + gustRange * gust);
 
     float patchField = texture2D(rippleMap, (windPoint - drift * 0.38) * vec2(0.024, 0.091)).a;
@@ -84,14 +83,25 @@ export const waterFragment = /* glsl */ `
     // visible between the boat and the moorings. The two scales drift apart.
     vec2 bend = vWaterNormal.xz * 0.42 + vec2(0.7, -0.35) * (patchField - 0.5);
     // Break up the repeat of the short wind ripples along the longer wave faces.
+    // Compute texture derivatives in uniform control flow before distance-guarded lookups.
     vec4 detail = texture2D(rippleMap, (windPoint + bend * .42 - drift * .73) * vec2(.87, .61));
-    vec2 chop = texture2D(rippleMap, (windPoint + bend - drift * 0.51) * vec2(0.31, 0.17)).rg * 2.0 - 1.0;
-    vec2 ripple = detail.rg * 2.0 - 1.0;
-    ripple += chop * (0.46 + 0.48 * smoothstep(3.0, 15.0, distanceToEye));
+    vec2 chopUv = (windPoint + bend - drift * 0.51) * vec2(0.31, 0.17);
+    vec2 chopDx = dFdx(chopUv), chopDy = dFdy(chopUv);
     #ifdef HIGH_QUALITY
-      vec4 fine = texture2D(rippleMap, (windPoint - drift * 0.93).yx * vec2(1.87, 1.26));
-      ripple += (fine.gr * 2.0 - 1.0) * 0.43;
+      vec2 fineUv = (windPoint - drift * 0.93).yx * vec2(1.87, 1.26);
+      vec2 fineDx = dFdx(fineUv), fineDy = dFdy(fineUv);
     #endif
+    vec2 foamUv = (windPoint - vec2(time * 0.58 * windStrength, 0.0)) / vec2(2.75, 0.91);
+    float foamAa = min(0.12, fwidth(foamUv.y) * 0.7);
+    vec2 ripple = detail.rg * 2.0 - 1.0;
+    if (distanceToEye < 160.0) {
+      vec2 chop = textureGrad(rippleMap, chopUv, chopDx, chopDy).rg * 2.0 - 1.0;
+      ripple += chop * (0.46 + 0.48 * smoothstep(3.0, 15.0, distanceToEye));
+      #ifdef HIGH_QUALITY
+        vec4 fine = textureGrad(rippleMap, fineUv, fineDx, fineDy);
+        ripple += (fine.gr * 2.0 - 1.0) * 0.43;
+      #endif
+    }
     vec2 microSlope = (ripple.x * wind + ripple.y * crosswind)
       * (0.36 + 0.22 * catspaw) * breeze * (1.0 - smoothstep(28.0, 155.0, distanceToEye));
     vec3 normal = normalize(vWaterNormal - vec3(microSlope.x, 0.0, microSlope.y));
@@ -126,17 +136,22 @@ export const waterFragment = /* glsl */ `
     #endif
     colour = colour * mix(0.70, 1.0, shadow) + vec3(1.0, 0.81, 0.56) * glitter * shadow;
 
-    float cap = crestFoam(windPoint, detail.b, distanceToEye, breeze);
+    float cap = distanceToEye < 75.0 ? crestFoam(foamUv, foamAa, detail.b, distanceToEye, breeze) : 0.0;
     vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
     float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
-    float wake = texture2D(wakeMap, wakeUV).a * inside * mix(0.58, 1.45, detail.b);
-    vec2 wash = motorWash(p);
-    wake += (smoothstep(0.38, 0.95, wash.x) + wash.y) * mix(0.28, 1.48, detail.b);
+    // wakeMap has no mipmaps; textureLod(..., 0.0) avoids implicit derivatives in the branch.
+    float wake = inside > 0.5 ? textureLod(wakeMap, wakeUV, 0.0).a * mix(0.58, 1.45, detail.b) : 0.0;
+    if (motor.z != 0.0 || motor.w != 0.0) {
+      vec2 wash = motorWash(p);
+      wake += (smoothstep(0.38, 0.95, wash.x) + wash.y) * mix(0.28, 1.48, detail.b);
+    }
     colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
     colour = mix(colour, horizon, smoothstep(62.0, 370.0, distanceToEye));
     // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
-    float underBank = (1.0 - smoothstep(2.0, 30.0, offshore)) * (0.42 + 0.3 * shelter);
-    colour = mix(colour, bankReflection * (0.8 + 0.4 * detail.b), underBank * (0.55 + 0.45 * fresnel));
+    if (offshore < 30.5) {
+      float underBank = (1.0 - smoothstep(2.0, 30.0, offshore)) * (0.42 + 0.3 * shelter);
+      colour = mix(colour, bankReflection * (0.8 + 0.4 * detail.b), underBank * (0.55 + 0.45 * fresnel));
+    }
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

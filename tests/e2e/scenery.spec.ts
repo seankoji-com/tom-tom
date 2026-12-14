@@ -197,7 +197,7 @@ test("what the scenery costs on the GPU", async ({ page }, testInfo) => {
   test.skip(!process.env.PERF, "set PERF=1 to measure GPU time");
   const quality = testInfo.project.name.includes("low") ? "low" : "high";
   test.setTimeout(120_000);
-  await open(page, `quality=${quality}&gpuTimer=1`);
+  await open(page, `quality=${quality}&gpuTimer=1&fixedDpr=1`);
   // The race keeps moving, so the scenery is switched on and off in short turns and each state is
   // averaged over all of its turns. Run with --workers=1 so nothing else is using the GPU.
   const report = await page.evaluate(async () => {
@@ -223,7 +223,7 @@ test("what the scenery costs on the GPU", async ({ page }, testInfo) => {
     hook.showEnvironment(true);
     const mean = (state: "shown" | "hidden", key: "gpu" | "calls" | "triangles") => totals[state][key] / totals[state].turns;
     return {
-      dpr: devicePixelRatio,
+      dpr: hook.pixelRatio(),
       viewport: innerWidth + "x" + innerHeight,
       frameGpuMs: mean("shown", "gpu"),
       frameGpuMsWithoutScenery: mean("hidden", "gpu"),

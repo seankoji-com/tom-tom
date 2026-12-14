@@ -40,8 +40,9 @@ function watchErrors(page: Page) {
 }
 
 async function sailTo(page: Page, url: string, events: InputEvent[], tick: number) {
-  await page.goto(url);
-  if (!url.includes("debugCam=")) await startRiver(page);
+  const pinned = url.includes("quality=") ? url : url + (url.includes("?") ? "&" : "?") + "quality=high";
+  await page.goto(pinned);
+  if (!pinned.includes("debugCam=")) await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.sailor()?.rigged === true);
   await page.evaluate((script) => window.__tomtom.replayRig(script as never), [...opening, ...events]);
   await page.waitForFunction((until) => window.__tomtom.state().tick >= until, tick, { timeout: 60_000 });
@@ -237,7 +238,7 @@ test.describe("rigged sailor", () => {
     const errors = watchErrors(page);
     const best = JSON.stringify({ finishTime: 327.4, events: JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8")) });
     await page.addInitScript((saved) => localStorage.setItem("tom-tom-ghost-v7", saved), best);
-    await page.goto("/?debugCam=portquarter&debugBoat=ghost");
+    await page.goto("/?quality=high&debugCam=portquarter&debugBoat=ghost");
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.ghostSailor() !== null);
     const look = await page.evaluate(() => window.__tomtom.ghostSailor()!);
     expect(look.transparent).toBe(true);
@@ -330,14 +331,14 @@ test.describe("rigged sailor", () => {
     expect(cost.rigged).toEqual([true, true, true, true]);
     expect(cost.boatMs).toBeLessThan(1.0);
     // Rivals wear their own colours on the same model.
-    await page.goto("/");
+    await page.goto("/?quality=high");
     await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10 && window.__tomtom.sailor(3)?.rigged === true);
     await page.waitForFunction(() => window.__tomtom.state().tick >= 150);
     await page.screenshot({ path: shots + "fleet-start.png" });
 
     // Without the model the boat keeps its procedural sailor.
-    await page.goto("/?debugCam=abeam&sailor=standin");
+    await page.goto("/?quality=high&debugCam=abeam&sailor=standin");
     await page.waitForFunction(() => window.__tomtom?.frames() > 30);
     expect(await page.evaluate(() => window.__tomtom.sailor()?.rigged)).toBe(false);
     await page.screenshot({ path: shots + "standin.png" });

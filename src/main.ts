@@ -24,7 +24,8 @@ import { toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
-import { kitTextures } from "./render/sabot/sailor-asset";
+import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
+import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
 import { createTraffic } from "./render/traffic";
 import { createSpray } from "./render/spray";
 import { createWindArrows } from "./render/wind-arrows";
@@ -41,8 +42,14 @@ import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
 
 const params = new URLSearchParams(location.search);
-const quality: Quality = params.get("quality") === "low" ||
-  (!params.has("quality") && matchMedia("(pointer: coarse)").matches) ? "low" : "high";
+let savedQuality: string | null = null;
+try { savedQuality = localStorage.getItem(QUALITY_KEY); } catch { /* storage unavailable */ }
+const quality: Quality = resolveQuality(
+  location.search,
+  savedQuality,
+  matchMedia("(pointer: coarse)").matches,
+  navigator.hardwareConcurrency,
+);
 /** Art-check views such as `?debugCam=abeam`; changes the camera only. */
 let debugCam = params.get("debugCam");
 /** Which boat an art-check view frames: a rival's number in the fleet (`&debugBoat=2`) or `ghost`. Tom Tom when absent. */
@@ -75,18 +82,67 @@ const canvas = document.getElementById("scene") as HTMLCanvasElement;
 const renderer = new WebGLRenderer({
   canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
 });
-configureRenderer(renderer, quality);
+const scaler = new ResolutionScaler({
+  quality,
+  devicePixelRatio: window.devicePixelRatio,
+  enabled: !debugCam && !params.has("fixedDpr"),
+});
+configureRenderer(renderer, quality, scaler.pixelRatio);
 const world = createWorld(renderer, quality, timeOfDay);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
 world.scene.add(startRibbon, finishRibbon);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
 const traffic = createTraffic(world.scene);
-const spray = createSpray(world.scene, quality, water.heightAt);
+const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
 /** GPU time per frame, measured only when asked for with `?gpuTimer=1`. */
 const gpuTimer = params.has("gpuTimer") ? createGpuTimer(renderer) : null;
+
+const qualityButton = document.querySelector<HTMLButtonElement>("#quality-toggle");
+let resetQualityConfirm = () => {};
+if (qualityButton) {
+  const baseLabel = quality === "high" ? "Graphics: High" : "Graphics: Low";
+  const nextQuality: Quality = quality === "high" ? "low" : "high";
+  const nextName = nextQuality === "high" ? "High" : "Low";
+  let armed = false;
+  resetQualityConfirm = () => {
+    armed = false;
+    qualityButton.textContent = baseLabel;
+    qualityButton.setAttribute("aria-pressed", String(quality === "low"));
+  };
+  resetQualityConfirm();
+  qualityButton.title = quality === "high"
+    ? "Switch to Low graphics for smoother sailing on older laptops or tablets"
+    : "Switch to High graphics for full river detail and shadows";
+  qualityButton.addEventListener("click", () => {
+    // Switching WebGL quality reloads the page: require a second click when paused mid-session
+    // so the player never loses an active race or lesson by accident.
+    if (!docked && !armed) {
+      armed = true;
+      qualityButton.textContent = `Switch to ${nextName}? (restarts)`;
+      return;
+    }
+    let persisted = false;
+    try {
+      localStorage.setItem(QUALITY_KEY, nextQuality);
+      persisted = localStorage.getItem(QUALITY_KEY) === nextQuality;
+    } catch {
+      /* storage unavailable: carry the choice in the URL below */
+    }
+    const url = new URL(location.href);
+    if (persisted) url.searchParams.delete("quality");
+    else url.searchParams.set("quality", nextQuality);
+    location.assign(url.href);
+  });
+}
+
+function precompileScene() {
+  if (typeof renderer.compileAsync === "function") {
+    void renderer.compileAsync(world.scene, chase.camera).catch(() => {});
+  }
+}
 
 // The river banks load a moment after start-up; the water then learns where they are.
 let environmentReady = false;
@@ -98,9 +154,17 @@ world.environment.ready.then(
       distanceRange: mask.distanceRange,
     });
     environmentReady = true;
+    // Pre-compile scenery shaders while still docked so clicking Start race never freezes.
+    if (docked) precompileScene();
   },
   (error) => console.error("The river scenery failed to load:", error),
 );
+if (sailorModel.url) {
+  void loadSailorAsset(sailorModel.url).then(() => {
+    // Give rigged sailors a microtask to attach, then precompile their skinned-mesh shaders.
+    setTimeout(() => { if (docked) precompileScene(); }, 0);
+  }, () => {});
+}
 
 let selected = savedBoat();
 let race: RaceState = createRace({ player: liveryKey(selected) });
@@ -171,6 +235,7 @@ function syncRivalViews(state: RaceState) {
     view.dispose();
   }
   poses.forget();
+  scaler.resetWindow();
 }
 syncRivalViews(race);
 
@@ -216,6 +281,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   showDock(false);
   optionsPanel.close();
   accumulator = 0;
+  scaler.resetWindow();
   jump = true;
   hudClock = Infinity;
   review.close();
@@ -356,6 +422,7 @@ document.querySelector("#retry")!.addEventListener("click", () => {
   inputSink.restart();
 });
 optionsPanel.addEventListener("close", () => {
+  resetQualityConfirm();
   // Give Space back to the helm on resume. Home and Settings keep their dock focus.
   document.querySelector<HTMLButtonElement>("#pause")!.blur();
 });
@@ -449,12 +516,14 @@ const projected = new Vector3();
 function frame(now: number) {
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
   sound.soften(paused);
-  const dt = Math.max(0, Math.min((now - previous) / 1000, 0.25));
+  const rawDtMs = now - previous;
+  const dt = Math.max(0, Math.min(rawDtMs / 1000, 0.25));
   previous = now;
   // Let the first frame compile under the title, then leave the GPU idle in menus.
   const preview = boatyard.open;
   if (paused && !preview) {
     accumulator = 0;
+    scaler.resetWindow();
     if (hudClock === Infinity || !frames) {
       syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, clubLocked: !ladder.club });
       hudClock = 0;
@@ -468,6 +537,12 @@ function frame(now: number) {
       }
       requestAnimationFrame(frame);
       return;
+    }
+  } else if (!preview && !debugCam) {
+    const nextRatio = scaler.sample(rawDtMs);
+    if (nextRatio !== null) {
+      renderer.setPixelRatio(nextRatio);
+      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     }
   }
   elapsed += dt;
@@ -668,6 +743,8 @@ declare global {
   interface Window {
     __tomtom: {
       quality: Quality;
+      /** Current active renderer pixel ratio (may step down dynamically on GPU-bound devices). */
+      pixelRatio: () => number;
       state: () => RaceState;
       cameraHeading: () => number;
       replay: (events: InputEvent[], options?: RaceOptions) => void;
@@ -764,6 +841,7 @@ const rodFrom = new Vector3();
 const rodTo = new Vector3();
 window.__tomtom = {
   quality,
+  pixelRatio: () => renderer.getPixelRatio(),
   state: displayedRace,
   cameraHeading: () => chase.heading,
   replay: (events, options) => restart(events, options),

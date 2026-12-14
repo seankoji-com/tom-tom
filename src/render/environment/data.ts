@@ -1,5 +1,6 @@
 // Loads the baked Lane Cove River assets (public/environment/, made by tools/environment/bake.mjs).
 // Everything here is in sim metres: +x true east, +z true north of the course start.
+import { fetchBinaryAsset } from "../gzip";
 
 export interface GridSection {
   offset: number;
@@ -263,15 +264,32 @@ export function parseEnvironment(manifest: Manifest, buffer: ArrayBuffer): Envir
  * Rejects if either file is missing or they fail validation; the game then runs without scenery.
  */
 export async function loadEnvironment(base = "environment/"): Promise<EnvironmentData> {
+  const manifestPromise = fetch(base + "lane-cove.json").then((response) => {
+    if (!response.ok) throw new Error("environment manifest: " + response.status);
+    return response.json() as Promise<Manifest>;
+  });
+  const validateCandidate = async (candidate: ArrayBuffer): Promise<boolean> => {
+    let manifest: unknown;
+    try {
+      manifest = await manifestPromise;
+    } catch {
+      // Let Promise.all surface the manifest error directly.
+      return true;
+    }
+    // If the manifest itself is invalid (e.g. unsupported version), let parseEnvironment throw that exact error.
+    if (!isRecord(manifest) || manifest.version !== ENVIRONMENT_VERSION || !isRecord(manifest.sections)) {
+      return true;
+    }
+    try {
+      validateEnvironment(manifest, candidate);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const [manifest, buffer] = await Promise.all([
-    fetch(base + "lane-cove.json").then((response) => {
-      if (!response.ok) throw new Error("environment manifest: " + response.status);
-      return response.json() as Promise<Manifest>;
-    }),
-    fetch(base + "lane-cove.bin").then((response) => {
-      if (!response.ok) throw new Error("environment data: " + response.status);
-      return response.arrayBuffer();
-    }),
+    manifestPromise,
+    fetchBinaryAsset(base + "lane-cove.bin", "environment data", validateCandidate, true),
   ]);
   return parseEnvironment(manifest, buffer);
 }

@@ -25,12 +25,12 @@ export interface World {
   markBobs: { mesh: Group; phase: number }[];
 }
 
-export function configureRenderer(renderer: WebGLRenderer, quality: Quality) {
+export function configureRenderer(renderer: WebGLRenderer, quality: Quality, pixelRatio?: number) {
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.55;
   renderer.shadowMap.enabled = quality === "high";
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1));
+  renderer.setPixelRatio(pixelRatio ?? Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1));
 }
 
 export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon"): World {
@@ -76,8 +76,9 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
-  sun.shadow.mapSize.set(2048, 2048);
-  const range = 24;
+  // 1024² over an 18 m radius keeps boat shadows crisp (~3.5 cm/texel) at 4× fewer shadow pixels.
+  sun.shadow.mapSize.set(1024, 1024);
+  const range = 18;
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 200 });
   sun.shadow.bias = -0.0004;
   scene.add(sun, sun.target);

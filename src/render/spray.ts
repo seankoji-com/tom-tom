@@ -16,7 +16,9 @@ interface Droplet {
   size: number;
 }
 
-export function createSpray(scene: Scene, quality: Quality, heightAt: WaterView["heightAt"]) {
+export function createSpray(
+  scene: Scene, quality: Quality, heightAt: WaterView["heightAt"], getPixelRatio?: () => number,
+) {
   const capacity = quality === "high" ? 480 : 180;
   const position = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
   const particle = new BufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage);
@@ -136,7 +138,7 @@ export function createSpray(scene: Scene, quality: Quality, heightAt: WaterView[
         emitter.recovering = recovering;
       }
 
-      const pixelRatio = Math.min(window.devicePixelRatio, quality === "high" ? 2 : 1);
+      const pixelRatio = getPixelRatio ? getPixelRatio() : Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1);
       material.uniforms.viewportHeight.value = 0.5 * window.innerHeight * pixelRatio;
       for (const [i, drop] of droplets.entries()) {
         position.setXYZ(i, drop.x, drop.y, drop.z);

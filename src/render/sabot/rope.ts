@@ -67,7 +67,8 @@ export class Ropes {
     this.geometry.setIndex(index);
     this.geometry.boundingSphere = new Sphere(new Vector3(0, 0.5, 0.4), 3);
     this.mesh = new Mesh(this.geometry, new MeshStandardMaterial({ map: texture, roughness: 0.85 }));
-    this.mesh.castShadow = true;
+    // A 6 mm line is sub-texel in the shadow map; skipping its shadow pass saves one draw per boat.
+    this.mesh.castShadow = false;
   }
 
   /**
