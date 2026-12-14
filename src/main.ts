@@ -82,7 +82,11 @@ const canvas = document.getElementById("scene") as HTMLCanvasElement;
 const renderer = new WebGLRenderer({
   canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
 });
-const scaler = new ResolutionScaler({ quality, devicePixelRatio: window.devicePixelRatio, enabled: !debugCam });
+const scaler = new ResolutionScaler({
+  quality,
+  devicePixelRatio: window.devicePixelRatio,
+  enabled: !debugCam && !params.has("fixedDpr"),
+});
 configureRenderer(renderer, quality, scaler.pixelRatio);
 const world = createWorld(renderer, quality, timeOfDay);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
@@ -97,18 +101,39 @@ let ladder: ReturnType<typeof bindLadder>;
 const gpuTimer = params.has("gpuTimer") ? createGpuTimer(renderer) : null;
 
 const qualityButton = document.querySelector<HTMLButtonElement>("#quality-toggle");
+let resetQualityConfirm = () => {};
 if (qualityButton) {
-  const label = quality === "high" ? "Graphics: High" : "Graphics: Low";
-  qualityButton.textContent = label;
-  qualityButton.setAttribute("aria-pressed", String(quality === "low"));
+  const baseLabel = quality === "high" ? "Graphics: High" : "Graphics: Low";
+  const nextQuality: Quality = quality === "high" ? "low" : "high";
+  const nextName = nextQuality === "high" ? "High" : "Low";
+  let armed = false;
+  resetQualityConfirm = () => {
+    armed = false;
+    qualityButton.textContent = baseLabel;
+    qualityButton.setAttribute("aria-pressed", String(quality === "low"));
+  };
+  resetQualityConfirm();
   qualityButton.title = quality === "high"
     ? "Switch to Low graphics for smoother sailing on older laptops or tablets"
     : "Switch to High graphics for full river detail and shadows";
   qualityButton.addEventListener("click", () => {
-    const next: Quality = quality === "high" ? "low" : "high";
-    try { localStorage.setItem(QUALITY_KEY, next); } catch { /* storage unavailable */ }
+    // Switching WebGL quality reloads the page: require a second click when paused mid-session
+    // so the player never loses an active race or lesson by accident.
+    if (!docked && !armed) {
+      armed = true;
+      qualityButton.textContent = `Switch to ${nextName}? (restarts)`;
+      return;
+    }
+    let persisted = false;
+    try {
+      localStorage.setItem(QUALITY_KEY, nextQuality);
+      persisted = localStorage.getItem(QUALITY_KEY) === nextQuality;
+    } catch {
+      /* storage unavailable: carry the choice in the URL below */
+    }
     const url = new URL(location.href);
-    url.searchParams.delete("quality");
+    if (persisted) url.searchParams.delete("quality");
+    else url.searchParams.set("quality", nextQuality);
     location.assign(url.href);
   });
 }
@@ -397,6 +422,7 @@ document.querySelector("#retry")!.addEventListener("click", () => {
   inputSink.restart();
 });
 optionsPanel.addEventListener("close", () => {
+  resetQualityConfirm();
   // Give Space back to the helm on resume. Home and Settings keep their dock focus.
   document.querySelector<HTMLButtonElement>("#pause")!.blur();
 });

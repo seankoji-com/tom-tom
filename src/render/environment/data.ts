@@ -259,17 +259,20 @@ export function parseEnvironment(manifest: Manifest, buffer: ArrayBuffer): Envir
   };
 }
 
+declare const __ENV_ASSET_HASH__: string | undefined;
+
 /**
  * Fetches the two baked files that ship with the game. No remote data is used at runtime.
  * Rejects if either file is missing or they fail validation; the game then runs without scenery.
  */
 export async function loadEnvironment(base = "environment/"): Promise<EnvironmentData> {
+  const hash = typeof __ENV_ASSET_HASH__ === "string" && __ENV_ASSET_HASH__ ? `?v=${__ENV_ASSET_HASH__}` : "";
   const [manifest, buffer] = await Promise.all([
     fetch(base + "lane-cove.json").then((response) => {
       if (!response.ok) throw new Error("environment manifest: " + response.status);
       return response.json() as Promise<Manifest>;
     }),
-    fetchBinaryAsset(base + "lane-cove.bin", "environment data"),
+    fetchBinaryAsset(base + "lane-cove.bin" + hash, "environment data"),
   ]);
   return parseEnvironment(manifest, buffer);
 }

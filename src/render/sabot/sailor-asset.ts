@@ -37,11 +37,21 @@ export interface SailorAsset {
   triangles: number;
 }
 
+declare const __SAILOR_ASSET_HASH__: string | undefined;
+
 let pending: Promise<SailorAsset> | null = null;
+
+/** Checks the 4-byte little-endian "glTF" magic header (0x46546c67) of a GLB binary. */
+function isGlb(buffer: ArrayBuffer): boolean {
+  return buffer.byteLength >= 12 && new DataView(buffer).getUint32(0, true) === 0x46546c67;
+}
 
 /** Loads the sailor model once; every caller shares the same promise. */
 export function loadSailorAsset(url: string): Promise<SailorAsset> {
-  pending ??= fetchBinaryAsset(url, "sailor model")
+  const hash = typeof __SAILOR_ASSET_HASH__ === "string" && __SAILOR_ASSET_HASH__ && !url.includes("?")
+    ? `?v=${__SAILOR_ASSET_HASH__}`
+    : "";
+  pending ??= fetchBinaryAsset(url + hash, "sailor model", isGlb)
     .then((buffer) => new GLTFLoader().parseAsync(buffer, ""))
     .then((gltf) => {
       let mesh: SkinnedMesh | null = null;

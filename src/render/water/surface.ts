@@ -23,7 +23,7 @@ export const RIVER_HORIZON = 0x8ca6ad;
 
 // A single mesh with closely spaced quads under the chase camera. The quads
 // widen continuously out to the photographic bank, with no joins between LODs.
-const gridHalf = (quality: Quality) => (quality === "high" ? 96 : 56);
+const gridHalf = (quality: Quality) => (quality === "high" ? 104 : 56);
 /** Vertex spacing at the grid centre. The grid follows the camera in steps of this size so waves don't swim. */
 export const gridStep = (quality: Quality) => NEAR_SPAN / gridHalf(quality);
 

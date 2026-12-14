@@ -79,7 +79,7 @@ test.describe("club liveries", () => {
     test.setTimeout(600_000);
     const errors = watchErrors(page);
     mkdirSync(shots + "atlas", { recursive: true });
-    await page.goto("/");
+    await page.goto("/?quality=high");
     await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     // The instruments would cover the hulls.
@@ -114,7 +114,7 @@ test.describe("club liveries", () => {
   test("Just Cruisin carries two sailors: the second child forward, both hiking", async ({ page }, info) => {
     test.skip(info.project.name !== "high", "art check on the high-quality project");
     const errors = watchErrors(page);
-    await page.goto("/?debugCam=portquarter&debugBoat=1");
+    await page.goto("/?quality=high&debugCam=portquarter&debugBoat=1");
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     await page.addStyleTag({ content: ".hud { visibility: hidden !important }" });
     await page.evaluate(() => window.__tomtom.dress(["Just Cruisin"]));
@@ -178,7 +178,7 @@ test.describe("club liveries", () => {
     test.skip(info.project.name !== "high", "art check on the high-quality project");
     const errors = watchErrors(page);
     const T0 = GO + 470;
-    await page.goto("/?debugCam=cockpit");
+    await page.goto("/?quality=high&debugCam=cockpit");
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
     await page.addStyleTag({ content: ".hud { visibility: hidden !important }" });
     // The player's own model painted as Just Cruisin, so the pair can be tacked from the keys.

@@ -22,8 +22,14 @@ describe("ResolutionScaler", () => {
 
   it("steps down quickly when GPU-bound and never drops below its floor", () => {
     const scaler = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
-    // Skip 12 warmup frames, then feed ~30 ms frames (~33 FPS).
-    const steps = feed(scaler, 160, 30);
+    // Simulate genuine GPU speedup as pixel ratio falls, then persistent load at floor.
+    const steps: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      // Frame time scales with pixel count so each step shows real GPU improvement until floor.
+      const dt = Math.max(24, 28 * (scaler.pixelRatio / 1.5) ** 1.4);
+      const next = scaler.sample(dt);
+      if (next !== null) steps.push(next);
+    }
     expect(steps.length).toBeGreaterThanOrEqual(2);
     expect(steps[0]).toBeLessThan(1.5);
     expect(scaler.pixelRatio).toBe(0.75);
@@ -32,19 +38,52 @@ describe("ResolutionScaler", () => {
     expect(scaler.struggling).toBe(true);
   });
 
-  it("respects hysteresis and cooldown before scaling back up", () => {
+  it("detects a steady 50 Hz refresh-limited display and rolls back to full resolution", () => {
     const scaler = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
-    const down = feed(scaler, 60, 22);
-    expect(down.length).toBeGreaterThanOrEqual(1);
-    const lowered = scaler.pixelRatio;
-    // Short burst of fast frames (< 6 s cooldown) must not upscale yet.
-    expect(feed(scaler, 120, 10)).toEqual([]);
+    // Steady 50 Hz (20.0 ms/frame) regardless of pixel ratio must not waste resolution.
+    feed(scaler, 300, 20.0);
+    expect(scaler.pixelRatio).toBe(1.5);
+    expect(scaler.struggling).toBe(false);
+  });
+
+  it("recovers at vsynced 60 Hz (16.67 ms) after a temporary slowdown", () => {
+    const scaler = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
+    // Temporary GPU overload triggers one downscale step from 1.5x.
+    let lowered = scaler.pixelRatio;
+    for (let i = 0; i < 80; i++) {
+      const next = scaler.sample(26);
+      if (next !== null) { lowered = next; break; }
+    }
+    expect(lowered).toBeLessThan(1.5);
+    // Short 60 Hz burst (< 6 s cooldown) must not upscale yet.
+    expect(feed(scaler, 180, 16.67)).toEqual([]);
     expect(scaler.pixelRatio).toBe(lowered);
-    // Sustained fast frames past 6 s cooldown + 3 clean windows step back up smoothly.
-    const up = feed(scaler, 900, 10);
+    // Sustained 60 Hz (16.67 ms) past cooldown + clean windows probes upward and keeps the gain.
+    const up = feed(scaler, 700, 16.67);
     expect(up.length).toBeGreaterThanOrEqual(1);
     expect(scaler.pixelRatio).toBeGreaterThan(lowered);
     expect(scaler.pixelRatio).toBeLessThanOrEqual(1.5);
+  });
+
+  it("rolls back a failed recovery probe and backs off cooldown", () => {
+    const scaler = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 });
+    // Drop one step, then run clean 60 Hz until the first recovery probe fires.
+    feed(scaler, 55, 24);
+    const lowered = scaler.pixelRatio;
+    let probed = false;
+    for (let i = 0; i < 650; i++) {
+      const next = scaler.sample(16.67);
+      if (next !== null && next > lowered) {
+        probed = true;
+        break;
+      }
+    }
+    expect(probed).toBe(true);
+    expect(scaler.pixelRatio).toBeGreaterThan(lowered);
+    // Feed slow frames at the probed ratio: scaler must immediately roll back.
+    const back = feed(scaler, 60, 23);
+    expect(back).toContain(lowered);
+    expect(scaler.pixelRatio).toBe(lowered);
   });
 
   it("ignores pause outliers and stays fixed when disabled", () => {
@@ -82,26 +121,76 @@ describe("gzip binary asset loader", () => {
     expect(new Uint8Array(inflated)).toEqual(plain);
   });
 
-  it("prefers .gz sibling and falls back cleanly when .gz returns 404", async () => {
-    const payload = new Uint8Array([42, 43, 44, 45]);
+  it("prefers .gz sibling (preserving query string) and falls back on 404, HTML SPA 200, or corrupt gzip", async () => {
+    const payload = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
     const gz = gzipSync(payload);
+    const html = new TextEncoder().encode("<!doctype html><html></html>");
+    const corruptGz = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xff]);
     const seen: string[] = [];
 
+    // 1. Happy path with query string
     vi.stubGlobal("fetch", async (url: string) => {
       seen.push(url);
-      if (url.endsWith(".gz")) {
-        return { ok: true, status: 200, arrayBuffer: async () => gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength) };
-      }
-      return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/gzip" }),
+        arrayBuffer: async () => gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength),
+      };
     });
-    expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor"))).toEqual(payload);
-    expect(seen).toEqual(["sailor.glb.gz"]);
+    expect(new Uint8Array(await fetchBinaryAsset("sailor.glb?v=abc123", "sailor"))).toEqual(payload);
+    expect(seen).toEqual(["sailor.glb.gz?v=abc123"]);
 
+    // 2. HTTP 200 HTML SPA fallback on .gz must fall back to raw URL
     seen.length = 0;
     vi.stubGlobal("fetch", async (url: string) => {
       seen.push(url);
-      if (url.endsWith(".gz")) return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
-      return { ok: true, status: 200, arrayBuffer: async () => payload.buffer };
+      if (url.includes(".gz")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+          arrayBuffer: async () => html.buffer.slice(html.byteOffset, html.byteOffset + html.byteLength),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "model/gltf-binary" }),
+        arrayBuffer: async () => payload.buffer,
+      };
+    });
+    expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor"))).toEqual(payload);
+    expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+
+    // 3. Truncated/corrupt .gz must catch async decompression error and fall back to raw URL
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      if (url.includes(".gz")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "content-type": "application/gzip" }),
+          arrayBuffer: async () => corruptGz.buffer,
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "model/gltf-binary" }),
+        arrayBuffer: async () => payload.buffer,
+      };
+    });
+    expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor"))).toEqual(payload);
+    expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
+
+    // 4. 404 on .gz falls back to raw URL
+    seen.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      seen.push(url);
+      if (url.includes(".gz")) return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) };
+      return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => payload.buffer };
     });
     expect(new Uint8Array(await fetchBinaryAsset("sailor.glb", "sailor"))).toEqual(payload);
     expect(seen).toEqual(["sailor.glb.gz", "sailor.glb"]);
