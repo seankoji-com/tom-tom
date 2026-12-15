@@ -193,6 +193,8 @@ export interface Boat {
   fore: number;
   /** Heel in game degrees; positive = to starboard. */
   heel: number;
+  /** Heel the sail alone pushes for, degrees (sign as `heel`); the sailor's weight adds HEEL_PER_WEIGHT per unit. */
+  windHeel?: number;
   /** Extra bow-down trim in degrees from a passing wave. */
   trimPitch?: number;
   speed: number;
@@ -264,7 +266,7 @@ export function coursePosition(boat: Point) {
   };
 }
 
-export function windwardSide(boat: Boat) {
+export function windwardSide(boat: Pick<Boat, "tack">) {
   return boat.tack === "port" ? -1 : 1;
 }
 
@@ -571,6 +573,34 @@ export function heelEfficiency(heel: number) {
   return 1 - 0.55 * clamp((Math.abs(heel) - 13) / 40, 0, 1);
 }
 
+/** Degrees of heel one unit of sailor weight (a full hike) gives. */
+export const HEEL_PER_WEIGHT = 33;
+/** Weight to windward of the race's resting seat: where the sailor sits with neither A nor D held. */
+export const SEATED_HIKE = 0.42;
+
+/** The seats the weight keys reach: athwartships (`side`, as `weight`) and fore-and-aft (`fore`). */
+export interface Seats { side: readonly number[]; fore: readonly number[] }
+
+/** The race's nine seats: either side deck hiked out, or the resting seat to windward; aft, middle or forward. */
+export function raceSeats(boat: Pick<Boat, "tack">, foreScale = FORE_SPOT): Seats {
+  return { side: [-1, windwardSide(boat) * SEATED_HIKE, 1], fore: [-foreScale, 0, foreScale] };
+}
+
+/**
+ * The best of the reachable seats right now: the side seat that leaves the least heel, and the fore-and-aft
+ * seat nearest the ideal trim. The boat can only be as flat as that seat makes it, so that seat is the goal.
+ */
+export function bestSeat(boat: Pick<Boat, "heel" | "weight" | "speed" | "windHeel">, seats: Seats) {
+  const windHeel = boat.windHeel ?? boat.heel - boat.weight * HEEL_PER_WEIGHT;
+  const heelAt = (weight: number) => windHeel + weight * HEEL_PER_WEIGHT;
+  const target = idealFore(boat.speed);
+  const nearest = (values: readonly number[], score: (v: number) => number) =>
+    values.reduce((best, v) => score(v) < score(best) ? v : best);
+  const weight = nearest(seats.side, (w) => Math.abs(heelAt(w)));
+  const fore = nearest(seats.fore, (f) => Math.abs(f - target));
+  return { weight, fore, heel: heelAt(weight), idealFore: target };
+}
+
 /** Advances one boat by dt seconds. Returns an announcement, or "" when nothing happened. */
 export function updateBoat(
   boat: Boat, input: BoatInput, dt: number, wind: Wind = steadyWind, trackProgress = true,
@@ -591,7 +621,7 @@ export function updateBoat(
   boat.from = wind.from;
   if (input.center) boat.steer = 0;
   else boat.steer = clamp(boat.steer + input.turn * 1.9 * dt, -1, 1);
-  boat.weight = approach(boat.weight, input.lean || windwardSide(boat) * 0.42, 3.4, dt);
+  boat.weight = approach(boat.weight, input.lean || windwardSide(boat) * SEATED_HIKE, 3.4, dt);
   boat.fore = approach(boat.fore, input.fore ?? 0, 3.0, dt);
   moveSheet(boat, input.sheet ?? 0, dt);
   boat.board = approach(boat.board, Number(boat.boardRaised), 4.8, dt);
@@ -608,7 +638,10 @@ export function updateBoat(
   // A responsive (lesson) wind scales heel and speed with its strength; race winds multiply by exactly 1.
   const strength = wind.responsive ? clamp(wind.speed / steadyWind.speed, 0.3, 1.8) : 1;
   const windHeel = leeward * sail.pressure * 15 * (wind.responsive ? strength ** 1.5 : 1);
-  const heelTarget = input.neutral && !input.lean ? 0 : windHeel + boat.weight * 33;
+  const neutral = input.neutral && !input.lean;
+  // Held head to wind before the start the sailor keeps her flat, wherever they sit.
+  boat.windHeel = neutral ? -boat.weight * HEEL_PER_WEIGHT : windHeel;
+  const heelTarget = neutral ? 0 : windHeel + boat.weight * HEEL_PER_WEIGHT;
   boat.heel = approach(boat.heel, heelTarget, 2.4, dt);
   boat.drive = sail.drive * heelEfficiency(boat.heel);
   const lessDrag = 0.25 * boat.board * clamp((offWind - 110) / 50, 0, 1);

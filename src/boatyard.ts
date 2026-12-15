@@ -50,6 +50,7 @@ function bindDock() {
     name.textContent = tom ? "" : boat.name;
     name.setAttribute("fill", nameColour);
     document.querySelector("#current-boat")!.textContent = boat.name + " · " + boat.sail;
+    profile.classList.add("painted");
   };
 }
 

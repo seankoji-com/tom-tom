@@ -133,6 +133,45 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
 });
 
+test("the dock boat stays hidden until its colours are painted", async ({ browser, baseURL }) => {
+  // Without script the livery variables are unset and the sail and hull would paint black.
+  const bare = await browser.newContext({ baseURL, javaScriptEnabled: false });
+  const still = await bare.newPage();
+  await still.goto("/");
+  await expect(still.locator("#dock-boat")).toHaveCSS("visibility", "hidden");
+  await bare.close();
+  const live = await browser.newContext({ baseURL });
+  const page = await live.newPage();
+  await page.goto("/");
+  await expect(page.locator("#dock-boat")).toHaveClass(/painted/);
+  await expect(page.locator("#dock-boat")).toHaveCSS("visibility", "visible");
+  await live.close();
+});
+
+test("the compass rim turns with the boat every frame", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 10);
+  // Turn hard so the heading changes every frame, then check the rim against the heading on each frame.
+  // The HUD text refreshes only every 75 ms, so a rim tied to it would lag on most frames.
+  const stale = await page.evaluate(() => new Promise<string[]>((resolve) => {
+    const race = window.__tomtom.state();
+    race.countdown = 0;
+    const rim = document.querySelector("#windclock .compass-rim")!;
+    const misses: string[] = [];
+    let frames = 0;
+    const sample = () => {
+      race.boat.steer = 1;
+      const wanted = "rotate(" + (-race.boat.heading).toFixed(2) + ")";
+      if (frames > 2 && rim.getAttribute("transform") !== wanted) misses.push(rim.getAttribute("transform") + " vs " + wanted);
+      if (++frames < 40) requestAnimationFrame(sample);
+      else resolve(misses);
+    };
+    requestAnimationFrame(sample);
+  }));
+  expect(stale).toEqual([]);
+});
+
 test("short desktop and phone keep the dial and pause menu readable", async ({ page }, info) => {
   await page.setViewportSize({ width: 960, height: 540 });
   await page.goto("/?quality=" + info.project.name);

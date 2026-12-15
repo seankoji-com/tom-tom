@@ -1,6 +1,8 @@
 import { liveryKey, type FleetBoat } from "../sim/fleet";
 import { applyEvent, createRace, TICK, type InputEvent, type Key } from "../sim/race";
-import { FORE_SPOT, PROTOTYPE_COURSE, updateBoat, windwardSide, type BoatInput } from "../sim/boat";
+import {
+  FORE_SPOT, PROTOTYPE_COURSE, raceSeats, SEATED_HIKE, updateBoat, windwardSide, type BoatInput, type Seats,
+} from "../sim/boat";
 import { checkBuoy } from "../sim/impact";
 import { distance, type Point } from "../sim/math";
 import { firstSail, lessonInput } from "./first";
@@ -160,6 +162,15 @@ export class ChallengeRun {
     }
     if (this.stars !== null) { s.mode = "finished"; s.held.clear(); }
   }
+  /** The seats the weight keys reach in this challenge, matching weigh() and the input built in step(). */
+  seats(): Seats {
+    const control = this.challenge.coached?.weight;
+    const fore = [-FORE_SPOT, 0, FORE_SPOT];
+    if (control === "seat") return { side: [-1, -SEATED_HIKE, SEATED_HIKE, 1], fore };
+    // Released keys sit amidships here instead of on the race's resting seat.
+    if (control === "spots" || this.challenge.manualWeight) return { side: [-1, 0, 1], fore };
+    return raceSeats(this.state.boat);
+  }
   /** Coached lessons read the weight keys as seat moves (see WeightControl). */
   private weigh(input: BoatInput, pressed: ReadonlySet<Key>): BoatInput {
     const control = this.challenge.coached?.weight, held = this.state.held;
@@ -167,7 +178,7 @@ export class ChallengeRun {
       if (pressed.has("a")) this.seat = -1;
       if (pressed.has("d")) this.seat = 1;
       const hiking = held.has(this.seat < 0 ? "a" : "d");
-      return { ...input, lean: this.seat * (hiking ? 1 : 0.42) };
+      return { ...input, lean: this.seat * (hiking ? 1 : SEATED_HIKE) };
     }
     if (control === "spots") {
       // Exactly amidships still has to be asked for, or updateBoat would hike the sailor out.
