@@ -18,8 +18,11 @@ export const points: Challenge = {
     });
     const buoy = offset(targets[2], heading(185), 14);
     return { targets, buoy,
-      hint: i => targets[i].name + " · " + (boat.trimState === "tight" ? "Ease the sheet ↓" :
-        boat.trimState === "flapping" ? "Sheet in ↑ until it fills" : "Catch the bright ball with the sail full"),
+      hint: i => targets[i].name + " · " + (boat.trimState === "tight" ? "Ease the sheet ↓ until the sail fills" :
+        boat.trimState === "flapping" ? "Sheet in ↑ until it fills" :
+        boat.trimState === "into wind" ? "Turn away from the wind until the sail fills" :
+        pointOfSail(difference(boat.heading, boat.from)) !== targets[i].name ? "Match this course on the wind clock" :
+        "Catch the bright ball with the sail full"),
       check(i) {
         const t = targets[i];
         if (distance(boat.x, boat.z, t) > 1.5 || boat.trimState !== "drawing" ||

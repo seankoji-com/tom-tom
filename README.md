@@ -39,7 +39,15 @@ On the north-up minimap, the white arrow shows your boat and the mint line point
 
 Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a wash star, listed under your skill stars on the finish card. You hear its engine, on the side it comes from, before the wash reaches you. A chime marks each buoy you round, and gulls circle and call over the river. Pause and choose **Course map** to check your position.
 
-**River ladder** has six short games. Read the goal before you press **Set sail**. Earn at least one star in each game to unlock the club series. Stars and race times stay in this browser.
+**River ladder** has six short games. Read the goal before you press **Set sail**. You can also start a club series straight from the dock. Each sailor has a separate scorebook in this browser. Choose a sailor in the clubhouse before racing. Finish three series in the same boat for a season cup.
+
+**Free sail** lets you choose a breeze and explore without a clock. Find four buoys in any order, catch gusts and cross the wash. For a local race with a friend, choose the two-player game. Share a keyboard, use controllers or take turns against a ghost.
+
+In the race briefing, **Have fun** handles sail trim, weight and board for you. **Club sailor** leaves them to you. Both straighten the helm when you release the steering keys. In **Expert**, centre the rudder yourself. Pause to change help, camera or display.
+
+With an Xbox controller, steer with the left stick, pull RT to sheet in or LT to ease, and move your weight with the right stick. Press Menu for button assignments, stick sensitivity and vibration.
+
+After a race, choose **Watch replay**, pick a moment and press **Try this bit**. You take over up to five seconds earlier. Practice leaves your scorebook, best times and ghost alone.
 
 **Coach lessons** open from the River ladder menu and from the end of First sail. Each lesson has steps and no clock, and earns no ladder stars. **Guided** stops the boat at each checkpoint until you use the control the coach names. **On your own** gives no hints and doesn't stop. R starts the lesson again in the same conditions.
 
@@ -54,7 +62,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 
 | Control | Keyboard | Touch |
 | --- | --- | --- |
-| Steer (the rudder holds its angle) | ← → | Helm pads |
+| Steer (Expert holds the rudder angle) | ← → | Helm pads |
 | Centre the rudder | Space or C | Centre |
 | Sheet in / ease | ↑ / ↓ | Sheet in / Ease |
 | Move your weight (9 spots) | W A S D | Fwd / Port / Stbd / Aft |

@@ -3,6 +3,7 @@ import {
   steerToHeading, waitingHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
+import { rivalStyle } from "./fleet";
 import type { RaceState } from "./race";
 import {
   between, boatMark, closestApproach, dot, giveWay, HULL_LENGTH, latchedInside, markDistance, needsPenaltyMarkClearance,
@@ -112,7 +113,8 @@ function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"]
       Math.hypot(target.x - boat.x, target.z - boat.z) < 8) return heading;
   const crosswind = unit(boat.from + 90);
   const forward = unit(heading);
-  if (boat.windShadow >= 0.2 && boat.shadowedBy !== null) {
+  const style = state.assistance && boat.entry?.fleet ? rivalStyle(boat.entry.fleet) : undefined;
+  if (boat.windShadow >= (style?.shadow ?? .2) && boat.shadowedBy !== null) {
     const side = Math.sign(dot(between(fleet[boat.shadowedBy], boat), crosswind)) ||
       Math.sign(dot(forward, crosswind)) || 1;
     return sailingHeading(boat, {
@@ -121,7 +123,7 @@ function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"]
     });
   }
   // Stagger short covering attempts between rivals, and keep moving down the course.
-  if ((state.tick + index * 137) % 600 >= 120) return heading;
+  if ((state.tick + index * 137) % 600 >= (style?.coverTicks ?? 120)) return heading;
   const upwind = unit(boat.from);
   const progress = raceProgress(boat);
   for (const other of fleet) {

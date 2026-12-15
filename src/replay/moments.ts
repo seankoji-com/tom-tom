@@ -174,14 +174,19 @@ export class MomentLog {
     }
     if (boat.recover > 0 && !this.recovering)
       this.events.push({ tick, label: "Capsize", note: "Watch the heel build. Hike out or ease the sheet before the gunwale dips." });
-    const last = state.log.at(-1);
-    const reset = last?.tick === tick && last.text.startsWith("Back");
-    if (this.previousTack !== boat.tack && !reset && !this.recovering) {
-      const tack = Math.abs(difference(boat.from, boat.heading)) < 90;
-      this.events.push({ tick, label: tack ? "Tack" : "Gybe", note: tack ?
-        `Your bow crossed the wind onto ${boat.tack} tack. Centre the helm to build speed.` :
-        `The wind crossed your stern onto ${boat.tack} tack. Move across as the boom comes over.` });
+    // The boom can cross later than the stern. Rivals can also gybe on this tick.
+    let reset = false;
+    for (let j = state.log.length - 1; j >= 0 && state.log[j].tick === tick; j--) {
+      const event = state.log[j];
+      reset ||= event.text.startsWith("Back");
+      if (event.gybeBoat !== 0) continue;
+      if (event.signal === "crash-gybe")
+        this.events.push({ tick, label: "Crash gybe", note: "Sheet in before you turn. Move your weight across as the boom swings over, then ease the sheet." });
+      else if (event.signal === "gybe")
+        this.events.push({ tick, label: "Clean gybe", note: "You brought the sheet in and moved across with the boom. Ease the sheet on the new tack." });
     }
+    if (this.previousTack !== boat.tack && !reset && !this.recovering && Math.abs(difference(boat.from, boat.heading)) < 90)
+      this.events.push({ tick, label: "Tack", note: `Your bow crossed the wind onto ${boat.tack} tack. Centre the helm to build speed.` });
     const i = this.samples % TICK_RATE;
     const drop = this.speeds[i] - boat.speed;
     // Ignore the first seconds after the gun: the boat is still settling from its starting speed,

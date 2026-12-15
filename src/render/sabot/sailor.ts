@@ -187,10 +187,10 @@ export class Sailor {
    * @param tillerTip end of the tiller, where the extension is hinged
    * @param sheetBlock the ratchet block on the thwart that the mainsheet tail comes out of
    */
-  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3, stride = 1) {
     const active = this.rigged?.rig ?? this.standIn;
     if (!active) return;
-    active.step(boat, tick, tillerTip, sheetBlock);
+    active.step(boat, tick, tillerTip, sheetBlock, stride);
     this.tick = tick;
     this.posed = active;
     this.sheetHand.copy(active.sheetHand);
@@ -397,8 +397,8 @@ export class ProceduralSailor {
    * @param tillerTip end of the tiller, where the extension is hinged
    * @param sheetBlock the ratchet block on the thwart that the mainsheet tail comes out of
    */
-  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
-    const fresh = tick !== this.tick + 1;
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3, stride = 1) {
+    const fresh = tick !== this.tick + stride;
     this.tick = tick;
     const time = tick / TICK_RATE;
     // Athwartships: in the bottom of the boat near the middle, up on the gunwale and leaning out when hiking.
@@ -457,9 +457,9 @@ export class ProceduralSailor {
       this.lastSheet = boat.sheet;
       this.hauling = 0;
     }
-    const rate = (boat.sheet - this.lastSheet) / TICK;
+    const rate = (boat.sheet - this.lastSheet) / (TICK * stride);
     this.lastSheet = boat.sheet;
-    this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, TICK);
+    this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, TICK * stride);
     const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
     const hold = tmp
       .copy(pelvis)
@@ -500,11 +500,11 @@ export class ProceduralSailor {
     }
 
     // Legs: knees up with feet braced on the floor toward the middle of the boat.
-    const stride = lerp(0.4, 0.36, hike);
+    const legReach = lerp(0.4, 0.36, hike);
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? 1 : -1;
       root.copy(pelvis).addScaledVector(right, sign * 0.085);
-      target.copy(pelvis).addScaledVector(facing, stride).addScaledVector(right, sign * 0.12);
+      target.copy(pelvis).addScaledVector(facing, legReach).addScaledVector(right, sign * 0.12);
       pole.set(0, 1, 0).addScaledVector(facing, 0.35);
       if (cockpit.footForward !== undefined) {
         // Close behind the thwart the feet stay aft of it, and the knees go up and apart, not forward under it.

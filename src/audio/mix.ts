@@ -31,7 +31,7 @@ export function snapshot(race: RaceState) {
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
     board: b.boardRaised, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
-    crossings: race.cleanCrossings,
+    crossings: race.cleanCrossings, highlight: race.highlights?.until,
   };
 }
 type Snapshot = ReturnType<typeof snapshot>;
@@ -97,11 +97,11 @@ export function mixRace(
       cue(racePlace(race) === 1 ? "fanfare-win" : "fanfare", 1, tick);
     }
     // Only Tom Tom's own roundings and start are announced, so these are the sailor's rewards.
-    else if (/\brounded\./.test(entry.text)) cue("mark-chime", 1, tick);
+    else if (/^(Found |Gate \d!|Slalom complete!)/.test(entry.text) || entry.text.startsWith("All buoys") || /\brounded\./.test(entry.text)) cue("mark-chime", 1, tick);
     else if (entry.text.startsWith("Started!") && race.startTime !== null && race.startTime <= 1) cue("star-chime", 1, tick);
   }
   // A bow-first wash crossing earns a wash star in the finish card's logbook; let it be heard as it happens.
-  if (race.cleanCrossings > prev.crossings) cue("star-chime");
+  if (race.cleanCrossings > prev.crossings || (next.highlight && next.highlight !== prev.highlight)) cue("star-chime");
   race.rivals.forEach((rival, i) => {
     if (rival.finished && !prev.rivalFinishes[i]) cue("rival-pip");
   });
@@ -136,7 +136,7 @@ export function mixRace(
   // A powerboat is heard well before it is close: loud alongside, a murmur at the far end of its pass.
   const motor = race.pass && traffic && race.mode === "sailing" ? MOTORS[race.pass.kind] : null;
   const levels = {
-    wind: 0.045 + 0.38 * wind * wind, wash: 0.48 * speed ** 1.45,
+    wind: 0.045 + 0.38 * wind * wind, wash: 0.48 * speed ** 1.45 + (race.assistance ? 0.09 * unit(Math.abs(b.trimPitch ?? 0) / 8) : 0),
     wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.13,
     luff: 0.58 * luff, rope: 0.30 * next.ropeRun,
     creak: sailing ? 0.40 * unit((b.sheetLoad - 0.55) / 0.24) : 0,

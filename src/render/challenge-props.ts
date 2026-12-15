@@ -1,10 +1,11 @@
 import { CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh,
   MeshStandardMaterial, Object3D, Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace,
   type BufferGeometry, type Scene } from "three";
-import type { ChallengeRun } from "../challenges/runner";
-import { offset } from "../challenges/course";
+import { offset, type Target } from "../challenges/course";
 import { toWorld } from "./frame";
 import type { Point } from "../sim/math";
+
+interface Props { index: number; course: { buoy?: Point; buoys?: Point[]; targets: Target[] } }
 
 function tennisCover() {
   const c = document.createElement("canvas");
@@ -48,8 +49,8 @@ export function createChallengeProps(scene: Scene, heightAt: (x: number, z: numb
   const stars = batch(new ShapeGeometry(star), 0xffdb42);
   const batches = [balls, buoys, caps, bands, lids, stars];
   const stamp = new Object3D(), tint = new Color();
-  let last: ChallengeRun | null = null, collected = 0, burstAt = -Infinity, burst: Point | undefined;
-  return (run: ChallengeRun | null, time: number) => {
+  let last: Props | null = null, collected = 0, burstAt = -Infinity, burst: Point | undefined;
+  return (run: Props | null, time: number) => {
     group.visible = !!run;
     if (!run) { last = null; return; }
     for (const mesh of batches) mesh.count = 0;

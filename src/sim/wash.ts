@@ -54,14 +54,14 @@ function legFraction(boat: Boat) {
 
 function crossing(
   boat: Boat,
-  options?: { kind: Pass["kind"]; ahead: number; angle: number; speed: number },
+  options?: { kind: Pass["kind"]; course?: number; ahead: number; angle: number; speed: number },
 ): Pass {
   const kind = options?.kind ?? (boat.leg === 1 ? "RiverCat" : boat.leg === 2 ? "Cruiser" : "Speedboat");
   const base = traffic[kind];
   const speed = options?.speed ?? base.speed;
   const angle = options?.angle ?? base.angle;
   const ahead = options?.ahead ?? base.ahead;
-  const course = bearingTo(boat.x, boat.z, markPoint(courseMark(boat)));
+  const course = options?.course ?? bearingTo(boat.x, boat.z, markPoint(courseMark(boat)));
   const heading = course + angle;
   const forward = unit(course), track = unit(heading);
   return {
@@ -101,7 +101,11 @@ export function washAt(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
 export function stepTraffic(state: RaceState, dt: number) {
   const { boat } = state;
   if (!offAxis(boat.course) || state.countdown > 0) return;
-  if (boat.phase === 1 && boat.leg !== state.lastPass && !boat.finished) {
+  if (state.freeSail && !state.pass && state.tick % (35 * 60) === 60 * 4) {
+    const kind = (["Speedboat", "RiverCat", "Cruiser"] as const)[Math.floor(state.tick / (35 * 60)) % 3];
+    state.pass = crossing(boat, { ...traffic[kind], kind, course: boat.heading, ahead: Math.max(11, boat.speed * 8) });
+  }
+  if (!state.freeSail && boat.phase === 1 && boat.leg !== state.lastPass && !boat.finished) {
     if (state.trafficRoll === undefined) {
       // Old recordings retain their original crossings.
       const scheduled = boat.leg % 2 === 0 || (boat.leg === 1 && state.riverCat);

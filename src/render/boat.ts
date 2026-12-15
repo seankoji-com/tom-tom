@@ -74,7 +74,7 @@ export interface BoatView {
    * this is called for every tick in turn, however many of them a rendered frame covers; then what is drawn at
    * a tick is the same at any display rate. After a jump to another tick the sailors start afresh from it.
    */
-  step(boat: Boat, tick: number): void;
+  step(boat: Boat, tick: number, stride?: number): void;
   /** Forgets the sailors' poses so far: for when the model is given another race to show. */
   restart(): void;
   /**
@@ -334,10 +334,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       from.copy(extension.position);
       to.set(0, extension.scale.y * EXTENSION_LEN, 0).applyQuaternion(extension.quaternion).add(from);
     },
-    step(boat, tick) {
+    step(boat, tick, stride = 1) {
       gear(boat);
-      sailor.step(boat, tick, tillerTip, ratchet);
-      crew?.step(boat, tick, tillerTip, ratchet);
+      sailor.step(boat, tick, tillerTip, ratchet, stride);
+      crew?.step(boat, tick, tillerTip, ratchet, stride);
     },
     restart() {
       sailor.restart();

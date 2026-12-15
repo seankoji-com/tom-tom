@@ -145,7 +145,8 @@ export class ChallengeRun {
         }
       });
     }
-    const edge: Outcome | undefined = reset ? { fail: "Let's launch again. Press R for another go." } :
+    const edge: Outcome | undefined = reset ? { fail: reset === "Back on the course."
+      ? this.recoveryTip("You sailed off course.") : "You capsized. Ease the sheet as the boat tips and move your weight out." } :
       this.course.check(this.index, { before, input });
     if (edge?.relaunch) this.seat = windwardSide(boat);
     if (edge?.collect) {
@@ -158,9 +159,14 @@ export class ChallengeRun {
     if (edge?.stars) this.stars = edge.stars;
     else if (edge?.fail || s.tick >= this.challenge.seconds * 60) {
       this.stars = 0;
-      this.line = edge?.fail ?? "Time's up! Try that run again.";
+      this.line = edge?.fail ?? this.recoveryTip("Time's up!");
     }
     if (this.stars !== null) { s.mode = "finished"; s.held.clear(); }
+  }
+  private recoveryTip(reason: string) {
+    if (this.challenge === points && this.target)
+      return `${reason} Missed ball ${this.index + 1}. Circle back and sail through it with a full sail on the ${this.target.name} course.`;
+    return reason + " " + (this.course.hint(this.index) || this.stepInfo?.line || "Follow the guide to the next mark.");
   }
   /** The seats the weight keys reach in this challenge, matching weigh() and the input built in step(). */
   seats(): Seats {

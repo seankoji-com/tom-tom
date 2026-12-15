@@ -80,7 +80,7 @@ export function fmtTime(time: number) {
   return Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0");
 }
 
-function startTip({ boat, countdown }: RaceState) {
+function startTip({ boat, countdown, assistance }: RaceState) {
   const gap = -lineSides(boat).mostForward;
   const { along, across } = coursePosition(velocity(boat));
   const turn = difference(courseHeading, boat.heading);
@@ -89,7 +89,7 @@ function startTip({ boat, countdown }: RaceState) {
   // Allow about half a second to react before the bow points down the course.
   if (Math.abs(turn) > 7)
     return turn > 0 ? "Hold → to turn towards the yellow line." : "Turn left towards the yellow line.";
-  if (Math.abs(boat.steer) > .08) return "Tap Space to centre the rudder. Aim between the yellow buoys.";
+  if (Math.abs(boat.steer) > .08) return assistance && assistance !== "expert" ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     const arrival = gap / along;
     const crossing = coursePosition(boat).across + across * arrival;
@@ -164,7 +164,7 @@ export interface HudExtras {
   /** Club-series races already completed, for the Start/Resume button. */
   savedRaces?: number;
   challenge?: ChallengeRun | null;
-  clubLocked?: boolean;
+  practice?: boolean;
   /** The finish card's skill stars, top speed and one tip, once the race is over. */
   debrief?: Debrief;
 }
@@ -215,7 +215,7 @@ export function spinHud(state: RaceState) {
 }
 
 export function syncHud(
-  state: RaceState, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, debrief }: HudExtras = {},
+  state: RaceState, best: number | null, { coachLine = "", savedRaces = 0, challenge, practice, debrief }: HudExtras = {},
 ) {
   const { boat } = state;
   const club = state.startMode === "club";
@@ -238,7 +238,7 @@ export function syncHud(
         ? "DNF" : racePlace(state) + "/" + fleet);
   setText(byId("clock"), lesson || coached ? "" : fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
     prestart ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
-  setText(byId("race-mode"), clubLocked ? "Club series" : savedRaces > 0 && savedRaces < SERIES_WINDS.length
+  setText(byId("race-mode"), savedRaces > 0 && savedRaces < SERIES_WINDS.length
     ? "Resume club series" : "Start club series");
   byId("start-flags").hidden = !Object.values(state.flags).some(Boolean);
   byId("class-flag").hidden = !state.flags.class;
@@ -259,12 +259,12 @@ export function syncHud(
   band.parentElement!.classList.toggle("into-wind", boat.trimState === "into wind");
   byId("sheet-mark").style.top = boat.sheet * 100 + "%";
   // Coached steps give their own instructions (a tack sails into the wind on purpose), so say only what the sail is doing.
-  const feel = (coached || prestart
+  const feel = (coached || prestart || state.assistance === "fun"
     ? { drawing: "Drawing", tight: "Sail too tight", flapping: "Sail flapping", "into wind": "Sail luffing · no drive" }
     : { drawing: "Drawing", tight: "Too tight · Ease ↓", flapping: "Luffing · Sheet in ↑", "into wind": "Turn out of the wind" })[boat.trimState];
   setText(byId("sheet-feel"), feel);
   setText(byId("board"), boat.boardRaised ? "Board up" : "Board down");
-  const boardPad = document.querySelector<HTMLElement>('[data-action="board"]');
+  const boardPad = document.querySelector<HTMLElement>('#pads-weight [data-action="board"]');
   if (boardPad && boardPad.getAttribute("aria-pressed") !== String(boat.boardRaised)) {
     boardPad.setAttribute("aria-pressed", String(boat.boardRaised));
     boardPad.textContent = boat.boardRaised ? "Board up" : "Board";
@@ -272,7 +272,7 @@ export function syncHud(
   windClock ??= createWindClock(byId("windclock"));
   // Recover the gust at the last physics step from the displayed local breeze.
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
-  const scale = localSpeedScale(gust, boat.windShadow);
+  const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
   const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state));
   byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
   byId("speed-card").classList.toggle("full-speed", ratio === 1);
@@ -346,12 +346,28 @@ export function syncHud(
     else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {
-      if (boat.trimState === "tight") tip = "Ease the sheet until both telltales stream aft.";
-      else if (boat.trimState === "flapping") tip = "Sheet in until it stops flapping.";
+      if (state.assistance !== "fun" && boat.trimState === "tight") tip = "Ease the sheet until both telltales stream aft.";
+      else if (state.assistance !== "fun" && boat.trimState === "flapping") tip = "Sheet in until it stops flapping.";
       else if (boat.trimState === "into wind") tip = "Turn out of the orange zone to catch the wind.";
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }
   }
+  if (!challenge && state.highlights && state.tick < state.highlights.until &&
+      !boat.recover && state.announcementTime <= 0 && !state.sailors[0].penalty && !state.pass && boat.trimState === "drawing") {
+    tip = state.highlights.cheer;
+  }
+  if (state.freeSail) {
+    setText(byId("stage-label"), "Free sail");
+    setText(byId("race-stage"), pointOfSail(difference(boat.heading, boat.from)));
+    setText(byId("place-label"), "Best speed");
+    setText(byId("race-place"), ((state.outing?.peak ?? 0) * 1.944).toFixed(1) + " kn");
+    setText(byId("clock-label"), "Wash stars");
+    setText(byId("clock"), "★ " + state.cleanCrossings);
+    setText(bearing, "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length);
+    tip = state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
+      ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
+      : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : "";
+  } else if (practice) setText(byId("stage-label"), "Practice");
   if (coached) syncLessonPanels(state, coached);
   message.classList.toggle("cheer", /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;
@@ -373,6 +389,7 @@ export function syncHud(
       setText(byId("result-copy"), fmtTime(time) + (best !== null && time <= best ? " · Personal best" : best ? " · Best " + fmtTime(best) : ""));
       setText(byId("again"), controlNames("Race again (R)"));
     }
+    if (practice) setText(byId("result-copy"), "Practice · " + fmtTime(time) + " · No scores saved");
     // A win is gold, then silver and bronze; anything else keeps the club's blue.
     result.dataset.place = boat.finished ? String(place) : "dnf";
     // A Club result also carries the points table, so its star tiles take the compact layout.
@@ -381,6 +398,8 @@ export function syncHud(
     if (debrief) {
       // The start and the sail's fill are on the stars; the logbook keeps what they don't say.
       const facts = [
+        state.highlights?.passes.size ? "Boats passed " + state.highlights.passes.size : "",
+        state.highlights?.cleanTacks ? "Clean tacks " + state.highlights.cleanTacks : "",
         debrief.topSpeed !== undefined ? `Top speed ${debrief.topSpeed.toFixed(1)} kn` : "",
         // The briefing promises a star for crossing a wash bow first. It is its own reward, apart from the three skills.
         state.cleanCrossings ? `★ ${state.cleanCrossings} wash ${state.cleanCrossings === 1 ? "star" : "stars"}` : "",
@@ -461,6 +480,21 @@ let renderedResult: RaceState | undefined;
 function renderSeries(state: RaceState) {
   if (renderedResult === state) return;
   renderedResult = state;
+  const podium = byId("podium");
+  podium.replaceChildren();
+  const finishers = [state.boat, ...state.rivals].filter(b => b.finishTime !== null)
+    .sort((a, b) => a.finishTime! - b.finishTime!).slice(0, 3);
+  podium.hidden = !state.series || !finishers.length;
+  if (!podium.hidden) {
+    for (const b of finishers) {
+      const place = 1 + finishers.filter(other => other.finishTime! < b.finishTime!).length;
+      const step = document.createElement("div");
+      step.dataset.rank = String(place);
+      step.textContent = place + " · " + boatName(b);
+      if (b === state.boat) step.className = "mine";
+      podium.append(step);
+    }
+  }
   const table = byId("series-table") as HTMLTableElement;
   table.replaceChildren();
   table.hidden = !state.series;

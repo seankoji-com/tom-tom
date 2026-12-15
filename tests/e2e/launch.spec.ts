@@ -7,7 +7,7 @@ test("the start screen keeps the boat, sailing choices and sound controls in rea
   const change = page.getByRole("button", { name: /Change boat/ });
   await expect(dock.getByRole("heading", { name: "Tom Tom" })).toBeVisible();
   await expect(dock.getByRole("navigation").getByRole("button")).toHaveText([
-    "First sail→", "Race now→", "River ladder0 stars", "Club series",
+    "First sail→", "Race now→", "River ladder0 stars", "Start club series→",
   ]);
   await expect(change).toContainText("Tom Tom · 7000");
   await expect(page.locator("#dock-tom")).toBeVisible();
@@ -111,7 +111,7 @@ test("club countdown fits a narrow phone and rotating redraws the paused river o
   await expect(page.locator("#dock")).toBeHidden();
 });
 
-test("from a locked club series to a challenge briefing and back", async ({ page }, info) => {
+test("a new sailor can enter the series or practise a challenge", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name + "&touch=1");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#first").click();
@@ -127,6 +127,9 @@ test("from a locked club series to a challenge briefing and back", async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#home").click();
   await page.locator("#club").click();
+  await expect(page.locator("#brief-title")).toHaveText("Club briefing");
+  await page.locator("#brief-back").click();
+  await page.locator("#ladder-open").click();
   await page.locator("[data-course=points]").click();
   await expect(page.locator("#river-dialog")).toContainText("yellow balls");
   await page.getByRole("button", {name:"Set sail"}).click();

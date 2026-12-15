@@ -86,7 +86,15 @@ test("reviews the rounding and races the saved ghost", async ({ page }, info) =>
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
   expect(await page.evaluate(() => window.__tomtom.state().boat.finishTime)).toBe(finished.time);
-  await page.getByRole("button", { name: "Race again", exact: true }).click();
+  await page.getByRole("button", { name: /Bottom mark/ }).click();
+  const moment = Number(await scrub.inputValue());
+  await page.locator("#practise").click();
+  await expect(page.locator("#stage-label")).toHaveText("Practice");
+  const takeover = await page.evaluate(() => window.__tomtom.state().tick);
+  expect(takeover).toBeGreaterThanOrEqual(moment - 300);
+  expect(takeover).toBeLessThan(moment);
+  await page.keyboard.press("r");
+  await expect(page.locator("#race-stage")).toHaveText("Pre-start");
   // Back to real time: the ghost's cost is measured per frame at one sim tick per real tick.
   await page.goto("/?quality=" + quality);
   await startRiver(page);

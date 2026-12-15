@@ -15,19 +15,18 @@ const medals = (n: number) => "★".repeat(n) + "☆".repeat(3 - n);
 export function bindLadder(hooks: {
   player(): FleetBoat;
   docked(): boolean; race(club: boolean): void; launched(): void; leave(): void; changed(): void; voice(s: string): void; instruments(stars: number): void;
-}, clubOverride: boolean) {
+}) {
   const progress = new LadderProgress();
   const dialog = document.querySelector<HTMLDialogElement>("#river-dialog")!;
   const openButton = document.querySelector<HTMLButtonElement>("#ladder-open")!;
-  const clubButton = document.querySelector<HTMLButtonElement>("#club")!;
+
   let run: ChallengeRun | null = null, menu = false, sound: AudioContext | undefined;
   const starsChanged = () => {
     hooks.instruments(progress.total);
     const stars = `${progress.total} ${progress.total === 1 ? "star" : "stars"}`;
     document.querySelector("#stars")!.textContent = stars;
     openButton.setAttribute("aria-label", "River ladder, " + stars);
-    clubButton.querySelector("svg")!.toggleAttribute("hidden", progress.club || clubOverride);
-    clubButton.title = !progress.club && !clubOverride ? "Earn a star in all six river challenges to unlock the club series" : "";
+
   };
   starsChanged();
   function close() {
@@ -146,7 +145,7 @@ export function bindLadder(hooks: {
     hooks.changed();
     const panel = modal(), header = el("header", "", "river-header");
     header.append(el("h1", "River skills ladder"), el("output", "★ " + progress.total + " / 18"));
-    panel.append(header, el("p", progress.club ? "You’ve unlocked the club series!" : "Earn a star in each game to join the club series."));
+    panel.append(header, el("p", progress.club ? "You’ve mastered all six river games!" : "Earn a star in each game to open the next one."));
     const cards = el("div"); cards.id = "river-cards"; panel.append(cards);
     challenges.forEach((c, i) => {
       const b = el("button", "", "river-card");
@@ -203,7 +202,7 @@ export function bindLadder(hooks: {
     const title = el("header", "", "river-header");
     title.append(el("h1", n ? c.title : "Another go?"));
     panel.append(title, el("div", medals(n), "river-medals"),
-      el("p", n ? (progress.club ? "Club series unlocked!" : "You can sail " + challenges[challenges.indexOf(c) + 1].title + " next.") : controlNames(run.line)),
+      el("p", n ? (progress.club ? "River ladder complete!" : "You can sail " + challenges[challenges.indexOf(c) + 1].title + " next.") : controlNames(run.line)),
       el("p", c.medals));
     const row = el("div", "", "river-bottom"); panel.append(row);
     const next = challenges[challenges.indexOf(c) + 1];
@@ -235,7 +234,7 @@ export function bindLadder(hooks: {
   });
   dialog.addEventListener("keydown", e => { if (e.key !== "r" && e.key !== "R") e.stopPropagation(); });
   return {
-    get run() { return run; }, get menu() { return menu; }, get club() { return clubOverride || progress.club; },
+    get run() { return run; }, get menu() { return menu; },
     showMenu, showLessons, retry, exit,
     step() {
       if (!run || menu || run.stars !== null) return;
