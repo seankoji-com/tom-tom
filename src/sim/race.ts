@@ -2,8 +2,8 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePoint, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, rivalEntries, startLine, steadyWind,
-  updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Wind,
+  checkRaceProgress, coursePoint, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
+  updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Seats, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
@@ -220,13 +220,19 @@ export function applyEvent(state: RaceState, event: InputEvent) {
 
 const down = (state: RaceState, key: Key) => Number(state.held.has(key));
 
+const foreScale = (state: RaceState) => state.boat.course === PROTOTYPE_COURSE ? 1 : FORE_SPOT;
+
+/** The nine seats the weight keys reach in a race (see playerInput). */
+export function playerSeats(state: RaceState): Seats {
+  return raceSeats(state.boat, foreScale(state));
+}
+
 function playerInput(state: RaceState): BoatInput {
-  const foreScale = state.boat.course === PROTOTYPE_COURSE ? 1 : FORE_SPOT;
   return {
     turn: down(state, "ArrowRight") - down(state, "ArrowLeft"),
     // A zero lean keeps the race's assisted hike (windwardSide * 0.42); balance/hiking lessons sit amidships.
     lean: down(state, "d") - down(state, "a"),
-    fore: (down(state, "w") - down(state, "s")) * foreScale,
+    fore: (down(state, "w") - down(state, "s")) * foreScale(state),
     sheet: down(state, "ArrowDown") - down(state, "ArrowUp"),
     center: state.held.has("c"),
   };

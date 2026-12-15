@@ -1,8 +1,10 @@
 import { localSpeedScale } from "../src/sim/race";
 import { describe, expect, it } from "vitest";
-import { makeBoat, sailForWind, sheetForWind } from "../src/sim/boat";
+import {
+  FORE_SPOT, HEEL_PER_WEIGHT, makeBoat, raceSeats, sailForWind, SEATED_HIKE, sheetForWind, type Seats,
+} from "../src/sim/boat";
 import { fastestReach, polarDrive } from "../src/sim/polar";
-import { speedFraction, crewProfile, pointOfSail, profilePath, windClockPose } from "../src/windclock";
+import { speedFraction, crewProfile, pointOfSail, profilePath, seatBalance, windClockPose } from "../src/windclock";
 
 describe("points of sail", () => {
   it("tracks settled full speed through gusts, lulls and wind shadow", () => {
@@ -114,5 +116,70 @@ describe("wind clock pose", () => {
 
   it("flags the no-go zone", () => {
     expect(windClockPose({ ...makeBoat(), heading: 50, from: 30 }).inNoGo).toBe(true);
+  });
+});
+
+describe("seat balance", () => {
+  const seatSets: [string, (tack: "port" | "starboard") => Seats][] = [
+    ["race", (tack) => raceSeats({ tack })],
+    ["one-mark race", (tack) => raceSeats({ tack }, 1)],
+    ["balance lessons", () => ({ side: [-1, 0, 1], fore: [-FORE_SPOT, 0, FORE_SPOT] })],
+    ["seat lessons", () => ({ side: [-1, -SEATED_HIKE, SEATED_HIKE, 1], fore: [-FORE_SPOT, 0, FORE_SPOT] })],
+  ];
+  // Sitting still in a seat, the heel settles at the sail's heel plus the sailor's weight.
+  const settled = (tack: "port" | "starboard", windHeel: number, speed: number, weight: number, fore: number) =>
+    ({ tack, windHeel, speed, weight, fore, heel: windHeel + weight * HEEL_PER_WEIGHT });
+
+  it("always makes one of the reachable seats the goal", () => {
+    for (const [name, seatsFor] of seatSets) for (const tack of ["port", "starboard"] as const) {
+      const seats = seatsFor(tack);
+      for (let windHeel = -45; windHeel <= 45; windHeel += 0.5) for (let speed = 0.2; speed <= 3.6; speed += 0.1) {
+        const reached = seats.side.flatMap((weight) => seats.fore.map((fore) =>
+          seatBalance(settled(tack, windHeel, speed, weight, fore), seats))).filter((b) => b.seated && b.trimmed);
+        expect(reached.length, `${name} ${tack} ${windHeel}° ${speed.toFixed(1)} m/s`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("counts the best seat as flat even when no seat cancels the heel", () => {
+    // 20° of sail heel in a lesson that sits amidships: the middle leaves 20°, a full hike −13°.
+    const seats: Seats = { side: [-1, 0, 1], fore: [-FORE_SPOT, 0, FORE_SPOT] };
+    const middle = seatBalance(settled("starboard", -20, 2, 0, 0), seats);
+    expect(middle.seated).toBe(false);
+    expect(middle.hint).toBe("Hike out");
+    const hiked = seatBalance(settled("starboard", -20, 2, 1, 0), seats);
+    expect(hiked.best.weight).toBe(1);
+    expect(hiked.seated && hiked.trimmed).toBe(true);
+    expect(hiked.hint).toBe("");
+  });
+
+  it("shows no side-to-side error in a seat that ties with the best", () => {
+    // 16.5° of sail heel amidships-or-low-side: sitting in the middle is as good as the chosen best seat.
+    const seats: Seats = { side: [-1, 0, 1], fore: [-FORE_SPOT, 0, FORE_SPOT] };
+    const middle = seatBalance(settled("port", 16.5, 2, 0, -FORE_SPOT), seats);
+    expect(middle.seated).toBe(true);
+    expect(middle.trimmed).toBe(false);
+    expect(middle.heelOff).toBeCloseTo(0);
+    expect(middle.hint).toBe("Move forward");
+  });
+
+  it("asks for no side move when the coach holds the weight", () => {
+    // Just after the wind lab's wind crosses the stern, the held seat has switched sides but the sailor is still crossing.
+    const seats: Seats = { side: [SEATED_HIKE], fore: [-FORE_SPOT, 0, FORE_SPOT] };
+    const crossing = seatBalance(settled("starboard", -10, 2, -0.2, 0), seats);
+    expect(crossing.seated).toBe(true);
+    expect(crossing.hint).toBe("");
+  });
+
+  it("points at the seat the keys reach, not a spot between them", () => {
+    // Light air on port tack in a race: the resting seat already gives the least heel, so stay there.
+    const seats = raceSeats({ tack: "port" });
+    const resting = seatBalance(settled("port", 4, 1.2, -SEATED_HIKE, 0.45 * 0.9), seats);
+    expect(resting.best.weight).toBe(-SEATED_HIKE);
+    expect(resting.seated).toBe(true);
+    const hiked = seatBalance(settled("port", 4, 1.2, -1, FORE_SPOT), seats);
+    expect(hiked.hint).toBe("Move in");
+    const aft = seatBalance(settled("port", 4, 1.2, -SEATED_HIKE, -FORE_SPOT), seats);
+    expect(aft.hint).toBe("Move forward");
   });
 });

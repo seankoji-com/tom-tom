@@ -6,7 +6,7 @@ import { courseHeading, courseMark, coursePosition, roundings, sheetForWind, sta
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn } from "./sim/wash";
-import { boatName, localSpeedScale, racePlace, type RaceState } from "./sim/race";
+import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import type { SkillStar } from "./replay/moments";
@@ -206,6 +206,14 @@ export function legText(boat: Boat) {
   return `${number} · ${name}`;
 }
 
+/**
+ * Turns the wind clock's dial and compass rim with the boat every frame. The rest of the HUD refreshes a few
+ * times a second (syncHud), which looks fine for numbers but makes a turning dial step.
+ */
+export function spinHud(state: RaceState) {
+  windClock?.spin(state.boat);
+}
+
 export function syncHud(
   state: RaceState, best: number | null, { coachLine = "", savedRaces = 0, challenge, clubLocked, debrief }: HudExtras = {},
 ) {
@@ -265,7 +273,7 @@ export function syncHud(
   // Recover the gust at the last physics step from the displayed local breeze.
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = localSpeedScale(gust, boat.windShadow);
-  const ratio = windClock(boat, state.wind.responsive, scale, windDescription);
+  const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state));
   byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
   byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));

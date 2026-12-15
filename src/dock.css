@@ -65,7 +65,10 @@ body.docked:not(.choosing) #dock { display:grid }
   height:min(85%,calc(100% - 4.8em));
   top:2%;
   filter:drop-shadow(1px 2px 2px #14395238);
+  transition:opacity .25s;
 }
+/* The livery colours are CSS variables set by script (boatyard.ts); unset, the sail and hull paint black. */
+#dock-boat:not(.painted) { opacity:0; visibility:hidden }
 #choose-boat {
   position:absolute;
   inset:auto 5% 4.5%;

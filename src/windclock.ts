@@ -3,14 +3,17 @@
 // real angle to the wind, with the actual and ideal boom angles.
 // Pure geometry lives in pointOfSail()/windClockPose() so it can be unit-tested.
 import {
+  bestSeat,
   boomAngle,
-  idealFore,
+  HEEL_PER_WEIGHT,
   heelEfficiency,
+  raceSeats,
   sheetForWind,
   steadyWind,
   trimDrag,
   windwardSide,
   type Boat,
+  type Seats,
 } from "./sim/boat";
 import { degrees, difference } from "./sim/math";
 import { fastestReach, polarDrive } from "./sim/polar";
@@ -62,6 +65,38 @@ export function windClockPose(boat: Pick<Boat, "heading" | "from" | "boom">): Wi
     name: pointOfSail(offWind),
     inNoGo: offWind < NO_GO_DEG,
   };
+}
+
+/** How close to a seat the sailor must be to count as sitting there (the weight slides between seats). */
+const SEATED = 0.1;
+/** Fore-and-aft offset from the ideal trim that costs no speed (see trimDrag). */
+const TRIM_FREE = 0.25;
+
+/**
+ * Whether the sailor sits in the best of the seats the keys reach, and if not, which way to move. The goal is
+ * always one of those seats: the boat counts as flat at the side seat that leaves the least heel, even when no
+ * seat cancels the heel exactly, so holding the right keys always earns it.
+ */
+export function seatBalance(boat: Pick<Boat, "heel" | "weight" | "fore" | "speed" | "windHeel" | "tack">, seats: Seats) {
+  const best = bestSeat(boat, seats);
+  const windHeel = best.heel - best.weight * HEEL_PER_WEIGHT;
+  const nearest = (values: readonly number[], value: number) =>
+    values.reduce((a, b) => (Math.abs(b - value) < Math.abs(a - value) ? b : a));
+  // A seat within a degree of the best is as good: no flicker where two seats tie as the breeze changes.
+  const side = nearest(seats.side, boat.weight);
+  // With a single side seat (the coach holds the weight) there is nowhere to move, even while she slides across after a tack.
+  const seated = seats.side.length === 1 || Math.abs(boat.weight - side) <= SEATED &&
+    Math.abs(windHeel + side * HEEL_PER_WEIGHT) <= Math.abs(best.heel) + 1;
+  const pitch = boat.fore - best.idealFore;
+  const trimmed = Math.abs(pitch) <= Math.max(TRIM_FREE, Math.abs(best.fore - best.idealFore) + 0.02);
+  const hint = !trimmed
+    ? (best.fore < boat.fore ? "Move aft" : "Move forward")
+    : !seated
+      ? ((best.weight - boat.weight) * windwardSide(boat) > 0 ? "Hike out" : "Move in")
+      : "";
+  // Measured from the seat the sailor is in when it is as good as the best, so a tie shows no side-to-side error.
+  const goalHeel = seated ? windHeel + side * HEEL_PER_WEIGHT : best.heel;
+  return { best, seated, trimmed, pitch, heelOff: boat.heel - goalHeel, hint };
 }
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -183,7 +218,7 @@ export function createWindClock(host: HTMLElement) {
     }
   }
   const breeze = draw("text", { ...font, class: "breeze", "font-size": "7", fill: "#753600", y: "2.5" });
-  const rim = make("g", {});
+  const rim = make("g", { class: "compass-rim" });
   for (let i = 0; i < 360; i += 5)
     make(
       "path",
@@ -248,12 +283,12 @@ export function createWindClock(host: HTMLElement) {
     <text y="16" font-size="14"></text><text y="25" font-size="7"></text></svg></div>`;
   host.appendChild(panel);
   const name = panel.querySelector(".windclock-name")!;
-  const balance = panel.querySelector(".balance-goal")!;
+  const balanceGoal = panel.querySelector(".balance-goal")!;
   const trim = panel.querySelector(".trim-goal")!;
   const gauge = panel.querySelector(".speedo")!;
   const hand = gauge.querySelector(".hand")!,
     sweep = gauge.querySelector(".sweep")!;
-  const balanceHint = balance.querySelector("small")!;
+  const balanceHint = balanceGoal.querySelector("small")!;
   const trimHint = trim.querySelector("small")!;
   const [reading, percent] = Array.from(gauge.querySelectorAll("text"));
   const set = (el: Element, value: string) => {
@@ -261,21 +296,51 @@ export function createWindClock(host: HTMLElement) {
   };
   const glow = (el: Element, on: boolean) => el.classList.toggle("gleam", on);
   let lastProfile = "",
-    lastWind = "";
-  return (boat: Boat, responsive = false, scale = 1, description = "") => {
+    lastWind = "",
+    lastSpin = "";
+  let fraction: ((angle: number) => number) | null = null;
+  /**
+   * Turns the dial's moving parts: the face and its labels, the compass rim, the rudder, the boom and the
+   * speed potential bead. Cheap enough to run every frame, so the rim turns as smoothly as the boat.
+   */
+  const spin = (boat: Boat) => {
+    const pose = windClockPose(boat);
+    const off = pose.boatDeg;
+    const bead = fraction ? (-22 - 28 * fraction(off)).toFixed(2) : "";
+    const key = [off.toFixed(2), boat.heading.toFixed(2), boat.steer.toFixed(3), pose.boomDeg.toFixed(2),
+      pose.idealBoomDeg.toFixed(2), bead].join("/");
+    if (key === lastSpin) return pose;
+    lastSpin = key;
+    face.setAttribute("transform", `rotate(${(-off).toFixed(2)})`);
+    for (const { label, mid } of slices) {
+      label.setAttribute("transform", `rotate(${mid}) translate(0 -38) rotate(${(off - mid).toFixed(2)})`);
+    }
+    breeze.setAttribute("transform", `translate(0 -36) rotate(${off.toFixed(2)})`);
+    rim.setAttribute("transform", `rotate(${(-boat.heading).toFixed(2)})`);
+    blade.setAttribute("transform", `rotate(${(-35 * boat.steer).toFixed(2)} 0 13)`);
+    boom.setAttribute("transform", `rotate(${(-pose.boomDeg).toFixed(2)})`);
+    ideal.setAttribute("transform", `rotate(${(-pose.idealBoomDeg).toFixed(2)})`);
+    if (bead) {
+      bearing.setAttribute("cy", bead);
+      glint.setAttribute("transform", `translate(0 ${bead})`);
+    }
+    return pose;
+  };
+  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat)) => {
     const knots = Math.round(boat.wind * 10) / 10;
     const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
     const fore = Math.round(boat.fore * 50) / 50;
     const pace = boat.entry?.pace ?? 1;
     const board = Math.round(boat.board * 50) / 50;
     const key = [knots, hike, fore, responsive, board, pace].join("/");
-    const pose = windClockPose(boat);
-    const off = pose.boatDeg;
-    const fraction = crewProfile(knots, hike, fore, responsive, board, pace);
-    if (key !== lastProfile) {
+    if (key !== lastProfile || !fraction) {
+      fraction = crewProfile(knots, hike, fore, responsive, board, pace);
       profile.setAttribute("d", profilePath(knots, fraction));
       lastProfile = key;
+      lastSpin = "";
     }
+    const pose = spin(boat);
+    const off = pose.boatDeg;
     const strength = responsive ? Math.min(1.8, Math.max(0.3, boat.wind / steadyWind.speed)) : 1;
 
     const windKey = [knots, responsive, pace, board, scale.toFixed(3)].join("/");
@@ -296,29 +361,18 @@ export function createWindClock(host: HTMLElement) {
       }
       lastWind = windKey;
     }
-    face.setAttribute("transform", `rotate(${-off})`);
-    for (const { label, mid } of slices) {
-      label.setAttribute("transform", `rotate(${mid}) translate(0 -38) rotate(${off - mid})`);
-    }
-    breeze.setAttribute("transform", `translate(0 -36) rotate(${off})`);
     set(breeze, Math.round(boat.wind) + " kn");
-    rim.setAttribute("transform", `rotate(${-boat.heading})`);
-    blade.setAttribute("transform", `rotate(${-35 * boat.steer} 0 13)`);
-    boom.setAttribute("transform", `rotate(${-pose.boomDeg})`);
-    ideal.setAttribute("transform", `rotate(${-pose.idealBoomDeg})`);
-    bearing.setAttribute("cy", String(-22 - 28 * fraction(off)));
-    const target = idealFore(boat.speed);
-    const flat = Math.abs(off) > 43 && Math.abs(boat.heel) <= 2 && Math.abs(boat.fore - target) <= 0.25;
+    const balance = seatBalance(boat, seats);
+    const flat = Math.abs(off) > 43 && balance.seated && balance.trimmed;
     const ratio = speedFraction(boat.speed, strength, pace * scale);
     const full = ratio === 1;
     const gold = "#ffbe00";
     const perfect = full && flat && pose.trimmed;
     host.classList.toggle("perfect", perfect);
-    for (const el of [cap, hull, bearing, balance]) glow(el, flat);
+    for (const el of [cap, hull, bearing, balanceGoal]) glow(el, flat);
     for (const el of [boom, force, trim]) glow(el, pose.trimmed);
     glow(gauge, full);
     glint.style.display = perfect ? "" : "none";
-    glint.setAttribute("transform", `translate(0 ${-22 - 28 * fraction(off)})`);
     hull.setAttribute("stroke", flat ? gold : "#9dbac8");
     bearing.setAttribute("fill", flat ? gold : "#006c55");
     cap.setAttribute("fill", flat ? paint("gold") : "#1768d3");
@@ -326,14 +380,14 @@ export function createWindClock(host: HTMLElement) {
       "transform",
       `translate(${boat.weight * 10} ${6 - boat.fore * 5}) scale(${boat.weight > 0 ? -0.8 : 0.8} .8)`,
     );
-    const pitch = boat.fore - target;
+    const { pitch, heelOff } = balance;
     liftGradient.setAttribute(
       "gradientTransform",
-      `rotate(${(Math.atan2(-pitch * 22, boat.heel) * 180) / Math.PI} .5 .5)`,
+      `rotate(${(Math.atan2(-pitch * 22, heelOff) * 180) / Math.PI} .5 .5)`,
     );
     lift.setAttribute(
       "opacity",
-      String(flat ? 0 : Math.min(1, Math.max(Math.abs(boat.heel) / 18, Math.abs(pitch) - 0.25))),
+      String(flat ? 0 : Math.min(1, Math.max(Math.abs(heelOff) / 18, Math.abs(pitch) - 0.25))),
     );
     force.setAttribute("fill", pose.trimmed ? gold : "#0074ce");
     force.setAttribute(
@@ -351,13 +405,7 @@ export function createWindClock(host: HTMLElement) {
         ? ""
         : Math.abs(off) <= 43
           ? "Bear away"
-          : Math.abs(pitch) > 0.25
-            ? pitch > 0
-              ? "Move aft"
-              : "Move forward"
-            : boat.heel * windwardSide(boat) > 0
-              ? "Move in"
-              : "Hike out",
+          : balance.hint,
     );
     set(
       trimHint,
@@ -380,4 +428,5 @@ export function createWindClock(host: HTMLElement) {
     ].join(" · "));
     return ratio;
   };
+  return Object.assign(update, { spin });
 }

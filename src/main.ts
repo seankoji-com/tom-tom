@@ -15,7 +15,7 @@ import { bindGhost } from "./ghost/ghost";
 import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
 import { bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
-import { bindFeelMode, syncHud } from "./hud";
+import { bindFeelMode, spinHud, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
@@ -698,6 +698,7 @@ function frame(now: number) {
   resized = false;
 
   hudClock += dt;
+  if (!preview) spinHud(shown);
   if (!preview && hudClock > 0.075) {
     syncHud(shown, best, {
       coachLine: coach.active?.say,
