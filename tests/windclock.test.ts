@@ -153,6 +153,16 @@ describe("seat balance", () => {
     expect(hiked.hint).toBe("");
   });
 
+  it("shows no side-to-side error in a seat that ties with the best", () => {
+    // 16.5° of sail heel amidships-or-low-side: sitting in the middle is as good as the chosen best seat.
+    const seats: Seats = { side: [-1, 0, 1], fore: [-FORE_SPOT, 0, FORE_SPOT] };
+    const middle = seatBalance(settled("port", 16.5, 2, 0, -FORE_SPOT), seats);
+    expect(middle.seated).toBe(true);
+    expect(middle.trimmed).toBe(false);
+    expect(middle.heelOff).toBeCloseTo(0);
+    expect(middle.hint).toBe("Move forward");
+  });
+
   it("points at the seat the keys reach, not a spot between them", () => {
     // Light air on port tack in a race: the resting seat already gives the least heel, so stay there.
     const seats = raceSeats({ tack: "port" });

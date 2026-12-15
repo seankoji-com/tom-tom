@@ -1,4 +1,4 @@
-import { sheetForWind, tackForWind } from "../sim/boat";
+import { SEATED_HIKE, sheetForWind, tackForWind, windwardSide } from "../sim/boat";
 import { clamp, difference, wrap } from "../sim/math";
 import { heading, launch, origin, type Challenge, type LessonStep } from "./course";
 
@@ -48,6 +48,8 @@ export const windLab: Challenge = {
     ];
     return {
       targets: [], steps, overheadUp: "heading", roam: { at: origin, radius: 40 },
+      // drive() keeps the sailor on the resting seat (lean 0) and leaves only W and S.
+      seats: ({ fore }) => ({ side: [windwardSide(boat) * SEATED_HIKE], fore }),
       hint(i) {
         if (locked && state.tick - lockedAt < 120) return locked;
         if (i === 4 && Math.abs(rel()) < 45) return "Bow in the wind: turn the boat away first.";

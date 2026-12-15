@@ -149,27 +149,30 @@ test("the dock boat stays hidden until its colours are painted", async ({ browse
 });
 
 test("the compass rim turns with the boat every frame", async ({ page }, info) => {
+  // A controlled clock gives 16 ms frames however slowly this machine renders: the HUD text refreshes only
+  // every 75 ms, so a rim tied to that refresh would lag on most of these frames.
+  await page.clock.install();
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
-  // Turn hard so the heading changes every frame, then check the rim against the heading on each frame.
-  // The HUD text refreshes only every 75 ms, so a rim tied to it would lag on most frames.
-  const stale = await page.evaluate(() => new Promise<string[]>((resolve) => {
+  await page.evaluate(() => {
     const race = window.__tomtom.state();
     race.countdown = 0;
-    const rim = document.querySelector("#windclock .compass-rim")!;
-    const misses: string[] = [];
-    let frames = 0;
-    const sample = () => {
-      race.boat.steer = 1;
-      const wanted = "rotate(" + (-race.boat.heading).toFixed(2) + ")";
-      if (frames > 2 && rim.getAttribute("transform") !== wanted) misses.push(rim.getAttribute("transform") + " vs " + wanted);
-      if (++frames < 40) requestAnimationFrame(sample);
-      else resolve(misses);
-    };
-    requestAnimationFrame(sample);
-  }));
-  expect(stale).toEqual([]);
+    race.boat.steer = 1;
+  });
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  const headings = new Set<string>();
+  for (let frame = 0; frame < 30; frame++) {
+    await page.clock.runFor(16);
+    const { heading, rim } = await page.evaluate(() => ({
+      heading: (-window.__tomtom.state().boat.heading).toFixed(2),
+      rim: document.querySelector("#windclock .compass-rim")!.getAttribute("transform"),
+    }));
+    expect(rim, "frame " + frame).toBe("rotate(" + heading + ")");
+    headings.add(heading);
+  }
+  // The boat really was turning, frame after frame.
+  expect(headings.size).toBeGreaterThan(20);
 });
 
 test("short desktop and phone keep the dial and pause menu readable", async ({ page }, info) => {

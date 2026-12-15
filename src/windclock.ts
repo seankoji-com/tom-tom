@@ -93,7 +93,9 @@ export function seatBalance(boat: Pick<Boat, "heel" | "weight" | "fore" | "speed
     : !seated
       ? ((best.weight - boat.weight) * windwardSide(boat) > 0 ? "Hike out" : "Move in")
       : "";
-  return { best, seated, trimmed, pitch, heelOff: boat.heel - best.heel, hint };
+  // Measured from the seat the sailor is in when it is as good as the best, so a tie shows no side-to-side error.
+  const goalHeel = seated ? windHeel + side * HEEL_PER_WEIGHT : best.heel;
+  return { best, seated, trimmed, pitch, heelOff: boat.heel - goalHeel, hint };
 }
 
 const SVG = "http://www.w3.org/2000/svg";

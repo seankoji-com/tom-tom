@@ -166,10 +166,13 @@ export class ChallengeRun {
   seats(): Seats {
     const control = this.challenge.coached?.weight;
     const fore = [-FORE_SPOT, 0, FORE_SPOT];
-    if (control === "seat") return { side: [-1, -SEATED_HIKE, SEATED_HIKE, 1], fore };
-    // Released keys sit amidships here instead of on the race's resting seat.
-    if (control === "spots" || this.challenge.manualWeight) return { side: [-1, 0, 1], fore };
-    return raceSeats(this.state.boat);
+    // First sail's coach holds the weight (lessonInput): the sailor stays on the resting seat, amidships fore and aft.
+    if (this.lesson) return { side: [windwardSide(this.state.boat) * SEATED_HIKE], fore: [0] };
+    const seats: Seats = control === "seat" ? { side: [-1, -SEATED_HIKE, SEATED_HIKE, 1], fore }
+      // Released keys sit amidships here instead of on the race's resting seat.
+      : control === "spots" || this.challenge.manualWeight ? { side: [-1, 0, 1], fore }
+        : raceSeats(this.state.boat);
+    return this.course.seats?.(seats) ?? seats;
   }
   /** Coached lessons read the weight keys as seat moves (see WeightControl). */
   private weigh(input: BoatInput, pressed: ReadonlySet<Key>): BoatInput {

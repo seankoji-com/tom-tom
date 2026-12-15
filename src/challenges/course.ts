@@ -1,4 +1,6 @@
-import { boomAngle, makeBoat, sheetForWind, steadyWind, windwardSide, type Boat, type BoatInput } from "../sim/boat";
+import {
+  boomAngle, makeBoat, sheetForWind, steadyWind, windwardSide, type Boat, type BoatInput, type Seats,
+} from "../sim/boat";
 import { difference, unit, wrap, type Point } from "../sim/math";
 import { between, dot } from "../sim/rules";
 import type { Key, RaceState } from "../sim/race";
@@ -49,6 +51,8 @@ export interface Course {
   goal?(index: number): Point | undefined;
   /** Lessons may adjust the controls before physics (the wind lab turns the wind, for example). */
   drive?(index: number, controls: Controls, dt: number): BoatInput;
+  /** The seats `drive` leaves the weight keys, when it overrides them; the wind clock's balance goal is one of these. */
+  seats?(seats: Seats): Seats;
   /** Which way is up in the overhead view: the wind's source, or the bow. */
   overheadUp?: "wind" | "heading";
   /** Lessons with no destination bring the boat back to `at` when it strays `radius` metres from it. */
