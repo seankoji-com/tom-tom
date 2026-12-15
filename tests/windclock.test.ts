@@ -163,6 +163,14 @@ describe("seat balance", () => {
     expect(middle.hint).toBe("Move forward");
   });
 
+  it("asks for no side move when the coach holds the weight", () => {
+    // Just after the wind lab's wind crosses the stern, the held seat has switched sides but the sailor is still crossing.
+    const seats: Seats = { side: [SEATED_HIKE], fore: [-FORE_SPOT, 0, FORE_SPOT] };
+    const crossing = seatBalance(settled("starboard", -10, 2, -0.2, 0), seats);
+    expect(crossing.seated).toBe(true);
+    expect(crossing.hint).toBe("");
+  });
+
   it("points at the seat the keys reach, not a spot between them", () => {
     // Light air on port tack in a race: the resting seat already gives the least heel, so stay there.
     const seats = raceSeats({ tack: "port" });

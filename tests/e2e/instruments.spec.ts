@@ -151,7 +151,7 @@ test("the dock boat stays hidden until its colours are painted", async ({ browse
 test("the compass rim turns with the boat every frame", async ({ page }, info) => {
   // A controlled clock gives 16 ms frames however slowly this machine renders: the HUD text refreshes only
   // every 75 ms, so a rim tied to that refresh would lag on most of these frames.
-  await page.clock.install();
+  await page.clock.install({ time: new Date("2026-12-13T00:00:00Z") });
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
   await page.waitForFunction(() => window.__tomtom?.frames() > 10);
@@ -160,7 +160,7 @@ test("the compass rim turns with the boat every frame", async ({ page }, info) =
     race.countdown = 0;
     race.boat.steer = 1;
   });
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await page.clock.pauseAt(new Date("2026-12-13T01:00:00Z"));
   const headings = new Set<string>();
   for (let frame = 0; frame < 30; frame++) {
     await page.clock.runFor(16);

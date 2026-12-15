@@ -84,7 +84,8 @@ export function seatBalance(boat: Pick<Boat, "heel" | "weight" | "fore" | "speed
     values.reduce((a, b) => (Math.abs(b - value) < Math.abs(a - value) ? b : a));
   // A seat within a degree of the best is as good: no flicker where two seats tie as the breeze changes.
   const side = nearest(seats.side, boat.weight);
-  const seated = Math.abs(boat.weight - side) <= SEATED &&
+  // With a single side seat (the coach holds the weight) there is nowhere to move, even while she slides across after a tack.
+  const seated = seats.side.length === 1 || Math.abs(boat.weight - side) <= SEATED &&
     Math.abs(windHeel + side * HEEL_PER_WEIGHT) <= Math.abs(best.heel) + 1;
   const pitch = boat.fore - best.idealFore;
   const trimmed = Math.abs(pitch) <= Math.max(TRIM_FREE, Math.abs(best.fore - best.idealFore) + 0.02);
