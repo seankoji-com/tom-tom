@@ -1,0 +1,51 @@
+#clubhouse-open[data-award]::after { content:" ★"; color:#b46a00 }
+#clubhouse {
+  width:min(600px,95vw);
+  text-align:left;
+  padding:0 clamp(14px,4vw,26px) 22px;
+  font-size:clamp(14px,3.6vw,16px);
+}
+#clubhouse header {
+  position:sticky;
+  top:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  background:var(--panel);
+  padding:12px 0;
+  z-index:1;
+}
+#clubhouse h2 { margin:0 }
+#clubhouse button {
+  background:#dcefff;
+  padding:7px 10px;
+  border-radius:10px;
+  min-height:44px;
+  font-weight:900;
+}
+#clubhouse #club-done { background:var(--gold); padding-inline:16px }
+#clubhouse button[aria-pressed=true] { background:var(--ink); color:white }
+#clubhouse button:disabled { color:#475d74; background:#e8ecee }
+#clubhouse nav,.club-course { display:grid; grid-template-columns:repeat(3,1fr); gap:5px }
+#clubhouse nav button { padding-inline:3px }
+#clubhouse h3 { font:1.45em/1.15 var(--display); margin:18px 0 8px }
+#clubhouse p { margin:8px 0 }
+#clubhouse [role=alert] { color:#9d3019 }
+.club-course { color:#065968; text-align:center; padding:10px 0; background:#cbf2ee; border-radius:9px }
+.club-target { background:#ffed91; border-radius:9px; padding:11px }
+#clubhouse summary { padding:12px 4px; font-weight:950 }
+#clubhouse table { width:100%; border-collapse:collapse; font-size:.93em; font-variant-numeric:tabular-nums }
+#clubhouse :is(th,td) { padding:6px 3px; text-align:center; border-bottom:1px solid #c1ddea }
+#clubhouse th[scope=row] { text-align:left; overflow-wrap:anywhere }
+#clubhouse td small { display:block; color:#385c79 }
+#clubhouse thead { color:#385c79; background:#e1f2fa }
+#clubhouse .mine { background:#ffed91 }
+.club-badge { display:flex; align-items:center; gap:10px; padding:4px 0 }
+.club-badge b { font-size:24px; color:#ffcf30; -webkit-text-stroke:1px var(--ink) }
+.club-flags { display:grid; grid-template-columns:repeat(2,1fr); gap:9px }
+.club-flags button { display:grid; justify-items:center; align-items:center; gap:4px }
+.club-flags button svg { width:4em; height:1.5em; stroke:none }
+@media(max-width:420px) {
+  #clubhouse table { font-size:12px }
+  .club-course div { max-width:7ch; margin:auto }
+}

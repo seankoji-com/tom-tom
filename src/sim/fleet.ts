@@ -56,6 +56,13 @@ const boat = (
   livery: { sail: sailColour, lifeJacket, hull, nameColour, nameArt, rig },
 });
 
+/** Club tactics stay with the boat when the next series shuffles lanes. */
+export function rivalStyle(boat: FleetBoat) {
+  if (boat.pace >= 1) return { coverTicks: 180, shadow: .2, clue: "Likes to cover you. Keep clear of its wind shadow." };
+  if (boat.pace <= .93) return { coverTicks: 60, shadow: .12, clue: "Looks for clear air early. Watch for a change of course." };
+  return { coverTicks: 120, shadow: .2, clue: "Holds a steady course. Look for a gust to get past." };
+}
+
 /** The whole club list, in the owner's order. */
 export const FLEET: readonly FleetBoat[] = [
   boat("7081", "Need for Speed", 1.02, "#475a72", "#1d3f8f", "#ffffff", "#174923", "racing-green",

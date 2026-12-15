@@ -108,6 +108,8 @@ export function brief(wind: Wind, club: boolean, start?: (course: Course) => voi
   }
   byId("brief-title").textContent = race ? "Course map" : club ? "Club briefing" : "Boatshed briefing";
   byId("start-tip").hidden = !!race;
+  byId("assist").parentElement!.hidden = !!race;
+  byId("assist-note").hidden = !!race;
   byId("course-choice").hidden = !!race || club;
   // The most skill stars earned on each course so far: a reason to sail it again.
   for (const [button, name, route] of [[sprint, "Sprint", SPRINT], [river, "Full river", full]] as const) {

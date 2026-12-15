@@ -897,10 +897,10 @@ export class SailorRig {
    * @param tillerTip end of the tiller, where the extension is hinged
    * @param sheetBlock the ratchet block on the thwart that the mainsheet tail comes out of
    */
-  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3) {
-    if (tick !== this.tick + 1) this.started = false;
+  step(boat: Boat, tick: number, tillerTip: Vector3, sheetBlock: Vector3, stride = 1) {
+    if (tick !== this.tick + stride) this.started = false;
     this.tick = tick;
-    const step = TICK;
+    const step = TICK * stride;
     const time = tick / TICK_RATE;
     const windward = boat.tack === "port" ? -1 : 1;
     const recovering = boat.recover > 0;

@@ -5,8 +5,8 @@ import type { FleetBoat } from "./fleet";
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
 /**
- * The breeze. In races heel and boat speed come from the angle to the wind alone, as in the prototype. Lesson
- * winds set `responsive` so that a stronger breeze heels the boat more and drives it faster (updateBoat).
+ * Live races, outings and wind lessons use the same response to breeze strength.
+ * Archived recordings omit responsive to preserve their original timing.
  */
 export interface Wind { speed: number; from: number; responsive?: boolean }
 export const steadyWind = { speed: 9, from: 30 } as const;
@@ -603,7 +603,7 @@ export function bestSeat(boat: Pick<Boat, "heel" | "weight" | "speed" | "windHee
 
 /** Advances one boat by dt seconds. Returns an announcement, or "" when nothing happened. */
 export function updateBoat(
-  boat: Boat, input: BoatInput, dt: number, wind: Wind = steadyWind, trackProgress = true,
+  boat: Boat, input: BoatInput, dt: number, wind: Wind = steadyWind, trackProgress = true, freeSail = false,
 ): string {
   if (boat.finished) return "";
   boat.time += dt;
@@ -635,7 +635,7 @@ export function updateBoat(
   const sail = sailForWind(boat, offWind, wind, dt, legacy);
   const leeward = apparent < 0 ? 1 : -1;
   boat.boom = approach(boat.boom, leeward * boomAngle(boat.sheet), boat.sheetLoad < 0.15 ? 2.4 : 4.8, dt);
-  // A responsive (lesson) wind scales heel and speed with its strength; race winds multiply by exactly 1.
+  // Preserve the old scale for existing ghosts.
   const strength = wind.responsive ? clamp(wind.speed / steadyWind.speed, 0.3, 1.8) : 1;
   const windHeel = leeward * sail.pressure * 15 * (wind.responsive ? strength ** 1.5 : 1);
   const neutral = input.neutral && !input.lean;
@@ -678,7 +678,7 @@ export function updateBoat(
     boat.recover = 1.85;
     return `${boat.playerName ?? "Tom Tom"} capsized. Righting the dinghy…`;
   }
-  if (strayDistance(boat) > 100) {
+  if (freeSail ? Math.hypot(boat.x, boat.z) > 155 : strayDistance(boat) > 100) {
     resetToCourse(boat);
     return "Back on the course.";
   }

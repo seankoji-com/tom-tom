@@ -1,9 +1,10 @@
+import { storageKey } from "./clubhouse/profiles";
 import "./boatyard.css";
 import { inkFor } from "./render/sabot/colour";
 import { drawTomTomDecal } from "./render/sabot/textures";
 import { FLEET, fleetBoat, liveryKey, TOM_TOM, type FleetBoat } from "./sim/fleet";
 
-const key = "tom-tom-boat";
+const key = storageKey("tom-tom-boat");
 export function savedBoat() {
   try { return fleetBoat(localStorage.getItem(key)); }
   catch { return TOM_TOM; }

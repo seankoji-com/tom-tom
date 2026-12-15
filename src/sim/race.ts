@@ -2,13 +2,15 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  checkRaceProgress, coursePoint, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
+  bestSeat, sheetForWind, checkRaceProgress, coursePoint, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Seats, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
+import type { Target } from "../challenges/course";
+import { Highlights } from "./highlights";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
 import { checkBuoy, hullImpact } from "./impact";
-import { difference } from "./math";
+import { difference, unit } from "./math";
 import { fleetInput } from "./pilot";
 import {
   advancePenalty, between, capsuleContact, dot, giveWay, inMarkZone, isTacking, lineSides,
@@ -40,8 +42,9 @@ export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "Arro
 
 export type InputEvent =
   | { tick: number; type: "down"; key: Key }
-  | { tick: number; type: "up"; key: Key }
-  | { tick: number; type: "board" };
+  | { tick: number; type: "up"; key: Key; analogue?: boolean }
+  | { tick: number; type: "board" }
+  | { tick: number; type: "assist"; assistance: Assistance };
 
 export type Mode = "sailing" | "finished";
 export type StartMode = "learn" | "club";
@@ -54,7 +57,11 @@ export interface RaceEvent {
   gybeBoat?: number;
   protest?: { boat: number; rule: Rule };
 }
+export type Assistance = "fun" | "club" | "expert";
 export interface RaceOptions {
+  /** Absent for historical recordings, whose helm and wind response must stay unchanged. */
+  assistance?: Assistance;
+  freeWind?: number;
   /** Older ghosts sailed through marks. Replay their original path from the stored controls. */
   buoyContacts?: boolean;
   /** One random draw per race. Older recordings omit it to keep their original crossings. */
@@ -89,6 +96,10 @@ interface Encounter extends MarkRoomLatch {
 }
 
 export interface RaceState {
+  assistance?: Assistance;
+  freeSail?: boolean;
+  highlights?: Highlights;
+  outing?: { visited: number[]; peak: number; gust: boolean; index: number; course: { targets: Target[] } };
   mode: Mode;
   startMode: StartMode;
   flags: { class: boolean; preparatory: boolean; recall: boolean };
@@ -152,16 +163,17 @@ export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_T
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
 export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
 
-export function createRace({ player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts = given !== PROTOTYPE_COURSE, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
+export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts = given !== PROTOTYPE_COURSE, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
     : saved.results.length < SERIES_WINDS.length ? saved : nextSeries(saved);
   const series = club ? activeSeries : null;
-  const wind = series ? seriesWind(series) : steadyWind;
+  const breeze = series ? seriesWind(series) : steadyWind;
+  const wind = assistance ? { ...breeze, speed: freeWind ?? breeze.speed, responsive: true } : breeze;
   const raceNumber = series ? series.results.length + 1 : 1;
   const selected = fleetBoat(player);
-  const entries = [null, ...raceEntries(startMode, series?.seed, selected)];
+  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
     ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
@@ -173,12 +185,20 @@ export function createRace({ player, startMode = "learn", series: saved, course:
     });
   }
   boats[0].playerName = selected.name;
+  if (freeWind) Object.assign(boats[0], { heading: wind.from + 90, phase: 1, tack: "port", speed: 1.4, sheet: sheetForWind(90) });
   const encounters: Encounter[] = [];
   for (let a = 0; a < boats.length; a++) {
     for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
   }
   return {
-    mode: "sailing",
+    mode: "sailing", assistance, freeSail: !!freeWind,
+    highlights: assistance && !freeWind ? new Highlights() : undefined,
+    outing: freeWind ? { visited: [], peak: 0, gust: false, index: 0, course: { targets: [
+      { kind: "gate", name: "First gate", x: 17, z: -11, heading: 120, halfWidth: 4 },
+      { kind: "gate", name: "Second gate", x: 33, z: -29, heading: 138, halfWidth: 4 },
+      { kind: "gate", name: "Third gate", x: 53, z: -30, heading: 93, halfWidth: 4 },
+      { kind: "cap", name: "Lost cap", x: 72, z: -14, heading: 50 },
+    ] } } : undefined,
     trafficRoll: normaliseTrafficRoll(trafficRoll), riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
     startMode,
     flags: { class: club, preparatory: false, recall: false },
@@ -188,7 +208,7 @@ export function createRace({ player, startMode = "learn", series: saved, course:
     series,
     raceNumber,
     tick: 0,
-    countdown: course === PROTOTYPE_COURSE ? 2.7 : COUNTDOWN_SECONDS,
+    countdown: freeWind ? 0 : course === PROTOTYPE_COURSE ? 2.7 : COUNTDOWN_SECONDS,
     startTime: null,
     boat: boats[0],
     rivals: boats.slice(1),
@@ -208,13 +228,20 @@ export function createRace({ player, startMode = "learn", series: saved, course:
 /** Applies one input event. Call before stepping the tick the event belongs to. */
 export function applyEvent(state: RaceState, event: InputEvent) {
   if (state.mode !== "sailing" || state.boat.finished) return;
-  if (event.type === "board") {
+  if (event.type === "assist") {
+    state.assistance = event.assistance;
+  } else if (event.type === "board") {
     state.boat.boardRaised = !state.boat.boardRaised;
   } else if (event.type === "down") {
     if (event.key === "c") state.boat.steer = 0;
     state.held.add(event.key);
   } else {
     state.held.delete(event.key);
+    // A stick reaches its requested angle by releasing a virtual steering key.
+    // Its own return to neutral is recorded separately as a centre event.
+    if (!event.analogue && state.assistance && state.assistance !== "expert" &&
+        (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+        !state.held.has("ArrowLeft") && !state.held.has("ArrowRight")) state.boat.steer = 0;
   }
 }
 
@@ -228,13 +255,21 @@ export function playerSeats(state: RaceState): Seats {
 }
 
 function playerInput(state: RaceState): BoatInput {
+  const { boat, assistance, held } = state;
+  const turn = down(state, "ArrowRight") - down(state, "ArrowLeft");
+  const auto = assistance === "fun";
+  const angle = Math.abs(difference(boat.from, boat.heading));
+  const error = sheetForWind(angle) - boat.sheet;
+  const seat = auto && bestSeat(boat, playerSeats(state));
+  if (auto && (angle > 125 || angle < 105)) boat.boardRaised = angle > 125;
   return {
-    turn: down(state, "ArrowRight") - down(state, "ArrowLeft"),
+    turn,
     // A zero lean keeps the race's assisted hike (windwardSide * 0.42); balance/hiking lessons sit amidships.
-    lean: down(state, "d") - down(state, "a"),
-    fore: (down(state, "w") - down(state, "s")) * foreScale(state),
-    sheet: down(state, "ArrowDown") - down(state, "ArrowUp"),
-    center: state.held.has("c"),
+    lean: seat ? seat.weight : down(state, "d") - down(state, "a"),
+    fore: seat ? seat.fore : (down(state, "w") - down(state, "s")) * foreScale(state),
+    sheet: auto && !held.has("ArrowDown") && !held.has("ArrowUp") ? (Math.abs(error) > .015 ? Math.sign(error) : 0)
+      : down(state, "ArrowDown") - down(state, "ArrowUp"),
+    center: held.has("c"),
   };
 }
 
@@ -274,8 +309,8 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   const local = gust * (1 - 0.55 * shadow);
   const wind = local !== 1 ? { ...state.wind, speed: state.wind.speed * local } : state.wind;
   if (state.countdown > 0 && Math.abs(difference(boat.heading, wind.from)) < 40) input.neutral = true;
-  const track = !club && (boat.phase !== 0 || boat.course === PROTOTYPE_COURSE);
-  const event = updateBoat(boat, input, dt, wind, track);
+  const track = !state.freeSail && !club && (boat.phase !== 0 || boat.course === PROTOTYPE_COURSE);
+  const event = updateBoat(boat, input, dt, wind, track, state.freeSail);
   const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
     ? classifyGybe(before, boat, boat.boomSide)
     : null;
@@ -285,10 +320,10 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
     return event;
   }
   // The prototype uses wind speed for sail loading and leeway. Add the lost drive here.
-  if (shadow) boat.speed -= Math.max(0, boat.speed - 0.16) * shadow * 0.48 * dt;
-  // Race boat speed doesn't follow wind strength (the prototype's model), so a patch adds or takes drive here:
+  if (!wind.responsive && shadow) boat.speed -= Math.max(0, boat.speed - 0.16) * shadow * 0.48 * dt;
+  // Only legacy races need a separate drive correction for a patch:
   // about 18% faster in the strongest gust and 13% slower in the deepest lull once the speed settles.
-  if (gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
+  if (!wind.responsive && gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
   if (gybe) {
     boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club) : 0;
     announce(state, gybe === "gybe" ? "Gybe!" : "Crash gybe! Duck and get your weight across.",
@@ -321,6 +356,37 @@ export function stepRace(state: RaceState, dt = TICK) {
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
     announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
   if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
+  if (state.outing) {
+    const outing = state.outing;
+    outing.peak = Math.max(outing.peak, boat.speed);
+    const target = outing.course.targets[outing.index];
+    if (target && !boat.recover) {
+      const axis = unit(target.heading);
+      const forward = (boat.x - target.x) * axis.x + (boat.z - target.z) * axis.z;
+      const old = (before[0].x - target.x) * axis.x + (before[0].z - target.z) * axis.z;
+      const distance = Math.hypot(boat.x - target.x, boat.z - target.z);
+      if (target.kind === "cap" ? distance < 2.5 : old <= 0 && forward > 0 && distance < target.halfWidth!) {
+        outing.index++;
+        announce(state, target.kind === "cap" ? "Found the skipper’s lost cap!" :
+          outing.index === 3 ? "Slalom complete! Spot the lost cap near buoy 2." : "Gate " + outing.index + "! Aim for the next yellow pair.", 4);
+      }
+    }
+    if (!outing.gust && boat.wind > state.wind.speed * 1.13 && boat.trimState === "drawing") {
+      outing.gust = true;
+      announce(state, "Nice! You caught a gust with the sail full.", 3);
+    }
+    for (const [index, mark] of boat.course.marks.entries()) {
+      if (outing.visited.includes(index)) continue;
+      const p = markPoint(mark);
+      if (Math.hypot(p.x - boat.x, p.z - boat.z) < 5) {
+        outing.visited.push(index);
+        announce(state, outing.visited.length === boat.course.marks.length
+          ? "All buoys found! Try riding a ferry wave." : "Found buoy " + (index + 1) + "!", 3);
+      }
+    }
+    if (state.log.length > 64) state.log.splice(0, 32);
+    return;
+  }
   boats.forEach((sailing, i) => {
     const rules = state.sailors[i];
     const normal = !sailing.finished && sailing.recover <= 0 && before[i].recover <= 0 && events[i] !== "Back on the course.";
@@ -386,6 +452,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     if (i === 0 && progress) announce(state, progress, 2.4);
     if (i === 0 && sailing.finished) state.held.clear();
   });
+  state.highlights?.observe(state);
   const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
   if (boats.every((sailing) => sailing.finished) || elapsed >= RACE_LIMIT ||
       (boat.finishTime !== null && elapsed - boat.finishTime >= FINISH_WINDOW)) finishRace(state, boats);
@@ -486,9 +553,10 @@ function foul(state: RaceState, pair: Encounter, before: readonly BoatFrame[], b
   pair.contacting = true;
   if (alreadyTurning) return;
   const club = state.startMode === "club";
-  if (club) sailor.penalty = { direction: 0, degrees: 0, cleared: false };
+  const enforced = club && state.assistance !== "fun";
+  if (enforced) sailor.penalty = { direction: 0, degrees: 0, cleared: false };
   const name = boatName(boats[index]);
-  const text = "Protest! " + ruleWords[ruling.rule] + " " + name + (club ? " owes a full turn." : " gets a warning.");
+  const text = "Protest! " + ruleWords[ruling.rule] + " " + name + (enforced ? " owes a full turn." : " gets a warning.");
   announce(state, text, 4, { protest: { boat: index, rule: ruling.rule } }, pair.a === 0);
 }
 

@@ -129,7 +129,7 @@ export function createSpray(
         if (!recovering && boat.time > emitter.time && !boat.finished) {
           const speed = Math.max(0, Math.min(1, (boat.speed - 0.55) / 2.05));
           const heel = Math.min(1, Math.abs(boat.heel) / 47);
-          emitter.carry += dt * (quality === "high" ? 59 : 31) * speed ** 1.65 * (0.68 + 0.75 * heel);
+          emitter.carry += dt * (quality === "high" ? 59 : 31) * speed ** 1.65 * (0.68 + 0.75 * heel + Math.min(1, Math.abs(boat.trimPitch ?? 0) / 8));
           const count = Math.floor(emitter.carry);
           emitter.carry -= count;
           emit(boat, count, false, time);

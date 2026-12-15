@@ -25,10 +25,10 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   const ctx = canvas.getContext("2d")!;
   const { marks, pins, active, x, y } = minimapLayout(state);
   const gate = lineCentre();
-  const next = boat.phase === 1 ? boat.leg % marks.length : -1;
+  const next = !state.freeSail && boat.phase === 1 ? boat.leg % marks.length : -1;
   const destination = next < 0 ? gate : marks[next];
   const label = next < 0 ? (boat.phase === 0 ? "Start" : "Finish") : "Buoy " + (next + 1);
-  canvas.setAttribute("aria-label", "North up. " + label + " next. Your boat points " + Math.round(boat.heading) + "°.");
+  canvas.setAttribute("aria-label", "North up. " + (state.freeSail ? "Explore in any order." : label + " next.") + " Your boat points " + Math.round(boat.heading) + "°.");
   ctx.setTransform(2, 0, 0, 2, 0, 0);
   ctx.clearRect(0, 0, 200, 160);
   ctx.lineJoin = "round";
@@ -44,8 +44,17 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
     ctx.setLineDash([]);
   }
   const route = Array.from({ length: roundings(boat.course) }, (_, i) => marks[i % marks.length]);
-  line([gate, ...route, gate], "#c5f2ff99", 2, [4, 4]);
-  line([boat, destination], "#80ffdc", 3, [5, 3]);
+  if (!state.freeSail) {
+    line([gate, ...route, gate], "#c5f2ff99", 2, [4, 4]);
+    line([boat, destination], "#80ffdc", 3, [5, 3]);
+  }
+  const outing = state.outing;
+  const gateTarget = outing?.course.targets[outing.index];
+  if (gateTarget?.kind === "gate") {
+    ctx.strokeStyle = "#ffe35c";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x(gateTarget) - 5, y(gateTarget) - 5, 10, 10);
+  }
   line(pins, "#ffdb40", next < 0 ? 5 : 3);
   for (const pin of pins) {
     ctx.fillStyle = "#fffef7";
@@ -56,7 +65,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   marks.forEach((mark, i) => {
     ctx.beginPath();
     ctx.arc(x(mark), y(mark), i === next ? 14 : 11, 0, Math.PI * 2);
-    ctx.fillStyle = i === next ? "#80ffdc" : "#c94416";
+    ctx.fillStyle = i === next || state.outing?.visited.includes(i) ? "#80ffdc" : "#c94416";
     ctx.fill();
     ctx.strokeStyle = "#fffef7";
     ctx.lineWidth = 1.5;

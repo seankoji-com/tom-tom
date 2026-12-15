@@ -27,7 +27,8 @@ function runReference(events: readonly InputEvent[], maxTicks = 60 * 240) {
       else if (event.type === "down") {
         if (event.key === "c") boat.steer = 0;
         held.add(event.key);
-      } else held.delete(event.key);
+      } else if (event.type === "up") held.delete(event.key);
+      else throw new Error("The prototype cannot replay assistance changes");
     }
     tick += 1;
     if (countdown > 0) {

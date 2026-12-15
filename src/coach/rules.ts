@@ -92,7 +92,9 @@ export function updateCoach(state: RaceState, m: CoachMemory, rules = coachRules
   }
   let best: CoachRule | null = null;
   for (const rule of rules) {
-    if (!rule.when(state, m)) {
+    // In Have fun the sailor controls the course. The crew handles the rest.
+    if ((state.assistance === "fun" && !["bear-away", "round", "dirty-air", "drawing"].includes(rule.id)) ||
+        !rule.when(state, m)) {
       m.since.delete(rule.id);
       continue;
     }

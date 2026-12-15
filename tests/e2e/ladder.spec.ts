@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { challenges } from "../../src/challenges/runner";
 import { sail } from "../fixtures/challenge-sailor";
 
-test("sails the river ladder and unlocks the club series", async ({ page }, info) => {
+test("sails all six river games then enters the club series", async ({ page }, info) => {
   test.setTimeout(350_000);
   const errors: string[] = [];
   page.on("pageerror", err => errors.push(err.message));
@@ -11,7 +11,7 @@ test("sails the river ladder and unlocks the club series", async ({ page }, info
   const shot = (id: string) => page.screenshot({ path: ".artifacts/screens/" + quality + "-river-" + id + ".png" });
   await page.goto("/?quality=" + quality);
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
-  await page.locator("#race-mode").click();
+  await page.locator("#ladder-open").click();
   await expect(page.locator("#river-dialog")).toBeVisible();
   await expect(page.locator("#river-cards button:disabled")).toHaveCount(5);
   await shot("ladder");

@@ -1,5 +1,6 @@
 import type { Material, Mesh, Scene, Texture } from "three";
-import { SPRINT, type Course } from "../sim/boat";
+import { storageKey } from "../clubhouse/profiles";
+import { SPRINT, type Boat, type Course } from "../sim/boat";
 import { fleetBoat, type FleetBoat } from "../sim/fleet";
 import { createBoatModel, fleetLivery, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
@@ -45,6 +46,13 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   let run: Playback | undefined;
   let view: BoatView | undefined;
   let model: FleetBoat | undefined;
+  let worker: Worker | undefined;
+  // Keep the hull at 60 Hz. A translucent sailor can follow at a fixed 20 Hz
+  // without solving every limb six times on a slow display frame.
+  const stride = 3;
+  let shown = 0, requested = 0, done = false;
+  let pose: Boat | undefined;
+  const ahead = new Map<number, Boat>();
   let enabled = true;
   let cpu = 0, samples = 0;
 
@@ -64,7 +72,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "g") toggle();
   });
   function reset(course?: Course) {
-    const next = course === SPRINT ? "tom-tom-ghost-sprint-15-v7" : undefined;
+    const next = storageKey(course === SPRINT ? "tom-tom-ghost-sprint-15-v7" : "tom-tom-ghost-v7");
     if (!best || key !== next) best = loadBest(undefined, next);
     key = next;
     if (view) view.group.visible = false;
@@ -82,10 +90,34 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
       scene.add(view.group);
     }
     view?.restart();
-    // The ghost's sailor is posed for every tick of its race, as Tom Tom's is, so it is drawn the same at any
-    // display rate: switched off as well, so that switched on again it is where it would have been.
+    // Continue at the same cadence even while hidden so toggling never jumps.
     run = best ? ghostPlayback(best, course,
-      { see: (state) => view?.step(state.boat, state.tick) }) : undefined;
+      { see: (state) => { if (state.tick % stride === 0) view?.step(state.boat, state.tick, stride); } }) : undefined;
+    worker?.terminate();
+    worker = undefined;
+    ahead.clear();
+    shown = requested = 0;
+    pose = run?.state.boat;
+    done = false;
+    if (run && best && typeof Worker !== "undefined") {
+      try {
+        const active = worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+        active.onmessage = ({ data }: MessageEvent<{ start: number; frames: Boat[]; done: boolean }>) => {
+          if (worker !== active) return;
+          data.frames.forEach((boat, i) => ahead.set(data.start + i + 1, boat));
+          done = data.done;
+        };
+        active.onerror = () => {
+          if (worker !== active) return;
+          active.terminate();
+          worker = undefined;
+          ahead.clear();
+          view?.restart();
+          view?.step(run!.state.boat, 0);
+        };
+        active.postMessage({ best, course, until: requested = 180 });
+      } catch { worker?.terminate(); worker = undefined; }
+    }
     cpu = samples = 0;
     sync();
   }
@@ -98,16 +130,28 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
       view.group.visible = visible && enabled;
       if (!visible) return;
       const start = performance.now();
-      run.seek(tick);
+      if (worker && tick < shown) reset(run.state.boat.course);
+      if (worker) {
+        if (!done && tick + 90 > requested) worker.postMessage({ until: requested = tick + 180 });
+        while (shown < tick && ahead.has(shown + 1)) {
+          pose = ahead.get(++shown)!;
+          ahead.delete(shown);
+          if (shown % stride === 0) view.step(pose, shown, stride);
+        }
+      } else {
+        run.seek(tick);
+        shown = run.state.tick;
+        pose = run.state.boat;
+      }
       cpu += performance.now() - start;
       samples++;
       if (!enabled) return;
-      const boat = run.state.boat;
+      const boat = pose!;
       view.update(boat, { dt, time, waterHeight: heightAt(boat.x, boat.z, time) });
     },
-    status: () => ({ visible: view?.group.visible ?? false, tick: run?.state.tick ?? 0, ms: samples ? cpu / samples : 0 }),
+    status: () => ({ visible: view?.group.visible ?? false, tick: shown, ms: samples ? cpu / samples : 0 }),
     /** The ghost's boat as it is drawn, while it is shown. */
-    boat: () => (view?.group.visible ? run?.state.boat : undefined),
+    boat: () => (view?.group.visible ? pose : undefined),
     /** How the ghost's rigged sailor is drawn, for checks; null until the model has loaded. Reads the texture back, so not for every frame. */
     sailorLook() {
       const mesh = view?.sailor.mesh;

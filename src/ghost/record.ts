@@ -1,4 +1,4 @@
-import { KEYS, type InputEvent } from "../sim/race";
+import { type Assistance, KEYS, type InputEvent } from "../sim/race";
 import { normaliseTrafficRoll } from "../sim/wash";
 import type { Course } from "../sim/boat";
 import { Playback, type Follower } from "../replay/playback";
@@ -11,19 +11,19 @@ import { Playback, type Follower } from "../replay/playback";
 const KEY = "tom-tom-ghost-v7";
 // A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
 const MAX_CHARS = 384 * 1024;
-export interface BestRace { buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; finishTime: number; events: InputEvent[] }
+export interface BestRace { assistance?: Assistance; buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 export function ghostPlayback(best: BestRace, course?: Course, follower?: Follower) {
   return new Playback(best.events, {
-    player: best.player, course, trafficRoll: best.trafficRoll, riverCat: best.riverCat,
+    assistance: best.assistance, player: best.player, course, trafficRoll: best.trafficRoll, riverCat: best.riverCat,
     buoyContacts: best.buoyContacts ?? false,
   }, follower);
 }
 
 function validEvent(e: InputEvent) {
   return e && Number.isSafeInteger(e.tick) && e.tick >= 0 &&
-    (e.type === "board" || ((e.type === "down" || e.type === "up") && KEYS.includes(e.key)));
+    (e.type === "board" || (e.type === "assist" && ["fun", "club", "expert"].includes(e.assistance)) || ((e.type === "down" || e.type === "up") && KEYS.includes(e.key)));
 }
 export function loadBest(storage?: Store, key = KEY): BestRace | null {
   try {
@@ -32,7 +32,8 @@ export function loadBest(storage?: Store, key = KEY): BestRace | null {
     const r = JSON.parse(raw);
     if (!r || !Number.isFinite(r.finishTime) || r.finishTime <= 0 ||
         !Array.isArray(r.events) || !r.events.every(validEvent)) return null;
-    return { finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
+    return { assistance: ["fun", "club", "expert"].includes(r.assistance) ? r.assistance : undefined,
+      finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
       buoyContacts: r.buoyContacts === true || undefined,
       trafficRoll: normaliseTrafficRoll(r.trafficRoll),
       riverCat: typeof r.riverCat === "boolean" ? r.riverCat : undefined };

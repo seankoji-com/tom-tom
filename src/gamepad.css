@@ -1,0 +1,45 @@
+/* Controller support: button prompts, the pad's focus ring, and the Controller section of Settings. */
+.gp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* The prompts sit in the top layer (popover) so they stay visible above an open dialog. */
+#gamepad-prompts{position:fixed;inset:auto auto 14px 14px;margin:0;border:0;padding:7px 12px;width:max-content;
+  max-width:min(94vw,760px);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;overflow:visible;
+  background:#032f5bee;color:#fff;border-radius:20px;font:900 14px/1 "Nunito Variable",system-ui,sans-serif;
+  box-shadow:0 3px 0 #0533623d,0 5px 16px #07264730;pointer-events:none;z-index:30}
+#gamepad-prompts.gp-stack{flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:7px;max-width:none;padding:10px 14px;border-radius:18px}
+#gamepad-prompts[hidden]{display:none}
+#gamepad-prompts:popover-open{display:flex}
+.gp-chip{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.gp-btn{display:inline-grid;place-items:center;min-width:1.9em;height:1.9em;padding:0 .45em;border-radius:999px;
+  font:900 12px/1 "Nunito Variable",system-ui,sans-serif;font-style:normal;color:var(--ink,#072f59);background:#e2eff9;
+  box-shadow:0 2px #abc7df}
+.gp-a{background:#7fe0a0}.gp-b{background:#ff8d7e}.gp-x{background:#82b6ff}.gp-y{background:#ffe066}
+
+/* The focus ring while the pad is steering the menus: bigger than the keyboard's, so it reads from a sofa. */
+body.pad-nav :focus{outline:5px solid #ff703c;outline-offset:5px;border-radius:14px}
+body.pad-nav input[type=range]:focus{outline-offset:8px}
+
+/* Settings squeezes its sections to fit; this one keeps its full height and lets the dialog scroll instead. */
+#gamepad-settings{text-align:left;flex:none;overflow:visible!important}
+#gamepad-settings summary{cursor:pointer;position:static}
+#gamepad-settings[hidden]{display:none}
+#gamepad-settings>*:not(summary){margin-block:8px}
+#gamepad-status{font-size:14px;color:#366183;min-height:1.25em}
+#gamepad-settings .gp-help{font-size:14px;font-weight:750}
+#gamepad-settings .gp-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+#gamepad-settings label.gp-row input[type=range]{grid-column:1/-1;width:100%}
+#gamepad-settings .gp-check{grid-template-columns:auto 1fr;justify-content:start}
+#gamepad-settings .gp-check input{width:22px;height:22px}
+#gamepad-settings output{font-variant-numeric:tabular-nums;font-weight:900}
+#gamepad-settings select{font:inherit;min-height:44px;border-radius:12px;border:2px solid var(--ink,#072f59);background:#fff;padding:0 8px}
+#gamepad-layout{display:grid;gap:6px}
+#gamepad-layout button{min-width:5.5em}
+
+@media(prefers-reduced-motion:no-preference){
+  #gamepad-prompts{transition:opacity .2s}
+}
+@media(max-width:600px){
+  #gamepad-prompts{font-size:12px;inset:auto auto 8px 8px;padding:5px 9px;gap:4px 10px}
+}
+/* Touch pads sit at the bottom corners; lift the strip above them. */
+body.touch #gamepad-prompts{bottom:96px}
