@@ -3,6 +3,19 @@ import { applyEvent, createRace, stepRace, TICK_RATE, type InputEvent } from "..
 import { markPoint } from "../src/sim/boat";
 import { ghostPlayback, loadBest, storeBest } from "../src/ghost/record";
 
+test("Have fun keeps the sheet automatic while the helm can move both ways", () => {
+  const sail = (...keys: ("a" | "d" | "w" | "s" | "ArrowUp" | "ArrowDown")[]) => {
+    const state = createRace({ assistance: "fun", freeWind: 9 });
+    for (const key of keys) applyEvent(state, { type: "down", tick: 0, key });
+    for (let i = 0; i < 45; i++) stepRace(state);
+    return state.boat;
+  };
+  expect(sail("ArrowUp").sheet).toBe(sail().sheet);
+  expect(sail("ArrowDown").sheet).toBe(sail().sheet);
+  expect(sail("a").weight).toBeLessThan(sail("d").weight);
+  expect(sail("s").fore).toBeLessThan(sail("w").fore);
+});
+
 test("club helm straightens on release and expert holds the same angle", () => {
   for (const assistance of ["fun", "club", "expert"] as const) {
     const race = createRace({ assistance });

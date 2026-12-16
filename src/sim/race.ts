@@ -260,14 +260,14 @@ function playerInput(state: RaceState): BoatInput {
   const auto = assistance === "fun";
   const angle = Math.abs(difference(boat.from, boat.heading));
   const error = sheetForWind(angle) - boat.sheet;
-  const seat = auto && bestSeat(boat, playerSeats(state));
+  const seat = auto ? bestSeat(boat, playerSeats(state)) : undefined;
   if (auto && (angle > 125 || angle < 105)) boat.boardRaised = angle > 125;
   return {
     turn,
     // A zero lean keeps the race's assisted hike (windwardSide * 0.42); balance/hiking lessons sit amidships.
-    lean: seat ? seat.weight : down(state, "d") - down(state, "a"),
-    fore: seat ? seat.fore : (down(state, "w") - down(state, "s")) * foreScale(state),
-    sheet: auto && !held.has("ArrowDown") && !held.has("ArrowUp") ? (Math.abs(error) > .015 ? Math.sign(error) : 0)
+    lean: down(state, "d") - down(state, "a") || seat?.weight || 0,
+    fore: (down(state, "w") - down(state, "s")) * foreScale(state) || seat?.fore || 0,
+    sheet: auto ? (Math.abs(error) > .015 ? Math.sign(error) : 0)
       : down(state, "ArrowDown") - down(state, "ArrowUp"),
     center: held.has("c"),
   };

@@ -81,7 +81,7 @@ describe("sail ink", () => {
 
   it("keeps the photographed sail numbers legible on their actual cloth", () => {
     const photos = FLEET.filter(b => b.livery.rig);
-    expect(photos.map(b => b.sail).sort()).toEqual(["1477", "1490", "1585", "7014", "7021", "7043", "7081", "7115", "7116", "7123"]);
+    expect(photos.map(b => b.sail).sort()).toEqual(["1477", "1490", "1585", "7014", "7021", "7043", "7081", "7115", "7116", "7117", "7123"]);
     for (const boat of photos) {
       const { rig, sail } = boat.livery;
       expect(contrast(shadeHex(sail, 0.8), rig!.ink), boat.name).toBeGreaterThanOrEqual(4.5);

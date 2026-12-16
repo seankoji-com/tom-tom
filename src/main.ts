@@ -212,11 +212,11 @@ function labelBoat(boat: FleetBoat) {
 }
 labelBoat(selected);
 
-function showBoat(boat: FleetBoat) {
-  if (boat === ownDressed) return;
+function showBoat(boat: FleetBoat, twoUp = race.assistance === "fun") {
+  if (boat === ownDressed && !!views[0].crew === twoUp) return;
   ownDressed = boat;
   labelBoat(boat);
-  const view = createBoatModel(fleetLivery(boat), quality, { player: true });
+  const view = createBoatModel(fleetLivery(boat), quality, { player: true, twoUp });
   world.scene.remove(views[0].group);
   views[0].dispose();
   views[0] = view;
@@ -230,15 +230,15 @@ function showBoat(boat: FleetBoat) {
  * model is painted as its club boat. The new models are built before the old ones are let go, so a boat
  * in both fleets keeps its painted textures, and the rest are freed by the texture caches.
  */
-function syncRivalViews(state: RaceState) {
+function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   const boats = state.rivals.map((rival, i) => (liveries ? dressed?.[i] ?? rival.entry?.fleet : undefined));
-  const key = state.rivals.map((rival, i) => (boats[i] ? liveryKey(boats[i]) : `${rival.entry?.number}:${rival.entry?.name}`)).join("|");
+  const key = String(twoUp) + state.rivals.map((rival, i) => (boats[i] ? liveryKey(boats[i]) : `${rival.entry?.number}:${rival.entry?.name}`)).join("|");
   if (key === rivalKey) return;
   rivalKey = key;
   const old = views.splice(1);
   state.rivals.forEach((rival, i) => {
     const entry = rival.entry!;
-    const view = createBoatModel(boats[i] ? fleetLivery(boats[i]) : { kind: "rival", number: entry.number, colour: entry.colour }, quality);
+    const view = createBoatModel(boats[i] ? fleetLivery(boats[i]) : { kind: "rival", number: entry.number, colour: entry.colour }, quality, { twoUp });
     views.push(view);
     world.scene.add(view.group);
   });
@@ -326,7 +326,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random() };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
-  showBoat(script && options?.player === undefined && artBoat ? artBoat : player);
+  showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
   if (race.outing) {
     try {
@@ -453,7 +453,7 @@ function home() {
   showDock(true);
   document.querySelector<HTMLButtonElement>("#first")!.focus({ preventScroll: true });
 }
-const boatyard = bindBoatyard(selected, showBoat, boat => {
+const boatyard = bindBoatyard(selected, boat => showBoat(boat, sailing.assistance === "fun"), boat => {
   selected = boat;
   clubSeries = loadSeries();
   home();
@@ -635,6 +635,9 @@ function frame(now: number) {
 
   // Camera first: the water grid and wake mask are positioned around it.
   const shown = displayedRace();
+  const twoUp = (preview ? sailing.assistance : shown.assistance) === "fun";
+  if (!!views[0].crew !== twoUp) showBoat(ownDressed, twoUp);
+  if (!preview && views[1] && !!views[1].crew !== twoUp) syncRivalViews(race, twoUp);
   const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
   const sceneTime = review.state ? shown.tick * TICK : elapsed;
   const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
@@ -851,7 +854,7 @@ declare global {
       state: () => RaceState;
       cameraHeading: () => number;
       replay: (events: InputEvent[], options?: RaceOptions) => void;
-      replayRig: (events: InputEvent[]) => void;
+      replayRig: (events: InputEvent[], assistance?: RaceOptions["assistance"]) => void;
       replayChallenge: (events: InputEvent[]) => void;
       ghost: typeof ghost.status;
       /** The skill stars for the race being sailed, as the finish card shows them. */
@@ -949,7 +952,7 @@ window.__tomtom = {
   cameraHeading: () => chase.heading,
   replay: (events, options) => restart(events, options),
   // The recorded rig manoeuvres use the prototype start pose and tick 163.
-  replayRig: events => restart(events, { course: PROTOTYPE_COURSE, startMode: "learn" }),
+  replayRig: (events, assistance) => restart(events, { assistance, course: PROTOTYPE_COURSE, startMode: "learn" }),
   replayChallenge: events => ladder.retry(events),
   ghost: ghost.status,
   stars: () => moments.stars(race),

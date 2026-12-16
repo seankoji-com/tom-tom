@@ -174,7 +174,7 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   const player = () => page.evaluate(() => window.__tomtom.state().boat.playerName);
   await expect(open).toContainText("Tom Tom · 7000");
   await open.click();
-  await expect(boats).toHaveCount(20);
+  await expect(boats).toHaveCount(21);
   await expect(boats.filter({ hasText: "7000" })).toHaveCount(2);
   await page.keyboard.press("ArrowLeft");
   await expect(boats.last()).toBeFocused();
@@ -207,8 +207,8 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await page.setViewportSize({ width: 390, height: 844 });
   await open.click();
   await boats.filter({ hasText: "Just Cruisin" }).click();
-  await expect(dialog.locator(".boat-name")).toContainText("Two sailors");
-  expect(await page.evaluate(() => window.__tomtom.crew(0))).not.toBeNull();
+  await expect(dialog.locator(".boat-name")).toContainText("Solo");
+  expect(await page.evaluate(() => window.__tomtom.crew(0))).toBeNull();
   await page.setViewportSize({ width: 568, height: 320 });
   await expect(boats.filter({ hasText: "Just Cruisin" })).toBeInViewport({ ratio: 1 });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -226,7 +226,7 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await page.evaluate(() => window.__tomtom.replay([], { player: "1243:Just Cruisin" }));
   expect(await player()).toBe("Just Cruisin");
   await expect(scene).toHaveAccessibleName(/Just Cruisin, sail 1243/);
-  expect(await page.evaluate(() => window.__tomtom.crew(0))).not.toBeNull();
+  expect(await page.evaluate(() => window.__tomtom.crew(0))).toBeNull();
   await page.evaluate(() => window.__tomtom.replay([]));
   expect(await player()).toBe("Chimpanspeed");
   await expect(scene).toHaveAccessibleName(/Chimpanspeed, sail 7123/);

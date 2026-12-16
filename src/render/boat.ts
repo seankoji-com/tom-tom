@@ -102,6 +102,7 @@ export function fleetLivery(boat: FleetBoat): Livery {
 }
 
 export interface BoatOptions {
+  twoUp?: boolean;
   player?: boolean;
   /** The model will be drawn see-through, as the personal-best ghost is. */
   seeThrough?: boolean;
@@ -145,7 +146,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // alive and for a while after, so the next race with the same boat finds them ready.
   const fleet = livery.kind === "rival" ? livery.fleet : undefined;
   const key = fleet ? liveryKey(fleet) : "";
-  const twoUp = fleet?.crew === 2;
+  const twoUp = options.twoUp ?? false;
   // Single-handers carry the centre mainsheet; the two-up boat sheets from the stern, clear of its crew.
   const sheet = twoUp ? STERN_SHEET : CENTRE_SHEET;
   const sheetBlock = new Vector3(...sheet.block);
@@ -263,8 +264,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   });
   rig.add(sailor.group);
   // A two-up boat carries a second child forward, who hikes and ducks with the helm.
-  const crew = fleet && twoUp
-    ? new Sailor(kitFor(fleet, 1), { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: key + ":crew" })
+  const crew = twoUp
+    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: key + ":crew" })
     : null;
   if (crew) rig.add(crew.group);
 
@@ -435,8 +436,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       ropes.hang(0, boomAft, sheetBlock, slack * 0.06 * boomAft.distanceTo(sheetBlock), swing);
       ropes.hang(1, sheetBlock, boomFore, slack * 0.06 * sheetBlock.distanceTo(boomFore), -swing);
       ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
-      ropes.hang(3, ratchet, sailor.sheetHand, slack * 0.15 * ratchet.distanceTo(sailor.sheetHand), swing, swing * 0.6);
-      ropes.hang(4, sailor.sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
+      const sheetHand = (crew ?? sailor).sheetHand;
+      ropes.hang(3, ratchet, sheetHand, slack * 0.15 * ratchet.distanceTo(sheetHand), swing, swing * 0.6);
+      ropes.hang(4, sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
       ropes.commit();
 
       sail.update(boat, time, frame.jump ? 10 : dt);

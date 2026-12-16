@@ -86,7 +86,7 @@ export function bindBoatyard(initial: FleetBoat, preview: (boat: FleetBoat) => v
     active.scrollIntoView({ block: "nearest" });
     dialog.querySelector("#fleet-count")!.textContent = (index + 1) + " / " + fleet.length;
     dialog.querySelector(".boat-name strong")!.textContent = boat.name;
-    dialog.querySelector(".boat-name span")!.textContent = boat.sail + (boat.crew === 1 ? " · Solo" : " · Two sailors");
+    dialog.querySelector(".boat-name span")!.textContent = boat.sail + (document.querySelector<HTMLSelectElement>("#assist")!.value !== "fun" ? " · Solo" : " · Two sailors");
     preview(boat);
   }
 
