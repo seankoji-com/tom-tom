@@ -183,7 +183,7 @@ export interface Debrief {
  */
 function capsizeTip(tip: string) {
   if (tip.includes(" capsized.")) return "Capsized! Hang on. Your sailor is pulling on the centreboard to right her.";
-  if (tip.startsWith("Back afloat.")) return "Back up! Next time, ease the sheet as she tips.";
+  if (tip.startsWith("Back afloat.")) return "Back up! Next time, lean out as she tips.";
   return tip;
 }
 

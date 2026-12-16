@@ -370,7 +370,7 @@ export function promptsFor(context: Context, settings: PadSettings, predict = fa
     case "sail":
       if (predict) return [chip(BTN.X, "Answer 1"), chip(BTN.Y, "Answer 2"), chip(BTN.B, "Skip")];
       return [
-        { glyph: "LS", text: "Steer" }, chip(BTN.RT, "Sheet in"), chip(BTN.LT, "Ease"), { glyph: "RS", text: "Weight" },
+        { glyph: "LS", text: "Steer" }, chip(BTN.RT, "Sheet in (solo)"), chip(BTN.LT, "Ease (solo)"), { glyph: "RS", text: "Weight" },
         chip(b.centre, "Centre helm"), chip(b.board, "Board"), { glyph: "LB RB", text: "Turn view" }, chip(BTN.MENU, "Pause"),
       ];
     case "review":
@@ -567,7 +567,7 @@ export function createGamepad(sink: InputSink, state: () => RaceState, pause: ()
     settingsUi.layout = layout;
     const reset = el("button", { id: "gamepad-reset", type: "button" }, "Reset controller settings");
     reset.addEventListener("click", () => { settings = sanitiseSettings(null); save(); capture = null; sync(); say("Controller settings reset."); });
-    const help = el("p", { className: "gp-help" }, "Left stick steers. RT pulls the sheet in and LT eases it. Right stick moves your weight. Menu pauses.");
+    const help = el("p", { className: "gp-help" }, "Left stick steers. In Have fun your crew trims the sail. When sailing solo, RT pulls the sheet in and LT eases it. Right stick moves your weight. Menu pauses.");
     function renderLayout() {
       layout.replaceChildren(...ACTIONS.map((action) => {
         const row = el("div", { className: "gp-row" });
