@@ -581,10 +581,10 @@ export class SailorRig {
   }
 
   /**
-   * The crew's arms: neither steers nor trims, so each hand rests on its knee, and holds the boat when the
+   * The crew's arms: one hand works the mainsheet and the other braces on a knee. Both hold the boat when the
    * sailor is in the water.
    */
-  private poseCrewArms(step: number, cockpit: Cockpit, lee: number) {
+  private poseCrewArms(step: number, cockpit: Cockpit, lee: number, stroke: number, block: Vector3) {
     const hips = this.p[this.joint("pelvis")];
     const chest = this.joint("chest");
     const swim = this.swim;
@@ -594,9 +594,10 @@ export class SailorRig {
       const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
       this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
       handTarget.copy(hips).addScaledVector(facing, 0.27).addScaledVector(left, sign * 0.115).addScaledVector(Y, 0.15);
-      // On the knees, which stay behind the thwart with the feet.
+      if (i === 0) handTarget.addScaledVector(facing, -0.11 * stroke).addScaledVector(Y, 0.08 + 0.06 * stroke);
       if (cockpit.footForward !== undefined) handTarget.z = Math.max(handTarget.z, cockpit.footForward + 0.02);
-      barAxis.copy(left);
+      if (i === 0) barAxis.copy(block).sub(handTarget).normalize();
+      else barAxis.copy(left);
       if (swim > 0.001) {
         // Holding on to the thwart from forward of it, on the half the helm's hands are not on.
         handTarget.lerp(v1.set(-lee * (cockpit.holdSide ?? 1) * (0.12 + 0.2 * i), cockpit.sheerY - 0.08, cockpit.holdZ ?? cockpit.seatZ - 0.42), swim);
@@ -618,7 +619,8 @@ export class SailorRig {
     boat: Boat, step: number, seat: SeatPose, cockpit: Cockpit, lee: number, tillerTip: Vector3, sheetBlock: Vector3,
     stroke: number,
   ) {
-    if (this.crew) return this.poseCrewArms(step, cockpit, lee);
+    if (this.crew) return this.poseCrewArms(step, cockpit, lee, stroke, sheetBlock);
+    if (cockpit.follows !== undefined) stroke = 0;
     tillerTipNow.copy(tillerTip);
     const hips = this.p[this.joint("pelvis")];
     const chest = this.joint("chest");

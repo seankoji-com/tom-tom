@@ -152,12 +152,12 @@ function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
  * draw five boats at their own pace; the same five sail every race of a series, because series
  * results are indexed by fleet position, and the next series brings a new line-up.
  */
-export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM): RivalEntry[] {
+export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM, legacy = false): RivalEntry[] {
   if (startMode === "learn") {
     return pickRivals(LEARN_SEED, rivalEntries.length, player).map((fleet, i) =>
       asEntry(fleet, rivalEntries[i].lane, rivalEntries[i].pace));
   }
-  return pickRivals(CLUB_SEED + seriesSeed, CLUB_RIVALS, player).map((fleet, i) => asEntry(fleet, CLUB_LANES[i], fleet.pace));
+  return pickRivals(CLUB_SEED + seriesSeed, CLUB_RIVALS, player, legacy).map((fleet, i) => asEntry(fleet, CLUB_LANES[i], fleet.pace));
 }
 
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
@@ -173,7 +173,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   const wind = assistance ? { ...breeze, speed: freeWind ?? breeze.speed, responsive: true } : breeze;
   const raceNumber = series ? series.results.length + 1 : 1;
   const selected = fleetBoat(player);
-  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected)];
+  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
     ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
@@ -260,14 +260,14 @@ function playerInput(state: RaceState): BoatInput {
   const auto = assistance === "fun";
   const angle = Math.abs(difference(boat.from, boat.heading));
   const error = sheetForWind(angle) - boat.sheet;
-  const seat = auto && bestSeat(boat, playerSeats(state));
+  const seat = auto ? bestSeat(boat, playerSeats(state)) : undefined;
   if (auto && (angle > 125 || angle < 105)) boat.boardRaised = angle > 125;
   return {
     turn,
     // A zero lean keeps the race's assisted hike (windwardSide * 0.42); balance/hiking lessons sit amidships.
-    lean: seat ? seat.weight : down(state, "d") - down(state, "a"),
-    fore: seat ? seat.fore : (down(state, "w") - down(state, "s")) * foreScale(state),
-    sheet: auto && !held.has("ArrowDown") && !held.has("ArrowUp") ? (Math.abs(error) > .015 ? Math.sign(error) : 0)
+    lean: down(state, "d") - down(state, "a") || seat?.weight || 0,
+    fore: (down(state, "w") - down(state, "s")) * foreScale(state) || seat?.fore || 0,
+    sheet: auto ? (Math.abs(error) > .015 ? Math.sign(error) : 0)
       : down(state, "ArrowDown") - down(state, "ArrowUp"),
     center: held.has("c"),
   };

@@ -95,6 +95,8 @@ export const FLEET: readonly FleetBoat[] = [
   boat("7021", "Luigi", 0.95, "#fffcf3", "#1d3f8f", "#ffffff", "#114278", "italic-green",
     { cloth: "woven", ink: "#0d3d76", battens: "#ece3d1", cockpit: "#1166b5" }),
   boat("7066", "CB Like a Laser", 1.0, "#e8421b", "#111111", "#ffffff", "#d7262f", "laser-beam"),
+  boat("7117", "Flash", 0.98, "#f4f7fb", "#d20e25", "#ffffff", "#830d29", "handwriting",
+    { cloth: "film", ink: "#950329", battens: "#ffffff", cockpit: "#f4f6fa" }),
 ];
 
 /** Tom Tom's own entry. Matched by name because two boats carry sail 7000. */
@@ -111,7 +113,7 @@ export const RIVALS: readonly FleetBoat[] = FLEET.filter((entry) => entry !== TO
  * Picks `count` rivals for a race, deterministically from `seed`, so a recorded race always
  * replays against the same boats. Different races in a series pass different seeds.
  */
-export function pickRivals(seed: number, count: number, player = TOM_TOM): FleetBoat[] {
+export function pickRivals(seed: number, count: number, player = TOM_TOM, legacy = false): FleetBoat[] {
   // Swap only the chosen boat's slot. Other draws and the saved seed stay stable.
   const pool = RIVALS.map(b => b === player ? TOM_TOM : b);
   let state = (seed * 2654435761) >>> 0 || 1;
@@ -124,9 +126,15 @@ export function pickRivals(seed: number, count: number, player = TOM_TOM): Fleet
     state >>>= 0;
     return state / 0x100000000;
   };
+  // Shuffle the original roster first so adding Flash only changes one seeded lane.
+  const extra = pool.pop()!;
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
+  if (legacy) return pool.slice(0, count);
+  const slot = pool.length - Math.floor(random() * (pool.length + 1));
+  pool.push(extra);
+  [pool[slot], pool[pool.length - 1]] = [extra, pool[slot]];
   return pool.slice(0, Math.max(0, Math.min(count, pool.length)));
 }

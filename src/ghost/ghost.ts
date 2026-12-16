@@ -72,18 +72,19 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "g") toggle();
   });
   function reset(course?: Course) {
-    const next = storageKey(course === SPRINT ? "tom-tom-ghost-sprint-15-v7" : "tom-tom-ghost-v7");
+    const next = storageKey(course === SPRINT ? "tom-tom-ghost-sprint-15-v8" : "tom-tom-ghost-v8");
     if (!best || key !== next) best = loadBest(undefined, next);
     key = next;
     if (view) view.group.visible = false;
     const boat = fleetBoat(best?.player);
-    if (best && model !== boat) {
+    const twoUp = best?.assistance === "fun";
+    if (best && (model !== boat || !!view?.crew !== twoUp)) {
       if (view) {
         scene.remove(view.group);
         view.dispose();
       }
       model = boat;
-      view = createBoatModel(fleetLivery(boat), quality, { seeThrough: true, player: true });
+      view = createBoatModel(fleetLivery(boat), quality, { seeThrough: true, player: true, twoUp });
       view.group.name = "Personal best ghost";
       // Through the boat's own hook, so the sailor model is styled too when it finishes loading.
       view.style(ghostly);

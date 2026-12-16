@@ -3,7 +3,7 @@ import type { Assistance } from "./sim/race";
 import "./sailing-options.css";
 
 const notes = {
-  fun: "Steer and let go to straighten. Your crew handles the sail, weight and board.",
+  fun: "Steer and let go to straighten. Your crewmate handles the sail and centreboard. Shift your weight if you like.",
   club: "Let go to straighten. You trim the sail and move your weight.",
   expert: "The rudder stays turned. Centre it yourself, trim and balance the boat.",
 };

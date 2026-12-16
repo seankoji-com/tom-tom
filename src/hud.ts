@@ -95,10 +95,10 @@ function startTip({ boat, countdown, assistance }: RaceState) {
     const crossing = coursePosition(boat).across + across * arrival;
     if (Math.abs(crossing) > startLine.halfWidth) return crossing > 0
       ? "Steer left to get between the buoys." : "Steer right to get between the buoys.";
-    if (arrival < countdown - .6) return "Too soon! Ease the sail to slow down.";
+    if (arrival < countdown - .6) return assistance === "fun" ? "Too soon! Turn along the line." : "Too soon! Ease the sail to slow down.";
     if (arrival <= countdown + 1) return "Good timing! Hold your course for the horn.";
   }
-  return boat.trimState === "flapping" ? "Sheet in to build speed for the start." : "Build speed. Cross as the horn sounds!";
+  return assistance !== "fun" && boat.trimState === "flapping" ? "Sheet in to build speed for the start." : "Build speed. Cross as the horn sounds!";
 }
 
 export function coachingTip(state: RaceState, coachLine = "") {
@@ -183,7 +183,7 @@ export interface Debrief {
  */
 function capsizeTip(tip: string) {
   if (tip.includes(" capsized.")) return "Capsized! Hang on. Your sailor is pulling on the centreboard to right her.";
-  if (tip.startsWith("Back afloat.")) return "Back up! Next time, ease the sheet as she tips.";
+  if (tip.startsWith("Back afloat.")) return "Back up! Next time, lean out as she tips.";
   return tip;
 }
 
@@ -249,6 +249,7 @@ export function syncHud(
     + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from));
   setText(byId("tack"), (boat.tack === "port" ? "Port" : "Starboard") + " tack");
   byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
+  document.body.classList.toggle("crew-trim", state.assistance === "fun");
   // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
   const ideal = sheetForWind(Math.abs(difference(boat.heading, boat.from)));
   const start = Math.max(0, ideal - 0.08 - 0.24 * 0.33);
@@ -341,8 +342,8 @@ export function syncHud(
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
     const rounded = /^(Top|Reach|Bottom|Wing) mark rounded\. (Lap (\d))?/.exec(tip);
     if (rounded?.[2]) tip = `One turn left! Tack back up to buoy 1.`;
-    else if (rounded?.[1] === "Top") tip = "Top mark rounded! Ease the sail as you turn towards 2.";
-    else if (rounded?.[1] === "Reach") tip = "Reach mark rounded! Ease the sheet on the way to 3.";
+    else if (rounded?.[1] === "Top") tip = state.assistance === "fun" ? "Top mark rounded! Turn towards 2." : "Top mark rounded! Ease the sail as you turn towards 2.";
+    else if (rounded?.[1] === "Reach") tip = state.assistance === "fun" ? "Reach mark rounded! Steer towards 3." : "Reach mark rounded! Ease the sheet on the way to 3.";
     else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {

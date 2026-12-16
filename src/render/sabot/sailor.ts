@@ -360,7 +360,7 @@ export class ProceduralSailor {
 
   /**
    * @param seat where this sailor sits. The `crew` of a two-up boat sits close behind the thwart and, like the
-   *   rigged crew, holds neither the tiller extension nor the mainsheet: its hands rest on its knees.
+   *   rigged crew, works the mainsheet with one hand and braces with the other.
    */
   constructor(kit: SailorKit, seat: Seat = "helm") {
     this.seatAt = cockpitFor(seat);
@@ -460,7 +460,7 @@ export class ProceduralSailor {
     const rate = (boat.sheet - this.lastSheet) / (TICK * stride);
     this.lastSheet = boat.sheet;
     this.hauling = ease(this.hauling, Math.min(1, Math.abs(rate) * 4) * (rate < 0 ? 1 : -0.5), 8, TICK * stride);
-    const stroke = this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
+    const stroke = cockpit.follows !== undefined && !this.crew ? 0 : this.hauling * (0.5 + 0.5 * Math.sin(time * 9));
     const hold = tmp
       .copy(pelvis)
       .addScaledVector(facing, 0.3 + 0.07 * boat.sheetLoad - 0.14 * stroke)
@@ -486,8 +486,9 @@ export class ProceduralSailor {
       );
       pole.set(0, -1, 0).addScaledVector(right, sign * 0.5).addScaledVector(facing, -0.4);
       if (this.crew) {
-        // The crew steers and trims nothing: a hand on each knee, elbows out, whatever the helm is doing.
+        // Keep the free hand on the knee and pull the sheet with the other.
         target.copy(pelvis).addScaledVector(facing, 0.24).addScaledVector(right, sign * 0.115).addScaledVector(UP, 0.14);
+        if (i === 1) target.addScaledVector(facing, -0.11 * stroke).addScaledVector(UP, 0.08 + 0.06 * stroke);
         if (cockpit.footForward !== undefined) target.z = Math.max(target.z, cockpit.footForward + 0.02);
         pole.set(0, 0.15, 0).addScaledVector(right, sign).addScaledVector(facing, -0.5);
       }

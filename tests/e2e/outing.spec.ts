@@ -1,5 +1,25 @@
 import { test, expect } from "@playwright/test";
 
+test("Flash and the fleet sail two-up only on Have fun", async ({ page }, info) => {
+  await page.goto("/?quality=" + info.project.name + "&touch=1&debugCam=portquarter");
+  await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+  for (const assistance of ["fun", "expert", "club"] as const) {
+    await page.evaluate(level => window.__tomtom.replay([], { assistance: level, player: "7117:Flash" }), assistance);
+    await expect(page.locator("#scene")).toHaveAccessibleName(/Flash, sail 7117/);
+    await page.waitForFunction(two => {
+      const rivals = window.__tomtom.liveries().rivals;
+      return rivals.length && rivals.every(r => r.crew === two && r.ready) &&
+        (window.__tomtom.crew(0) !== null) === two && window.__tomtom.sailor(0)?.rigged;
+    }, assistance === "fun");
+    for (const direction of ["up", "down"]) {
+      await expect(page.locator("#pads-weight ." + direction)).toBeVisible();
+      await expect(page.locator("#pads-helm ." + direction)).toBeVisible({ visible: assistance !== "fun" });
+    }
+    if (assistance === "fun") await expect(page.locator(".mainsheet")).toBeHidden();
+    if (assistance === "fun") await page.screenshot({ path: ".artifacts/screens/flash-" + info.project.name + ".png" });
+  }
+});
+
 test("a free sail stays separate from races and responds to pause settings", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -15,6 +35,7 @@ test("a free sail stays separate from races and responds to pause settings", asy
   await page.locator("#hud-choice").click();
   await page.locator("#resume").click();
   await page.waitForFunction(() => window.__tomtom.state().assistance === "fun");
+  await page.waitForFunction(() => window.__tomtom.crew(0) !== null);
   await page.keyboard.press("Escape");
   await page.locator("#home").click();
   await page.locator("#sail").click();
@@ -22,5 +43,6 @@ test("a free sail stays separate from races and responds to pause settings", asy
   await page.locator("#brief-start").click();
   await expect(page.locator("#race-stage")).toHaveText("Pre-start");
   expect(await page.evaluate(() => window.__tomtom.state().rivals.length)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__tomtom.liveries().rivals.every(r => r.crew))).toBe(true);
   expect(errors).toEqual([]);
 });

@@ -54,7 +54,7 @@ export function season(series: SeriesState[]) {
 }
 
 export function lineup(player: FleetBoat, series: SeriesState) {
-  return [player, ...raceEntries("club", series.seed, player).map(entry => entry.fleet!)];
+  return [player, ...raceEntries("club", series.seed, player, series.fleetVersion === 1).map(entry => entry.fleet!)];
 }
 
 export function rivalries(player: FleetBoat, history: SeriesState[]) {

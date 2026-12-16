@@ -10,6 +10,8 @@ export interface SeriesState {
    * indexed by fleet position), and each new series uses the next seed for a fresh line-up.
    */
   seed?: number;
+  /** Saved results are indexed by lane. Keep the old draw until the next series. */
+  fleetVersion?: 1 | 2;
 }
 export interface Standing { boat: number; place: number; points: number[]; total: number }
 
@@ -38,7 +40,7 @@ export function scoreRace(times: FinishTimes): number[] {
 
 export function recordRace(series: SeriesState, times: FinishTimes): SeriesState {
   if (series.results.length >= SERIES_WINDS.length) return series;
-  return { results: [...series.results, [...times]], seed: series.seed };
+  return { ...series, results: [...series.results, [...times]], fleetVersion: series.fleetVersion ?? 2 };
 }
 
 export function seriesStandings(series: SeriesState): Standing[] {
@@ -73,5 +75,6 @@ export function restoreSeries(saved: unknown, boats: number): SeriesState {
     times.every((time) => time === null || typeof time === "number" && Number.isFinite(time) && time >= 0))) {
     return createSeries(seed);
   }
-  return { results, seed };
+  if (!results.length) return createSeries(seed);
+  return { results, seed, fleetVersion: (saved as SeriesState).fleetVersion === 2 ? 2 : 1 };
 }

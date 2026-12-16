@@ -23,7 +23,7 @@ it("keeps the original series and badges separate through switches and reloads",
   const first = await import("../src/clubhouse/profiles");
   expect(first.storageKey(oldKey)).toBe(oldKey);
   const book = load();
-  expect(book.history[liveryKey(TOM_TOM)]).toEqual([results(4)]);
+  expect(book.history[liveryKey(TOM_TOM)]).toEqual([{ ...results(4), fleetVersion: 1 }]);
   book.badges = ["gybe"];
   expect(save(book)).toBe(true);
   expect(first.selectSailor("2")).toBe(true);
@@ -48,7 +48,7 @@ it("recovers valid results from a damaged save and rejects blocked storage", asy
     badges: ["gybe", "<script>"],
   }));
   const book = load();
-  expect(book.history[liveryKey(TOM_TOM)]).toEqual([results(5)]);
+  expect(book.history[liveryKey(TOM_TOM)]).toEqual([{ ...results(5), fleetVersion: 1 }]);
   expect(book.badges).toEqual(["gybe"]);
   vi.stubGlobal("localStorage", undefined);
   expect(save(book)).toBe(false);
