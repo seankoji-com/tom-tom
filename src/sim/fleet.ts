@@ -113,7 +113,7 @@ export const RIVALS: readonly FleetBoat[] = FLEET.filter((entry) => entry !== TO
  * Picks `count` rivals for a race, deterministically from `seed`, so a recorded race always
  * replays against the same boats. Different races in a series pass different seeds.
  */
-export function pickRivals(seed: number, count: number, player = TOM_TOM): FleetBoat[] {
+export function pickRivals(seed: number, count: number, player = TOM_TOM, legacy = false): FleetBoat[] {
   // Swap only the chosen boat's slot. Other draws and the saved seed stay stable.
   const pool = RIVALS.map(b => b === player ? TOM_TOM : b);
   let state = (seed * 2654435761) >>> 0 || 1;
@@ -132,6 +132,7 @@ export function pickRivals(seed: number, count: number, player = TOM_TOM): Fleet
     const j = Math.floor(random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
+  if (legacy) return pool.slice(0, count);
   const slot = pool.length - Math.floor(random() * (pool.length + 1));
   pool.push(extra);
   [pool[slot], pool[pool.length - 1]] = [extra, pool[slot]];

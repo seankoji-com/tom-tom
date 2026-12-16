@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test("Flash and the fleet sail two-up only on Have fun", async ({ page }, info) => {
-  await page.goto("/?quality=" + info.project.name + "&debugCam=portquarter");
+  await page.goto("/?quality=" + info.project.name + "&touch=1&debugCam=portquarter");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
   for (const assistance of ["fun", "expert", "club"] as const) {
     await page.evaluate(level => window.__tomtom.replay([], { assistance: level, player: "7117:Flash" }), assistance);
@@ -11,6 +11,10 @@ test("Flash and the fleet sail two-up only on Have fun", async ({ page }, info) 
       return rivals.length && rivals.every(r => r.crew === two && r.ready) &&
         (window.__tomtom.crew(0) !== null) === two && window.__tomtom.sailor(0)?.rigged;
     }, assistance === "fun");
+    for (const direction of ["up", "down"]) {
+      await expect(page.locator("#pads-weight ." + direction)).toBeVisible();
+      await expect(page.locator("#pads-helm ." + direction)).toBeVisible({ visible: assistance !== "fun" });
+    }
     if (assistance === "fun") await expect(page.locator(".mainsheet")).toBeHidden();
     if (assistance === "fun") await page.screenshot({ path: ".artifacts/screens/flash-" + info.project.name + ".png" });
   }

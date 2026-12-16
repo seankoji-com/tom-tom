@@ -34,7 +34,7 @@ const ready = (page: Page, boats: number) =>
   }, boats, { timeout: 60_000 });
 
 /** A club series seed whose five rivals include the two-up boat. */
-const TWO_UP_SEED = Array.from({ length: 60 }, (_, i) => i + 1)
+const JUST_CRUISIN_SEED = Array.from({ length: 60 }, (_, i) => i + 1)
   .find((seed) => pickRivals(100 + seed, 5).some((boat) => boat.crew === 2))!;
 
 type Pair = {
@@ -230,12 +230,12 @@ test.describe("club liveries", () => {
     await page.goto("/?quality=" + info.project.name);
     await startRiver(page);
     await page.waitForFunction(() => window.__tomtom?.frames() > 10);
-    await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
+    await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), JUST_CRUISIN_SEED);
     await ready(page, 5);
     const liveries = await page.evaluate(() => window.__tomtom.liveries());
     expect(liveries.rivals.filter((rival) => rival.crew).map((rival) => rival.name)).toEqual([]);
     await page.waitForFunction(() => window.__tomtom.state().tick >= 400);
-    await page.screenshot({ path: `.artifacts/screens/${info.project.name}-club-start-two-up.png` });
+    await page.screenshot({ path: `.artifacts/screens/${info.project.name}-club-start-solo.png` });
     expect(errors).toEqual([]);
   });
 
@@ -249,12 +249,12 @@ test.describe("club liveries", () => {
       const sorted = [...values].sort((a, b) => a - b);
       return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2;
     };
-    // The same six-boat club fleet, the two-up boat among it, at the same point of the start sequence.
+    // The same six-boat club fleet, Just Cruisin among it, at the same point of the start sequence.
     const cost = async (url: string) => {
       await page.goto(url);
       if (!url.includes("debugCam=")) await startRiver(page);
       await page.waitForFunction(() => window.__tomtom?.frames() > 10);
-      await page.evaluate((seed) => window.__tomtom.replay([], { startMode: "club", series: { results: [], seed } }), TWO_UP_SEED);
+      await page.evaluate((seed) => window.__tomtom.replay([], { assistance: "fun", startMode: "club", series: { results: [], seed } }), JUST_CRUISIN_SEED);
       await page.waitForFunction(() => [0, 1, 2, 3, 4, 5].every((boat) => window.__tomtom.sailor(boat)?.rigged) && window.__tomtom.state().tick >= 200, undefined, { timeout: 60_000 });
       // Both timers are rolling averages; take each one's median over three seconds.
       const update: number[] = [];
@@ -281,9 +281,9 @@ test.describe("club liveries", () => {
     const update = median(painted.map((run) => run.update)) - median(plain.map((run) => run.update));
     const submit = median(painted.map((run) => run.submit)) - median(plain.map((run) => run.submit));
     console.log(`${info.project.name}: six boats, four runs each way, alternating. Update: painted ${list(painted, "update")} ms, plain ${list(plain, "update")} ms per frame; medians differ by ${update.toFixed(3)} ms. Renderer submission: painted ${list(painted, "submit")} ms, plain ${list(plain, "submit")} ms; medians differ by ${submit.toFixed(3)} ms`);
-    // Club sailor always has one sailor per boat.
-    expect(painted.map((run) => run.crews)).toEqual([0, 0, 0, 0]);
-    expect(plain.map((run) => run.crews)).toEqual([0, 0, 0, 0]);
+    // Measure the full twelve-sailor fleet with and without liveries.
+    expect(painted.map((run) => run.crews)).toEqual([5, 5, 5, 5]);
+    expect(plain.map((run) => run.crews)).toEqual([5, 5, 5, 5]);
     expect(update).toBeLessThanOrEqual(0.3);
     expect(submit).toBeLessThanOrEqual(0.5);
     expect(errors).toEqual([]);

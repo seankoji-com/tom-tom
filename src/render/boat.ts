@@ -265,7 +265,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(sailor.group);
   // A two-up boat carries a second child forward, who hikes and ducks with the helm.
   const crew = twoUp
-    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: key + ":crew" })
+    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: fleet ? key + ":crew" : undefined })
     : null;
   if (crew) rig.add(crew.group);
 

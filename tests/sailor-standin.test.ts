@@ -45,7 +45,7 @@ describe("stand-in sailor", () => {
     }
   });
 
-  it("the crew rests its hands on its knees and reaches for neither", () => {
+  it("the crew holds the sheet above the bracing hand and stays clear of the tiller", () => {
     let nearestTiller = Infinity;
     let furthestHand = 0;
     for (const state of states) {
@@ -53,17 +53,17 @@ describe("stand-in sailor", () => {
       const helm = posed(new ProceduralSailor(TOBY_KIT, "helm-two-up"), state);
       const hands = [crew.tillerHand, crew.sheetHand];
       for (const hand of hands) {
-        // On its own knees: close in front of its hips, not held out toward the gear the helm holds.
+        // Both hands stay close to the crew and clear of the helm.
         furthestHand = Math.max(furthestHand, hand.distanceTo(crew.hips));
         expect(hand.distanceTo(crew.hips)).toBeLessThan(0.42);
         expect(hand.y).toBeGreaterThan(crew.hips.y);
         nearestTiller = Math.min(nearestTiller, hand.distanceTo(helm.tillerHand));
         expect(hand.distanceTo(helm.tillerHand)).toBeGreaterThan(0.25);
       }
-      // A hand on each knee, the same height.
+      // The sheet grip sits above the knee when the sheet is steady.
       expect(hands[0].distanceTo(hands[1])).toBeGreaterThan(0.12);
       expect(hands[0].distanceTo(hands[1])).toBeLessThan(0.35);
-      expect(Math.abs(hands[0].y - hands[1].y)).toBeLessThan(0.02);
+      expect(Math.abs(crew.sheetHand.y - crew.tillerHand.y - 0.08)).toBeLessThan(0.02);
       // The same hands whatever the helm and the sheet are doing.
       const again = posed(new ProceduralSailor(TOBY_KIT, "crew"), { ...state, steer: -(state.steer ?? 0.5), sheetLoad: 0 });
       expect(again.tillerHand.distanceTo(crew.tillerHand)).toBeLessThan(1e-6);

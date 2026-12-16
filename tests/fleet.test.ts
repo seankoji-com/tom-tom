@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 import { boatName, createRace } from "../src/sim/race";
 import { FLEET, liveryKey, pickRivals, RIVALS, TOM_TOM } from "../src/sim/fleet";
 
+import { recordRace, restoreSeries } from "../src/sim/series";
+
 describe("club fleet", () => {
+  it("keeps the old lanes through a saved series, then admits Flash in new draws", () => {
+    const seed = Array.from({ length: 100 }, (_, i) => i + 1)
+      .find(n => pickRivals(100 + n, 5).some(b => b.name === "Flash"))!;
+    const times = [1, 2, 3, 4, 5, 6];
+    const old = restoreSeries({ seed, results: [times] }, 6);
+    for (const series of [old, recordRace(old, times)]) {
+      expect(createRace({ startMode: "club", series }).rivals.map(boatName)).not.toContain("Flash");
+    }
+    const fresh = restoreSeries(recordRace({ seed, results: [] }, times), 6);
+    expect(createRace({ startMode: "club", series: fresh }).rivals.map(boatName)).toContain("Flash");
+  });
   it("matches the owner's list exactly", () => {
     expect(FLEET).toHaveLength(21);
     expect(FLEET.map((entry) => `${entry.sail} ${entry.name}`)).toEqual([

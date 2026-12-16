@@ -419,7 +419,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .trim::after{content:"";position:absolute;inset:0 auto 0 -8px;width:5px;background:repeating-linear-gradient(#567993 0 2px,transparent 2px 10%)}
 #good-trim{position:absolute;width:100%;border-radius:6px;background:#36c78a}
 #sheet-mark{position:absolute;left:50%;width:calc(100% + 18px);height:10px;transform:translate(-50%,-50%);border-radius:6px;border:2px solid white;background:var(--ink);box-shadow:0 1px 3px #072f5960}
-.crew-trim .mainsheet,.crew-trim .pad.up,.crew-trim .pad.down{display:none!important}
+.crew-trim .mainsheet,.crew-trim #pads-helm .pad.up,.crew-trim #pads-helm .pad.down{display:none!important}
 .sheet-end{display:flex;gap:.45em;align-items:center;white-space:nowrap}
 .sheet-end kbd{font-size:1.1em;min-width:1.65em}
 #sheet-feel{color:#285779;line-height:1.25;text-wrap:balance}
