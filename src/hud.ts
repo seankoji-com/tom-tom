@@ -157,7 +157,7 @@ export function coachingTip(state: RaceState, coachLine = "") {
     if (Math.abs(turn) < 60) return `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`;
     if (pass.age < 8) return `${pass.kind} ahead! Cross the white waves bow first.`;
   }
-  return coachLine || dirtyAirLine(state);
+  return markReminder(boat) || coachLine || dirtyAirLine(state);
 }
 
 export interface HudExtras {

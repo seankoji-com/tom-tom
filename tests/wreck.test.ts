@@ -35,6 +35,18 @@ function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn"
 }
 
 describe("powerboat traffic on the full river course", () => {
+  it("restores the mark reminder ahead of routine coaching while a ferry is still in view", () => {
+    const state = underway(SPRINT, "learn", 2);
+    state.announcementTime = 0;
+    state.boat.x = state.buoys[2].x - 3;
+    state.boat.z = state.buoys[2].z;
+    state.boat.markHitTime = state.boat.time;
+    state.pass = headOn(state, "RiverCat");
+    expect(coachingTip(state, "Sheet in")).toContain("RiverCat ferry!");
+    state.pass.seen = true;
+    expect(coachingTip(state, "Sheet in")).toContain("Round buoy 1 again");
+  });
+
   it("plans a speedboat, a cruiser and the RiverCat for every race", () => {
     for (let roll = 0; roll < 1; roll += 0.05) {
       const kinds = new Set(trafficPlan(roll).map((pass) => pass.kind));
