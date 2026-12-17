@@ -25,6 +25,11 @@
 #course-choice [aria-pressed=true] { background:var(--ink); color:white }
 #course-choice small { display:block; font-size:.78em; letter-spacing:.12em; line-height:1.1; color:#b07a00 }
 #course-choice [aria-pressed=true] small { color:var(--gold) }
+#lap-choice { display:flex; align-items:center; gap:6px; margin-top:8px; font-weight:700 }
+#lap-choice[hidden] { display:none }
+#lap-choice span { margin-right:4px }
+#lap-choice button { min-width:44px; padding:6px 0; border-radius:11px; background:#e1f0f4 }
+#lap-choice [aria-pressed=true] { background:var(--ink); color:white }
 #briefing p { margin:14px 0 }
 #route-order { font:1.15em var(--display); color:#096c75 }
 #wash-tip strong { color:#ad3d07 }

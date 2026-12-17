@@ -2,10 +2,10 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  bestSeat, sheetForWind, checkRaceProgress, coursePoint, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
+  bestSeat, sheetForWind, checkRaceProgress, resetToCourse, coursePoint, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Seats, type Wind,
 } from "./boat";
-import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
+import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
@@ -18,7 +18,7 @@ import {
   type Rule,
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
-import { normaliseTrafficRoll, stepTraffic, type Pass } from "./wash";
+import { driftWreck, normaliseTrafficRoll, stepTraffic, trafficPlan, WRECK_SECONDS, type Pass, type PlannedPass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
 import { gustFactor, gustField, type GustField } from "./gusts";
 
@@ -52,8 +52,8 @@ export type StartSignal = "warning" | "preparatory" | "one-minute" | "start" | "
 export interface RaceEvent {
   tick: number;
   text: string;
-  signal?: StartSignal | GybeSignal;
-  /** Fleet index for a gybe signal. */
+  signal?: StartSignal | GybeSignal | "wreck";
+  /** Fleet index for a gybe or wreck signal. */
   gybeBoat?: number;
   protest?: { boat: number; rule: Rule };
 }
@@ -75,6 +75,16 @@ export interface RaceOptions {
   course?: Course;
   /** Override the difficulty’s weather for scripted races and physics tests. */
   gusts?: boolean;
+  /**
+   * A learn race sails on after the sailor finishes until the rest of the fleet is home (or the finish window
+   * closes), so every boat has a time for the time sheet. Without it, as in older recordings, it ends at her finish.
+   */
+  runOut?: boolean;
+  /**
+   * A powerboat that runs the sailor down wrecks her. Older recordings and ghosts were sailed before wrecks and
+   * replay unchanged without it.
+   */
+  wrecks?: boolean;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
@@ -95,6 +105,9 @@ interface Encounter extends MarkRoomLatch {
 export interface RaceState {
   assistance?: Assistance;
   freeSail?: boolean;
+  /** See RaceOptions.runOut and RaceOptions.wrecks. */
+  runOut?: boolean;
+  wrecks?: boolean;
   highlights?: Highlights;
   outing?: { visited: number[]; peak: number; gust: boolean; index: number; course: { targets: Target[] } };
   mode: Mode;
@@ -104,6 +117,8 @@ export interface RaceState {
   trafficRoll?: number;
   riverCat: boolean;
   pass: Pass | null;
+  /** Crossings still to come on a course that brings out every powerboat (Course.allTraffic). */
+  trafficPlan?: PlannedPass[];
   lastPass: number;
   cleanCrossings: number;
   washFeedback: { clean: boolean; until: number } | null;
@@ -134,6 +149,16 @@ export interface RaceState {
 export const CLUB_RIVALS = 5;
 /** Start lanes for club rivals: the prototype's three, then two more clear of Tom Tom's lane (−1.7). */
 const CLUB_LANES = [-5.8, 2.7, 4.8, -3.9, 0.6];
+/**
+ * Where the whole club fleet waits for a start: three rows behind the line, each a queue across the course with
+ * boats about 2.8 m apart, the second and third rows set between the gaps of the one in front. The front row
+ * leaves room for the sailor's own lane (−1.7). Every lane is inside the 15 m line.
+ */
+const FLEET_SLOTS: readonly { lane: number; row: number }[] = [
+  ...[-6.2, -3.9, 0.6, 2.8, 5, 7.2].map((lane) => ({ lane, row: 0 })),
+  ...[-7, -5, -2.8, -0.6, 1.6, 3.8, 6].map((lane) => ({ lane, row: 1 })),
+  ...[-6, -3.9, -1.7, 0.5, 2.7, 4.9, 7].map((lane) => ({ lane, row: 2 })),
+];
 /** Seeds for choosing which club boats race; fixed so recorded races replay against the same boats. */
 const LEARN_SEED = 1;
 const CLUB_SEED = 100;
@@ -150,7 +175,13 @@ function asEntry(fleet: FleetBoat, lane: number, pace: number): RivalEntry {
  * draw five boats at their own pace; the same five sail every race of a series, because series
  * results are indexed by fleet position, and the next series brings a new line-up.
  */
-export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM, legacy = false): RivalEntry[] {
+export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_TOM, legacy = false, fullFleet = false): RivalEntry[] {
+  if (startMode === "learn" && fullFleet) {
+    return pickRivals(LEARN_SEED, RIVALS.length, player).map((fleet, i) => {
+      const { lane, row } = FLEET_SLOTS[i];
+      return { ...asEntry(fleet, lane, fleet.pace), row };
+    });
+  }
   if (startMode === "learn") {
     return pickRivals(LEARN_SEED, rivalEntries.length, player).map((fleet, i) =>
       asEntry(fleet, rivalEntries[i].lane, rivalEntries[i].pace));
@@ -169,7 +200,7 @@ function raceGusts(level: Assistance | undefined, course: Course, override: bool
   return enabled ? gustField(seed, wind) : null;
 }
 
-export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
+export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut, wrecks }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -179,25 +210,26 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   const wind = assistance ? { ...breeze, speed: freeWind ?? breeze.speed, responsive: true } : breeze;
   const raceNumber = series ? series.results.length + 1 : 1;
   const selected = fleetBoat(player);
-  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1)];
+  const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1, course.fullFleet)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
     ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
   }));
   if (course !== PROTOTYPE_COURSE) {
-    for (const boat of boats) Object.assign(boat, waitingPosition(boat.lane), {
+    for (const boat of boats) Object.assign(boat, waitingPosition(boat.lane, boat.entry?.row), {
       heading: waitingHeading, speed: .35, weight: .42, tack: "starboard", boom: -boat.boom,
       boomSide: -1, trimState: "into wind", sheetLoad: 0, drive: 0,
     });
   }
   boats[0].playerName = selected.name;
   if (freeWind) Object.assign(boats[0], { heading: wind.from + 90, phase: 1, tack: "port", speed: 1.4, sheet: sheetForWind(90) });
+  const roll = normaliseTrafficRoll(trafficRoll);
   const encounters: Encounter[] = [];
   for (let a = 0; a < boats.length; a++) {
     for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
   }
   return {
-    mode: "sailing", assistance, freeSail: !!freeWind,
+    mode: "sailing", assistance, freeSail: !!freeWind, runOut, wrecks,
     highlights: assistance && !freeWind ? new Highlights() : undefined,
     outing: freeWind ? { visited: [], peak: 0, gust: false, index: 0, course: { targets: [
       { kind: "gate", name: "First gate", x: 17, z: -11, heading: 120, halfWidth: 4 },
@@ -205,7 +237,8 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
       { kind: "gate", name: "Third gate", x: 53, z: -30, heading: 93, halfWidth: 4 },
       { kind: "cap", name: "Lost cap", x: 72, z: -14, heading: 50 },
     ] } } : undefined,
-    trafficRoll: normaliseTrafficRoll(trafficRoll), riverCat, pass: null, lastPass: -1, cleanCrossings: 0, washFeedback: null,
+    trafficRoll: roll, riverCat, pass: null,
+    trafficPlan: course.allTraffic && !freeWind && roll !== undefined ? trafficPlan(roll) : undefined, lastPass: -1, cleanCrossings: 0, washFeedback: null,
     startMode,
     flags: { class: club, preparatory: false, recall: false },
     wind,
@@ -319,6 +352,10 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   const local = gust * (1 - 0.55 * shadow);
   const wind = local !== 1 ? { ...state.wind, speed: state.wind.speed * local } : state.wind;
   if (state.countdown > 0 && Math.abs(difference(boat.heading, wind.from)) < 40) input.neutral = true;
+  if (boat.wreck) {
+    driftWreck(boat, state.tick, dt);
+    return "";
+  }
   const track = !state.freeSail && !club && (boat.phase !== 0 || boat.course === PROTOTYPE_COURSE);
   const event = updateBoat(boat, input, dt, wind, track, state.freeSail);
   const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
@@ -374,6 +411,13 @@ export function stepRace(state: RaceState, dt = TICK) {
   if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
   if (state.outing) {
     const outing = state.outing;
+    // Free sailing has no race to end: once the wreck has played out, the boatshed lends a new boat.
+    if (boat.wreck && state.tick - boat.wreck.tick >= WRECK_SECONDS * TICK_RATE) {
+      boat.wreck = undefined;
+      boat.finished = false;
+      resetToCourse(boat);
+      announce(state, "A new boat from the boatshed! Keep well clear of the big boats.", 4);
+    }
     outing.peak = Math.max(outing.peak, boat.speed);
     const target = outing.course.targets[outing.index];
     if (target && !boat.recover) {
@@ -455,7 +499,13 @@ export function stepRace(state: RaceState, dt = TICK) {
       const progress = checkRaceProgress(sailing, beforeContact[i], 0);
       if (sailing === boat && progress) announce(state, progress, 2.4);
     });
-    if (boat.finished) finishRace(state, boats);
+    // Once the sailor is home the rest of the fleet sails on, so the time sheet has their times, until every boat
+    // is in or the finish window closes. A wrecked boat is shown flying apart for a few seconds first.
+    if (boat.finished && (!boat.wreck || state.tick - boat.wreck.tick >= WRECK_SECONDS * TICK_RATE)) {
+      const home = boat.wreck ? (boat.wreck.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK : boat.finishTime ?? 0;
+      const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
+      if (!state.runOut || boats.every((sailing) => sailing.finished) || elapsed - home >= FINISH_WINDOW) finishRace(state, boats);
+    }
     return;
   }
   boats.forEach((sailing, i) => {
@@ -470,6 +520,8 @@ export function stepRace(state: RaceState, dt = TICK) {
   });
   state.highlights?.observe(state);
   const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
+  // A wreck plays out before the race can close, even if she was the last boat out or the time limit comes.
+  if (boat.wreck && state.tick - boat.wreck.tick < WRECK_SECONDS * TICK_RATE) return;
   if (boats.every((sailing) => sailing.finished) || elapsed >= RACE_LIMIT ||
       (boat.finishTime !== null && elapsed - boat.finishTime >= FINISH_WINDOW)) finishRace(state, boats);
 }
@@ -607,6 +659,8 @@ function announce(state: RaceState, text: string, seconds: number, details?: Par
 
 export function racePlace(state: RaceState) {
   const { boat, rivals } = state;
+  // Wrecked: out of the race, behind every boat still in it.
+  if (boat.wreck) return 1 + rivals.filter((rival) => !rival.wreck).length;
   if (boat.finished)
     return 1 + rivals.filter((rival) => rival.finished && (rival.finishTime ?? Infinity) < (boat.finishTime ?? 0)).length;
   return 1 + rivals.filter((rival) => raceProgress(rival) > raceProgress(boat) + 0.001).length;

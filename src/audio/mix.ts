@@ -6,7 +6,7 @@ import { racePlace, TICK_RATE, type RaceState } from "../sim/race";
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
   "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
   "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
-  "tiller-creak" | "capsize-splash" | "afloat-splash" |
+  "tiller-creak" | "capsize-splash" | "afloat-splash" | "wreck-crash" |
   "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull";
 export interface Cue { tick: number; name: CueName; strength: number }
 export interface RivalPosition { pan: number; distance: number }
@@ -89,7 +89,8 @@ export function mixRace(
         cue("boom-crack", signal === "crash-gybe" ? 1.45 : 0.6 + 0.4 * b.sheetLoad, tick);
         heardGybe = true;
       }
-    } else if (signal && signal !== "start") cue(`${signal}-horn`, 1, tick);
+    } else if (signal === "wreck") cue("wreck-crash", entry.gybeBoat === 0 ? 1 : 0.45, tick);
+    else if (signal && signal !== "start") cue(`${signal}-horn`, 1, tick);
     else if (signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, tick);
     else if (entry.text === "Finished!") {
       cue("finish-horn", 1, tick);

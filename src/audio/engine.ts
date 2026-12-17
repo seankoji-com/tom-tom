@@ -289,6 +289,17 @@ export class AudioEngine {
       case "tiller-creak": burst(340, 500, 6, 0.18, 0.48, 0.023); break;
       case "capsize-splash": burst(3100, 180, 0.55, 1.05, 1.42, 0.055); break;
       case "afloat-splash": burst(1600, 330, 0.75, 0.43, 0.8, 0.028); break;
+      // Run down by a powerboat: a splintering crunch, a deep thump, the mast going and a big splash.
+      case "wreck-crash": {
+        const s = cue.strength;
+        burst(4200, 700, 0.7, 0.35, 1.5 * s, 0.001);
+        tone("triangle", 140, 48, 0.6, 0.45 * s);
+        tone("sine", 80, 36, 0.9, 0.4 * s);
+        burst(2600, 520, 1.4, 0.5, 1.1 * s, 0.18);
+        tone("triangle", 230, 95, 0.35, 0.2 * s);
+        burst(3100, 180, 0.55, 1.6, 1.3 * s, 0.45);
+        break;
+      }
     }
   }
 

@@ -15,7 +15,10 @@ const courseForward = unit(courseHeading);
 const courseStarboard: Point = { x: courseForward.z, z: -courseForward.x };
 export const startLine = { along: 12, halfWidth: 7.5 } as const;
 export const waitingHeading = wrap(courseHeading - 90);
-export const waitingPosition = (lane = -1.7) => coursePoint(0, 3.6 + 1.32 * lane);
+/** Where a boat waits for the start: queued across the course by lane, each row further back from the line. */
+export const waitingPosition = (lane = -1.7, row = 0) => coursePoint(-ROW_SPACING * row, 3.6 + 1.32 * lane);
+/** Metres between the rows a big fleet waits in behind the line. */
+export const ROW_SPACING = 4.5;
 /** The prototype's one turning mark. Its one-lap course is kept for the parity tests (PROTOTYPE_COURSE). */
 export const markAlong = 36;
 export const markAcross = 6.5;
@@ -41,8 +44,14 @@ export interface CourseMark {
  * line, rounds the marks lap after lap, and on the last lap finishes back through the line after its first mark.
  */
 export interface Course {
+  /** Names the course for saved bests, ghosts and stars. Unset on the club course and the archived ones. */
+  id?: string;
   marks: readonly CourseMark[];
   laps: number;
+  /** Every kind of powerboat crosses the course at least once (the long river course). */
+  allTraffic?: boolean;
+  /** A learn race on it is sailed against the whole club fleet, not three rivals (the long river course). */
+  fullFleet?: boolean;
   /** Finish after the entire last circuit instead of returning to mark one. */
   fullCircuit?: boolean;
   /** A finish line of its own, square to the leg home. Without one, boats finish back through the start line. */
@@ -102,12 +111,28 @@ export const BOTTOM_MARK = riverMark("bottom mark", 29.4, -69.6, 228);
 export const WING_MARK = riverMark("wing mark", -26.7, -9.4, 317);
 export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, REACH_MARK, BOTTOM_MARK, WING_MARK];
 /**
+ * The far mark of the full river course, 340 m up the Lane Cove River west of the club. It is reached on a
+ * long reach up the river from the bottom mark and left on a long close reach back down to the top mark. It and
+ * both straights keep 80 m of open water all round (tests/environment.test.ts) and pass between the moorings
+ * up the river, 70 m or more from any moored boat.
+ */
+export const UPRIVER_MARK = riverMark("upriver mark", -340, 90, 293);
+/**
+ * The full river course: the top, reach and bottom marks of the club course, then two long straights, up the
+ * river to the upriver mark and back down to the top mark, and the reach home through the start line. About
+ * 1 km, two and a half times the club course. Every kind of powerboat crosses it, and the whole club fleet races it.
+ */
+export const RIVER_COURSE: Course = {
+  id: "river-long", laps: 2, allTraffic: true, fullFleet: true, marks: [TOP_MARK, REACH_MARK, BOTTOM_MARK, UPRIVER_MARK],
+};
+/**
  * A shorter triangle with a direct first reach, a downwind leg and a reach home. The leg home comes up from the
  * bottom mark at 315°, almost along the start line (which faces 085°), so the sprint finishes through a line of
  * its own: from the start line's committee-boat end to a finish buoy 15 m south-west of it, square to that leg.
+ * More laps go back up from the bottom mark to the top mark, a beat, before the leg home.
  */
 export const SPRINT: Course = {
-  laps: 1, fullCircuit: true,
+  id: "sprint", laps: 1, fullCircuit: true,
   marks: [
     riverMark("top mark", 51, -2, 94),
     riverMark("reach mark", 75, -30, 139),
@@ -121,6 +146,24 @@ function lineFromStarboardEnd(end: Point, heading: number, halfWidth: number): R
   const toPort = unit(heading - 90);
   return { centre: { x: end.x + toPort.x * halfWidth, z: end.z + toPort.z * halfWidth }, heading, halfWidth };
 }
+/** Laps the sprint can be sailed, and the number it starts on. */
+export const SPRINT_LAPS = [1, 2, 3] as const;
+export const DEFAULT_SPRINT_LAPS = 2;
+const sprints = new Map<number, Course>([[1, SPRINT]]);
+/** The sprint sailed `laps` times round, the same object each time it is asked for. */
+export function sprintCourse(laps: number = DEFAULT_SPRINT_LAPS): Course {
+  let course = sprints.get(laps);
+  if (!course) sprints.set(laps, course = { ...SPRINT, id: `sprint-${laps}`, laps });
+  return course;
+}
+/** True for the sprint, however many laps. */
+export const isSprint = (course: Course) => course.marks === SPRINT.marks;
+/**
+ * The storage key for something saved per course (a best time, a ghost): the one-lap sprint and the club course
+ * keep the keys they always had, and every other course its own, named after it.
+ */
+export const courseSave = (course: Course, sprint: string, other: string, prefix: string) =>
+  course.id === SPRINT.id ? sprint : course.id ? prefix + course.id : other;
 /** Laps of the river course. */
 export const lapCourse = (laps: number): Course => ({ marks: RACE_MARKS, laps });
 /** The middle of the start and finish line. */
@@ -195,6 +238,8 @@ export interface RivalEntry {
   /** Main colour for the boat model (until per-boat liveries land, the sail colour). */
   colour: string;
   lane: number;
+  /** Which row it waits in behind the line, 0 the front (a big fleet's start). */
+  row?: number;
   pace: number;
   /** Boat name from the club fleet list, when the entry is a real club boat. */
   name?: string;
@@ -282,6 +327,11 @@ export interface Boat {
   spill: number;
   recover: number;
   finished: boolean;
+  /**
+   * Run down by a powerboat (src/sim/wash.ts): the tick it struck, what hit her, and the way she was thrown. A
+   * wrecked boat is out of the race: `finished` is set with no finish time, and she drifts where she was thrown.
+   */
+  wreck?: { tick: number; kind: string; push: Point; spin: number };
   wake: WakePoint[];
   wakeClock: number;
 }

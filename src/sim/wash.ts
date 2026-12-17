@@ -27,11 +27,39 @@ export interface Pass extends Point {
   clean: boolean;
 }
 
+/** Each powerboat's default crossing, and its hull: `stern` is half its length, `beam` half its width (src/render/traffic.ts). */
 const traffic = {
-  Speedboat: { speed: 9, angle: 90, stern: 3.5, ahead: 26 },
-  Cruiser: { speed: 6.5, angle: -125, stern: 4.5, ahead: 26 },
-  RiverCat: { speed: 8, angle: -90, stern: 9.5, ahead: 29 },
+  Speedboat: { speed: 9, angle: 90, stern: 3.5, ahead: 26, beam: 1.1 },
+  Cruiser: { speed: 6.5, angle: -125, stern: 4.5, ahead: 26, beam: 1.45 },
+  RiverCat: { speed: 8, angle: -90, stern: 9.5, ahead: 29, beam: 2.9 },
 };
+
+/** Seconds a wrecked Sabot is shown flying apart before her race is over. */
+export const WRECK_SECONDS = 4.5;
+/** How hard a powerboat throws a Sabot it runs down, metres per second, and how fast that dies away (per second). */
+const THROW_SPEED = 5.5;
+const THROW_DECAY = 1.4;
+
+/** One planned crossing on a course that brings out every powerboat: on which leg, how far along it, and what. */
+export interface PlannedPass { leg: number; at: number; kind: Pass["kind"] }
+
+/**
+ * The crossings for a course with `allTraffic` (the long river course): a speedboat off the start, a cruiser
+ * after the reach mark, then on each long straight two more, the RiverCat ferry among them, so every kind of
+ * powerboat comes past. Where along each leg is drawn from the race's trafficRoll.
+ */
+export function trafficPlan(roll: number): PlannedPass[] {
+  const at = (leg: number, channel: number, from: number, span: number) => from + trafficDraw(roll, leg, channel + 10) * span;
+  const swap = trafficDraw(roll, 4, 20) < 0.5;
+  return [
+    { leg: 0, at: at(0, 0, 0.1, 0.25), kind: "Speedboat" },
+    { leg: 2, at: at(2, 0, 0.1, 0.3), kind: "Cruiser" },
+    { leg: 3, at: at(3, 0, 0.12, 0.15), kind: "RiverCat" },
+    { leg: 3, at: at(3, 1, 0.55, 0.2), kind: "Speedboat" },
+    { leg: 4, at: at(4, 0, 0.15, 0.15), kind: swap ? "Cruiser" : "Speedboat" },
+    { leg: 4, at: at(4, 1, 0.55, 0.15), kind: swap ? "Speedboat" : "RiverCat" },
+  ];
+}
 
 /** Deterministic [0, 1) draw from a race's trafficRoll, leg and channel. */
 function trafficDraw(seed: number, leg: number, channel: number): number {
@@ -98,6 +126,95 @@ export function washAt(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
   return { strength, offset, beam: Math.sin(angle), bow: -Math.cos(angle) };
 }
 
+/** A randomised crossing of one kind, as new races draw them: which side, angle, distance and speed. */
+function drawnCrossing(boat: Boat, kind: Pass["kind"], roll: number, key: number, distToMark: number): Pass {
+  const ferry = kind === "RiverCat";
+  const side = ferry ? -1 : trafficDraw(roll, key, 3) < 0.5 ? 1 : -1;
+  const angle = ferry ? -90
+    : kind === "Speedboat" ? side * (56 + trafficDraw(roll, key, 4) * 24)
+    : side * (138 + trafficDraw(roll, key, 4) * 16);
+  const rawAhead = ferry ? 29 + trafficDraw(roll, key, 5) * 6 : 22 + trafficDraw(roll, key, 5) * 14;
+  const ahead = ferry ? rawAhead : Math.min(rawAhead, Math.max(20, distToMark - 6));
+  const speed = ferry ? 8
+    : kind === "Speedboat" ? 8 + trafficDraw(roll, key, 6) * 2.5
+    : 5.8 + trafficDraw(roll, key, 6) * 1.6;
+  return crossing(boat, { kind, ahead, angle, speed });
+}
+
+/**
+ * Where a point is in a powerboat's frame: `along` toward its bow from the middle of the hull, `across` to its
+ * starboard side.
+ */
+function passFrame(pass: Pass, x: number, z: number) {
+  const f = unit(pass.heading);
+  const dx = x - pass.x, dz = z - pass.z;
+  return { along: dx * f.x + dz * f.z, across: dx * f.z - dz * f.x };
+}
+
+/** Half a Sabot's length, and the half-beam a powerboat's hull is widened by to meet her topsides. */
+const SABOT_HALF = 1.1;
+const SABOT_BEAM = 0.5;
+
+/** True when any part of the Sabot's hull is inside the powerboat's. */
+export function runDown(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
+  const { stern, beam } = traffic[pass.kind];
+  const bow = unit(boat.heading);
+  for (const along of [-SABOT_HALF, 0, SABOT_HALF]) {
+    const at = passFrame(pass, boat.x + bow.x * along, boat.z + bow.z * along);
+    // The hull narrows to a point at the stem: half its beam at the bow.
+    const width = beam * (at.along > stern * 0.5 ? 1 - 0.5 * (at.along - stern * 0.5) / (stern * 0.5) : 1);
+    if (Math.abs(at.along) <= stern + SABOT_BEAM * 0.6 && Math.abs(at.across) <= width + SABOT_BEAM) return true;
+  }
+  return false;
+}
+
+/**
+ * The Sabot is run down: thrown along the powerboat's course and away from its side, spinning, and out of the race.
+ */
+function wreck(state: RaceState, b: Boat, pass: Pass) {
+  const f = unit(pass.heading);
+  const { across } = passFrame(pass, b.x, b.z);
+  const out = Math.sign(across) || 1;
+  // Thrown mostly the way the powerboat is going, and off to the side it hit her on.
+  const push = { x: f.x * 0.8 + f.z * out * 0.6, z: f.z * 0.8 - f.x * out * 0.6 };
+  const length = Math.hypot(push.x, push.z);
+  b.wreck = { tick: state.tick, kind: pass.kind, push: { x: push.x / length, z: push.z / length }, spin: out * 220 };
+  b.finished = true;
+  b.finishTime = null;
+  b.recover = 0;
+  b.speed = 0;
+  b.steer = 0;
+  b.trimPitch = 0;
+  const text = `CRASH! ${pass.kind === "RiverCat" ? "The RiverCat" : "A " + pass.kind.toLowerCase()} ran you down. Your Sabot is wrecked. Race over!`;
+  state.log.push({ tick: state.tick, text, signal: "wreck", gybeBoat: 0 });
+  state.announcement = text;
+  state.announcementTime = WRECK_SECONDS + 1;
+  state.held.clear();
+}
+
+/** Moves a wrecked boat where she was thrown, slowing and spinning, for one step. */
+export function driftWreck(b: Boat, tick: number, dt: number) {
+  const w = b.wreck!;
+  const age = (tick - w.tick) * dt;
+  const fade = Math.exp(-THROW_DECAY * age);
+  const speed = THROW_SPEED * fade;
+  b.x += w.push.x * speed * dt;
+  b.z += w.push.z * speed * dt;
+  b.heading = (b.heading + w.spin * fade * dt + 360) % 360;
+}
+
+/**
+ * How far a wrecked boat has been thrown `age` seconds after the hit, and how far round she has spun, in degrees
+ * for a `spin` rate: the sum of driftWreck's steps, for drawing where she was struck.
+ */
+export const thrownDistance = (age: number) => THROW_SPEED * (1 - Math.exp(-THROW_DECAY * age)) / THROW_DECAY;
+export const spunAngle = (age: number, spin: number) => spin * (1 - Math.exp(-THROW_DECAY * age)) / THROW_DECAY;
+
+/** Seconds since a boat was wrecked, or null if she has not been. */
+export function wreckAge(state: Pick<RaceState, "tick">, b: Pick<Boat, "wreck">) {
+  return b.wreck ? (state.tick - b.wreck.tick) / 60 : null;
+}
+
 export function stepTraffic(state: RaceState, dt: number) {
   const { boat } = state;
   if (!offAxis(boat.course) || state.countdown > 0) return;
@@ -105,7 +222,20 @@ export function stepTraffic(state: RaceState, dt: number) {
     const kind = (["Speedboat", "RiverCat", "Cruiser"] as const)[Math.floor(state.tick / (35 * 60)) % 3];
     state.pass = crossing(boat, { ...traffic[kind], kind, course: boat.heading, ahead: Math.max(11, boat.speed * 8) });
   }
-  if (!state.freeSail && boat.phase === 1 && boat.leg !== state.lastPass && !boat.finished) {
+  const plan = state.trafficPlan;
+  if (plan && !state.freeSail && state.trafficRoll !== undefined && boat.phase === 1 && !boat.finished) {
+    // Skip a crossing whose leg has already been sailed; wait for one still to come.
+    while (plan.length && plan[0].leg < boat.leg) plan.shift();
+    const next = plan[0];
+    if (next && !state.pass && next.leg === boat.leg && legFraction(boat) >= next.at) {
+      plan.shift();
+      const distToMark = distance(boat.x, boat.z, markPoint(courseMark(boat)));
+      if (next.kind === "RiverCat" || distToMark >= 22) {
+        state.pass = drawnCrossing(boat, next.kind, state.trafficRoll, boat.leg * 4 + plan.length, distToMark);
+        state.lastPass = boat.leg;
+      }
+    }
+  } else if (!state.freeSail && boat.phase === 1 && boat.leg !== state.lastPass && !boat.finished) {
     if (state.trafficRoll === undefined) {
       // Old recordings retain their original crossings.
       const scheduled = boat.leg % 2 === 0 || (boat.leg === 1 && state.riverCat);
@@ -130,16 +260,7 @@ export function stepTraffic(state: RaceState, dt: number) {
             const kind: Pass["kind"] = ferry ? "RiverCat"
               : boat.leg === 0 ? "Speedboat"
               : trafficDraw(roll, boat.leg, 2) < 0.65 ? "Speedboat" : "Cruiser";
-            const side = ferry ? -1 : trafficDraw(roll, boat.leg, 3) < 0.5 ? 1 : -1;
-            const angle = ferry ? -90
-              : kind === "Speedboat" ? side * (56 + trafficDraw(roll, boat.leg, 4) * 24)
-              : side * (138 + trafficDraw(roll, boat.leg, 4) * 16);
-            const rawAhead = ferry ? 29 + trafficDraw(roll, boat.leg, 5) * 6 : 22 + trafficDraw(roll, boat.leg, 5) * 14;
-            const ahead = ferry ? rawAhead : Math.min(rawAhead, Math.max(20, distToMark - 6));
-            const speed = ferry ? 8
-              : kind === "Speedboat" ? 8 + trafficDraw(roll, boat.leg, 6) * 2.5
-              : 5.8 + trafficDraw(roll, boat.leg, 6) * 1.6;
-            state.pass = crossing(boat, { kind, ahead, angle, speed });
+            state.pass = drawnCrossing(boat, kind, roll, boat.leg, distToMark);
             state.lastPass = boat.leg;
           }
         }
@@ -152,6 +273,9 @@ export function stepTraffic(state: RaceState, dt: number) {
   const f = unit(pass.heading);
   pass.x += f.x * pass.speed * dt;
   pass.z += f.z * pass.speed * dt;
+  // Only the sailor can be run down. The rivals' pilots keep no lookout, and the traffic is sent across the
+  // sailor's course, so a rival in the way would be wrecked through no fault of her own.
+  if (state.wrecks && !boat.finished && runDown(pass, boat)) wreck(state, boat, pass);
   for (const b of [boat, ...state.rivals]) {
     b.trimPitch = 0;
     if (b.finished || b.recover > 0) continue;

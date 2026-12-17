@@ -1,6 +1,8 @@
 # Tom Tom
 
-Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Full river and Club races add a wing mark and a second trip to the top mark. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys.
+Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails two long straights, about 400 m up the river to the upriver mark and back down to the top mark, before the leg home. It takes about ten minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green arrow hangs over the line or buoy you are sailing for.
+
+Keep clear of the powerboats. One that runs you down throws your crew into the water and wrecks your Sabot, and your race is over. In free sailing the boatshed lends you a new boat.
 
 The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Watch the faint arrows on the boatshed map to see which way it blows. On the water, look for dark ripples in gusts and lighter, glassy patches in lulls.
 
@@ -42,6 +44,8 @@ The last five seconds count down in big numbers, with a pip for each. When you f
 | Boat handling | No capsize, no bumped buoy, and the boat flatter than 20° for 85% of the race. |
 
 Only a boat that finishes earns stars. The boatshed briefing shows your best for each course. Under the stars, the card gives your top speed and one tip from the coach for next time.
+
+After you finish, the rest of the fleet sails home at speed. Press **Time sheet** on the finish card for a simplified copy of the club's race time sheet: every boat's sail number, division, elapsed time and place, with the margins between the first three. The **Season** tab totals points for every race this sailor has finished, on the club's pointscore scale: 30 for first, 24, 19, 15 and so on down to 1 for 15th.
 
 On the north-up minimap, the white arrow shows your boat and the mint line points to the next mark. Keep orange buoys on your right. Any turn that leaves a buoy on your right counts, tight or wide; if you scrape it, go round once more. White wisps drift downwind just above the river. Longer, faster trails mean stronger wind.
 

@@ -78,7 +78,10 @@
     <section>
       <h2 id="brief-title">Boatshed briefing</h2>
       <div id="course-choice" role="group" aria-label="Choose your course">
-        <button id="sprint">Sprint</button><button id="river">Full river</button>
+        <button id="sprint">Sprint</button><button id="laps">River laps</button><button id="river">Full river</button>
+      </div>
+      <div id="lap-choice" role="group" aria-label="Sprint laps"><span>Laps</span>
+        <button data-laps="1">1</button><button data-laps="2">2</button><button data-laps="3">3</button>
       </div>
       <p id="route-order"></p>
       <label class="assist-choice">Difficulty
@@ -158,7 +161,7 @@
       <path id="needle" d="M29 31 L32 7 L35 31 Z" fill="#eb5925"/><circle cx="32" cy="31" r="4" fill="#063858"/>
     </svg><span class="label">kn</span><span class="value" id="speed">0.0</span></div>
     <div class="card" id="start-flags" hidden aria-label="Start flags">
-      <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true">9</span>Sabot flag</span>
+      <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true"><svg viewBox="0 0 23 15"><path d="M12 2V11L6 11Z M13 3L17 11H13Z M5 12.2H18L16.5 13.6H6.5Z"/></svg></span><span id="class-flag-name">Sabot 1-up flag</span></span>
       <span id="p-flag" hidden><span class="flag flag-p" aria-hidden="true"></span>P flag</span>
       <span id="x-flag" hidden><span class="flag flag-x" aria-hidden="true"></span>X flag</span>
     </div>
@@ -241,7 +244,7 @@
     <div class="card"><div class="trophy" aria-hidden="true">★</div><div id="podium" hidden aria-label="Race podium"></div><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
       <ul id="skill-stars" hidden></ul><p id="stars-best" hidden></p>
       <p id="logbook"></p><table id="series-table" hidden></table>
-      <button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
+      <button id="sheet-open" type="button">Time sheet</button><button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
   </div>
 
   <section id="review" aria-label="Race replay" hidden>
@@ -257,6 +260,26 @@
       </div>
     </div>
   </section>
+
+  <dialog id="timesheet" aria-labelledby="sheet-title">
+    <div class="sheet-pins" aria-hidden="true"></div>
+    <header>
+      <svg class="sheet-pennant" viewBox="0 0 60 44" aria-hidden="true"><path d="M6 4L10 42" stroke="#111" stroke-width="3"/><path d="M8 6C24 10 40 2 56 6C44 14 40 22 46 30C32 26 22 30 11 34Z" fill="#fff" stroke="#111" stroke-width="2"/><path d="M9 15C24 18 36 13 49 14C44 18 43 21 44 23C32 21 22 24 10 26Z" fill="#111"/></svg>
+      <h2 id="sheet-title">Lane Cove 12 Foot Sailing Skiff Club · Race time sheet</h2>
+    </header>
+    <div class="sheet-tabs" role="group" aria-label="Sheet"><button id="sheet-tab-race" type="button">This race</button><button id="sheet-tab-season" type="button">Season</button></div>
+    <section id="sheet-race-page">
+      <dl id="sheet-facts"></dl>
+      <div class="sheet-scroll"><table id="sheet-race"></table></div>
+      <div class="sheet-summary"><strong id="sheet-fastest-title">Fastest · Sabot 1 Up</strong><ol id="sheet-fastest"></ol><p id="sheet-won"></p></div>
+    </section>
+    <section id="sheet-season-page" hidden>
+      <h3>Season pointscore</h3>
+      <div class="sheet-scroll"><table id="sheet-season"></table></div>
+      <p id="sheet-season-note"></p>
+    </section>
+    <button id="sheet-close" type="button" class="primary">Done</button>
+  </dialog>
 
   <canvas id="confetti" aria-hidden="true"></canvas>
   <dialog id="river-dialog" aria-label="River skills ladder"></dialog>

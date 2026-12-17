@@ -9,7 +9,7 @@ import { rowingPose } from "../src/render/traffic";
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
 import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
-import { coursePoint, finishPin, lineCentre, markPoint, nearMark, RACE_MARKS, SPRINT, startLine, steadyWind } from "../src/sim/boat";
+import { coursePoint, finishPin, lineCentre, markPoint, nearMark, RACE_MARKS, RIVER_COURSE, SPRINT, startLine, steadyWind } from "../src/sim/boat";
 
 const manifestPath = "public/environment/lane-cove.json";
 const binPath = "public/environment/lane-cove.bin";
@@ -55,6 +55,31 @@ describe("baked river", () => {
           expect(data.ground(x, z), `ground ${radius} m from the course at ${bearing}°`).toBeLessThan(0);
         }
       }
+    }
+  });
+
+  it("keeps the full river course, its long straights included, and 80 m around it on open water", () => {
+    const turns = [lineCentre(), ...RIVER_COURSE.marks.map(markPoint), markPoint(RIVER_COURSE.marks[0]), lineCentre()];
+    const legs = turns.slice(1).flatMap((to, i) => {
+      const from = turns[i];
+      const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 5);
+      return Array.from({ length: steps + 1 }, (_, k) => ({
+        x: from.x + ((to.x - from.x) * k) / steps, z: from.z + ((to.z - from.z) * k) / steps,
+      }));
+    });
+    const course = [...RIVER_COURSE.marks.flatMap((mark) => [markPoint(mark), nearMark(mark, 5, 4), nearMark(mark, -12, -3.6)]), ...legs];
+    for (const point of course) {
+      for (let radius = 0; radius <= 80; radius += 10) {
+        for (let bearing = 0; bearing < 360; bearing += 15) {
+          const x = point.x + radius * Math.sin((bearing * Math.PI) / 180);
+          const z = point.z + radius * Math.cos((bearing * Math.PI) / 180);
+          expect(data.ground(x, z), `ground ${radius} m from (${point.x.toFixed(0)}, ${point.z.toFixed(0)}) at ${bearing}°`).toBeLessThan(0);
+        }
+      }
+    }
+    // The straights up the river and back pass between the moorings, well clear of every moored boat.
+    for (const yacht of manifest.yachts) {
+      for (const point of course) expect(Math.hypot(yacht.x - point.x, yacht.z - point.z)).toBeGreaterThan(50);
     }
   });
 

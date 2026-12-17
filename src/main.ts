@@ -8,7 +8,7 @@ import { Playback } from "./replay/playback";
 import { brief } from "./briefing";
 import { createConfetti } from "./celebrate";
 import { saveStars } from "./stars";
-import { finishLine, finishPin, resetToCourse, markPoint, PROTOTYPE_COURSE, SPRINT, steadyWind } from "./sim/boat";
+import { courseSave, finishLine, finishPin, resetToCourse, markPoint, PROTOTYPE_COURSE, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -27,20 +27,25 @@ import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
 import { toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
-import { cockpitAt, sailorModel } from "./render/sabot/sailor";
+import { cockpitAt, HAIR, sailorModel, type SailorLook } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
 import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
 import { createTraffic } from "./render/traffic";
+import { arrowTarget, createTargetArrow } from "./render/target-arrow";
+import { wreckView } from "./render/wreck";
+import { loadSeason, recordSeason, showTimeSheet } from "./timesheet";
 import { createSpray } from "./render/spray";
 import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
+import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, CLUB_RIVALS, createRace, racePlace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
+import { wreckAge, WRECK_SECONDS } from "./sim/wash";
 import { placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
@@ -106,6 +111,7 @@ world.scene.add(startRibbon, finishRibbon);
 const chase = new ChaseCamera(1);
 const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
 const traffic = createTraffic(world.scene);
+const targetArrow = createTargetArrow(world.scene);
 const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
@@ -215,11 +221,21 @@ function labelBoat(boat: FleetBoat) {
 }
 labelBoat(selected);
 
+/**
+ * Boys and girls are picked at random for the boats, afresh each race; a girl wears a ponytail. The sailor's own
+ * helm is left as the player.
+ */
+const randomLook = (): SailorLook => ({ ponytail: Math.random() < 0.5, hair: HAIR[Math.floor(Math.random() * HAIR.length)] });
+function pickSailors(view: BoatView, player: boolean) {
+  view.setLooks(player ? null : randomLook(), randomLook());
+}
+
 function showBoat(boat: FleetBoat, twoUp = race.assistance === "fun") {
   if (boat === ownDressed && !!views[0].crew === twoUp) return;
   ownDressed = boat;
   labelBoat(boat);
   const view = createBoatModel(fleetLivery(boat), quality, { player: true, twoUp });
+  pickSailors(view, true);
   world.scene.remove(views[0].group);
   views[0].dispose();
   views[0] = view;
@@ -242,6 +258,7 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   state.rivals.forEach((rival, i) => {
     const entry = rival.entry!;
     const view = createBoatModel(boats[i] ? fleetLivery(boats[i]) : { kind: "rival", number: entry.number, colour: entry.colour }, quality, { twoUp });
+    pickSailors(view, false);
     views.push(view);
     world.scene.add(view.group);
   });
@@ -278,8 +295,9 @@ const sailing = sailingOptions(assistance => {
   }
 }, freeWind => restart(undefined, { startMode: "learn", freeWind }));
 
-// Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish line.
-const bestKey = () => storageKey(race.boat.course === SPRINT ? "tom-tom-best-sprint-31" : "tom-tom-best-river-30");
+// Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish
+// line; each number of laps and the long river course keep their own.
+const bestKey = () => storageKey(courseSave(race.boat.course, "tom-tom-best-sprint-31", "tom-tom-best-river-30", "tom-tom-best-"));
 // Results refer to rival slots, which depend on the player's boat.
 const seriesKey = () => storageKey("tom-tom-club-series-river" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected)));
 function loadSeries() {
@@ -327,7 +345,9 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   practice = false;
   finishTick = Infinity;
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
-  raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random() };
+  raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
+    // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
+    runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -337,6 +357,8 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
       if (Number.isFinite(speed) && speed > 0) race.outing.peak = speed;
     } catch { /* Session only. */ }
   } else syncRivalViews(race);
+  // Scripted replays and art checks keep the boats as they were, so their pictures compare.
+  if (!script) views.forEach((view, i) => pickSailors(view, i === 0));
   poseSailed();
   coach = new CoachMemory();
   moments = new MomentLog(race);
@@ -529,7 +551,7 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, finishTime: race.boat.finishTime, events: recorded });
+    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, wrecks: race.wrecks, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!practice && !replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
@@ -543,6 +565,7 @@ function step() {
   // stepRace may have just ended the race (TypeScript can't see that mutation, hence the widening).
   if ((race.mode as RaceState["mode"]) === "finished" && !practice && !replaying) {
     recordFinish(race);
+    season = recordSeason(race);
     if (!race.series) return;
     clubSeries = race.series;
     try {
@@ -579,6 +602,7 @@ const guide = document.querySelector<HTMLElement>("#guide")!;
 const sailGuide = createSailGuide();
 const windArrows = createWindArrows(world.scene);
 const gulls = createGulls(world.scene);
+const fish = createFish(world.scene);
 world.environment.ready.then((data) => {
   onBank = (x, z) => data.ground(x, z) > -0.3;
   windArrows.setLand(onBank);
@@ -630,7 +654,8 @@ function frame(now: number) {
   else if (!docked) {
     // Club controls lock at the horn. Run out the fleet in a few seconds,
     // preserving every fixed step, placing and replay pose.
-    const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished;
+    // A wreck plays out in real time before the fleet is run out.
+    const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished && (wreckAge(race, race.boat) ?? Infinity) >= WRECK_SECONDS;
     accumulator += waiting ? Math.min(dt * 15, 0.25) : dt * timeScale;
   }
   // Even in fast-forward, cap work at 250 ms (15 ticks). Keep the fractional tick
@@ -664,9 +689,12 @@ function frame(now: number) {
     viewButton.setAttribute("aria-pressed", String(overhead));
     viewButton.textContent = viewLabel;
   }
+  // A wreck is watched from where she was struck, the camera turning to look the way the pieces are thrown.
+  const wreckAt = !preview && shown.boat.wreck ? (shown.tick - shown.boat.wreck.tick) * TICK : null;
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
-    chase.update(shown.boat, dt, rivals, docked || ladder.run ? 0 : shown.countdown);
+    chase.update(wreckAt === null ? shown.boat : { ...shown.boat, ...wreckView(shown.boat, wreckAt) },
+      dt, rivals, docked || ladder.run ? 0 : shown.countdown);
     if (overhead) {
       overheadUp = (ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from) + chase.viewOffset;
       overheadView(chase.camera, shown.boat, overheadUp);
@@ -689,6 +717,19 @@ function frame(now: number) {
         chase.camera.translateY(-0.67 * compact);
       }
     }
+    // Pull back and up to see the sailors fly, with a jolt as she is hit.
+    if (wreckAt !== null && !overhead && !debugCam) {
+      const pull = Math.min(1, wreckAt / 0.7);
+      chase.camera.translateZ(6 * pull);
+      chase.camera.translateY(2.2 * pull);
+      chase.camera.rotateX(-0.06 * pull);
+      if (!reducedMotion.matches && wreckAt < 1) {
+        const shake = 0.22 * (1 - wreckAt);
+        chase.camera.rotateZ(0.12 * shake * Math.sin(wreckAt * 71));
+        chase.camera.translateX(shake * Math.sin(wreckAt * 53));
+        chase.camera.translateY(shake * Math.sin(wreckAt * 61));
+      }
+    }
     const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
     debugView(debugCam, chase.camera, framed ?? shown.boat);
   }
@@ -696,6 +737,7 @@ function frame(now: number) {
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   const route = racing ? raceGuide(shown) : null;
   const line = route?.line;
+  targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime);
   startRibbon.visible = racing && shown.boat.phase === 0;
   finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
   if (finishRibbon.visible) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
@@ -756,6 +798,9 @@ function frame(now: number) {
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches);
+  // Now and then a fish leaps ahead of the boat. Not on the dock, in art checks or with reduced motion.
+  fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
+    (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3));
   sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);
@@ -836,6 +881,9 @@ function raceAgain() {
   else restart();
 }
 document.getElementById("again")!.addEventListener("click", raceAgain);
+// The club's time sheet for the race just finished, and the season's pointscore beside it.
+let season = loadSeason();
+document.getElementById("sheet-open")!.addEventListener("click", () => showTimeSheet(race, season));
 document.getElementById("watch")!.addEventListener("click", () => {
   // The replay opens back at the start line: the finish's paper should not fall over it.
   confetti.clear();
@@ -910,6 +958,14 @@ declare global {
         /** How far the top of the cap is below the underside of the boom, wherever the boom is. */
         boomBelow: number;
       } | null;
+      /** The leaping fish: how many leaps so far and whether one is in the air; `soon` brings the next one now. */
+      fish: { status: () => { jumps: number; leaping: boolean }; soon: () => void };
+      /** The arrow over what the sailor is sailing for: whether shown, and over where (sim metres). */
+      arrow: () => { visible: boolean; x: number; z: number };
+      /** Where the player's sailors are in the scene (sim x, z; height y), and the tops of their caps: for the wreck. */
+      thrown: () => { x: number; y: number; z: number; thrownOut: boolean; headY: number | null; visible: boolean }[];
+      /** Whether each boat's helm and crew wear a ponytail, as last dressed (0 = the player's boat). */
+      ponytails: () => { helm: boolean; crew: boolean | null }[];
       /** River scenery: whether it has loaded, and how much of it there is. */
       environment: () => { ready: boolean; time: string; sunAzimuth: number; sunElevation: number } & Record<string, number | string | boolean>;
       /** Draw calls and triangles in the last rendered frame (shadow pass included). */
@@ -980,6 +1036,14 @@ window.__tomtom = {
   captureAudio: sound.capture,
   boatMs: () => boatMs,
   renderMs: () => renderMs,
+  fish: { status: fish.status, soon: () => fish.soon(elapsed) },
+  arrow: () => ({ visible: targetArrow.group.visible, x: targetArrow.group.position.x, z: -targetArrow.group.position.z }),
+  thrown: () => [views[0].sailor, views[0].crew].filter(s => s !== null).map(s => {
+    const at = s.group.getWorldPosition(new Vector3());
+    const head = s.state?.headTop ? s.group.localToWorld(s.state.headTop.clone()) : null;
+    return { x: at.x, y: at.y, z: -at.z, thrownOut: s.group.parent !== views[0].rig, headY: head?.y ?? null, visible: s.group.visible };
+  }),
+  ponytails: () => views.map(view => ({ helm: view.sailor.hasPonytail, crew: view.crew ? view.crew.hasPonytail : null })),
   environment: () => ({
     ready: environmentReady, time: world.lighting.time, sunAzimuth: world.lighting.azimuth, sunElevation: world.lighting.elevation,
     ...world.environment.stats,

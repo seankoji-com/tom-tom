@@ -102,10 +102,13 @@ function fabric(base: string, shade: string, letter: string | null) {
     }
     if (letter) {
       ctx.fillStyle = "#1c1a18";
-      ctx.font = '900 120px "Helvetica Neue", Arial, sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(letter, x + 250, 285);
+      // The club's marks carry a black "LC" (Lane Cove), here above the buoy's number in the course.
+      ctx.font = '900 64px "Helvetica Neue", Arial, sans-serif';
+      ctx.fillText("LC", x + 250, 190);
+      ctx.font = '900 120px "Helvetica Neue", Arial, sans-serif';
+      ctx.fillText(letter, x + 250, 295);
     }
   }
   const texture = new CanvasTexture(canvas);
@@ -124,25 +127,48 @@ function inflatable(texture: CanvasTexture, height: number, segments: number) {
   return body;
 }
 
-/** The orange turning mark, 1.2 m tall. */
+/** The flag a Lane Cove River course mark flies: white, black and white in horizontal bars (sailing instructions 14.2). */
+function barFlag() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 48;
+  canvas.height = 36;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#f4f4ef";
+  ctx.fillRect(0, 0, 48, 36);
+  ctx.fillStyle = "#151515";
+  ctx.fillRect(0, 12, 48, 12);
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  return map;
+}
+let markFlag: CanvasTexture | null = null;
+
+/** A flag on a staff above a buoy `top` metres tall, so the buoy reads from a distance. */
+function flagStaff(group: Group, top: number, flag: { color?: number; map?: CanvasTexture }, size: [number, number]) {
+  const staff = new Mesh(new CylinderGeometry(0.012, 0.012, 0.9, 6), new MeshStandardMaterial({ color: 0x2c2c2c, roughness: 0.6 }));
+  staff.position.y = top + 0.4;
+  group.add(staff);
+  const cloth = new Mesh(new PlaneGeometry(...size), new MeshStandardMaterial({ ...flag, roughness: 0.8, side: DoubleSide }));
+  cloth.position.set(size[0] / 2 + 0.01, top + 0.85 - size[1] / 2, 0);
+  group.add(cloth);
+}
+
+/** The orange turning mark, 1.2 m tall, flying the river course's white-black-white flag. */
 export function turningMark(segments = 32, number = 1) {
   const group = new Group();
   group.add(inflatable(fabric("#cf3d06", "#9c2c03", String(number)), 1.2, segments));
+  flagStaff(group, 1.16, { map: markFlag ??= barFlag() }, [0.42, 0.3]);
   return group;
 }
 
-/** A yellow start-line buoy with a pennant staff so the line reads from a distance. */
-export function startBuoy(segments = 24) {
+/** Start and finish flags: the club starts on an orange flag and finishes on a blue one (sailing instructions 15.1, 18.1). */
+export const START_FLAG = 0xe8590c;
+export const FINISH_FLAG = 0x1f4fb4;
+
+/** A yellow line buoy with a flag on a staff so the line reads from a distance. */
+export function startBuoy(segments = 24, flag = START_FLAG) {
   const group = new Group();
   group.add(inflatable(fabric("#e0ae00", "#b08600", null), 0.8, segments));
-  const staff = new Mesh(new CylinderGeometry(0.012, 0.012, 0.9, 6), new MeshStandardMaterial({ color: 0x2c2c2c, roughness: 0.6 }));
-  staff.position.y = 0.8 + 0.4;
-  group.add(staff);
-  const pennant = new Mesh(
-    new PlaneGeometry(0.34, 0.22),
-    new MeshStandardMaterial({ color: 0xcf3d06, roughness: 0.8, side: DoubleSide }),
-  );
-  pennant.position.set(0.18, 1.52, 0);
-  group.add(pennant);
+  flagStaff(group, 0.8, { color: flag }, [0.34, 0.22]);
   return group;
 }
