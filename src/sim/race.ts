@@ -75,6 +75,11 @@ export interface RaceOptions {
   course?: Course;
   /** Override the difficulty’s weather for scripted races and physics tests. */
   gusts?: boolean;
+  /**
+   * A learn race sails on after the sailor finishes until the rest of the fleet is home (or the finish window
+   * closes), so every boat has a time for the time sheet. Without it, as in older recordings, it ends at her finish.
+   */
+  runOut?: boolean;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
@@ -95,6 +100,8 @@ interface Encounter extends MarkRoomLatch {
 export interface RaceState {
   assistance?: Assistance;
   freeSail?: boolean;
+  /** See RaceOptions.runOut. */
+  runOut?: boolean;
   highlights?: Highlights;
   outing?: { visited: number[]; peak: number; gust: boolean; index: number; course: { targets: Target[] } };
   mode: Mode;
@@ -187,7 +194,7 @@ function raceGusts(level: Assistance | undefined, course: Course, override: bool
   return enabled ? gustField(seed, wind) : null;
 }
 
-export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
+export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -216,7 +223,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
     for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
   }
   return {
-    mode: "sailing", assistance, freeSail: !!freeWind,
+    mode: "sailing", assistance, freeSail: !!freeWind, runOut,
     highlights: assistance && !freeWind ? new Highlights() : undefined,
     outing: freeWind ? { visited: [], peak: 0, gust: false, index: 0, course: { targets: [
       { kind: "gate", name: "First gate", x: 17, z: -11, heading: 120, halfWidth: 4 },
@@ -486,8 +493,13 @@ export function stepRace(state: RaceState, dt = TICK) {
       const progress = checkRaceProgress(sailing, beforeContact[i], 0);
       if (sailing === boat && progress) announce(state, progress, 2.4);
     });
-    // A wrecked boat is shown flying apart for a few seconds before her race is over.
-    if (boat.finished && (!boat.wreck || state.tick - boat.wreck.tick >= WRECK_SECONDS * TICK_RATE)) finishRace(state, boats);
+    // Once the sailor is home the rest of the fleet sails on, so the time sheet has their times, until every boat
+    // is in or the finish window closes. A wrecked boat is shown flying apart for a few seconds first.
+    if (boat.finished && (!boat.wreck || state.tick - boat.wreck.tick >= WRECK_SECONDS * TICK_RATE)) {
+      const home = boat.wreck ? (boat.wreck.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK : boat.finishTime ?? 0;
+      const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
+      if (!state.runOut || boats.every((sailing) => sailing.finished) || elapsed - home >= FINISH_WINDOW) finishRace(state, boats);
+    }
     return;
   }
   boats.forEach((sailing, i) => {

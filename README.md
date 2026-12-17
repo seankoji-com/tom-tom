@@ -45,6 +45,8 @@ The last five seconds count down in big numbers, with a pip for each. When you f
 
 Only a boat that finishes earns stars. The boatshed briefing shows your best for each course. Under the stars, the card gives your top speed and one tip from the coach for next time.
 
+After you finish, the rest of the fleet sails home at speed. Press **Time sheet** on the finish card for a simplified copy of the club's race time sheet: every boat's sail number, division, elapsed time and place, with the margins between the first three. The **Season** tab totals points for every race this sailor has finished, on the club's pointscore scale: 30 for first, 24, 19, 15 and so on down to 1 for 15th.
+
 On the north-up minimap, the white arrow shows your boat and the mint line points to the next mark. Keep orange buoys on your right. Any turn that leaves a buoy on your right counts, tight or wide; if you scrape it, go round once more. White wisps drift downwind just above the river. Longer, faster trails mean stronger wind.
 
 Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a wash star, listed under your skill stars on the finish card. You hear its engine, on the side it comes from, before the wash reaches you. A chime marks each buoy you round, and gulls circle and call over the river. Pause and choose **Course map** to check your position.

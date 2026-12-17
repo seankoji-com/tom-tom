@@ -1,4 +1,5 @@
 // The powerboat crash, the arrow over the next mark, boys and girls in the boats and the leaping fish.
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 const shot = (name: string, project: string) => `.artifacts/screens/${project}-${name}.png`;
@@ -68,6 +69,39 @@ test("a powerboat that runs the Sabot down wrecks her and ends the race", async 
   await expect.poll(() => page.evaluate(() => window.__tomtom.thrown()[0].inScene)).toBe(false);
   expect(await page.evaluate(() => window.__tomtom.state().boat.wreck)).toBeUndefined();
   expect(errors).toEqual([]);
+});
+
+test("the finish brings the fleet home and pins up a time sheet and the season's pointscore", async ({ page }, info) => {
+  // A season already under way (scripted replays like this one are not scored into it).
+  await page.addInitScript(() => localStorage.setItem("tom-tom-season-pointscore", JSON.stringify({ races: 2, boats: {
+    you: { sail: "7000", boat: "Tom Tom", mine: true, races: 2, wins: 1, points: 54 },
+    "1585:Adventure Time": { sail: "1585", boat: "Adventure Time", mine: false, races: 2, wins: 1, points: 49 },
+    "7014:Viper": { sail: "7014", boat: "Viper", mine: false, races: 2, wins: 0, points: 43 },
+  } })));
+  await page.goto("/?quality=" + info.project.name + "&timeScale=8");
+  await page.locator("#sail").click();
+  await page.locator("#brief-start").click();
+  const keys = JSON.parse(readFileSync("tests/fixtures/learn-script.json", "utf8"));
+  await page.evaluate(script => window.__tomtom.replay(script, { runOut: true }), keys);
+  await page.waitForFunction(() => window.__tomtom.state().boat.finished, undefined, { timeout: 200_000 });
+  await expect(page.locator("#bearing")).toHaveText("Fast-forwarding the fleet");
+  await expect(page.locator("#result")).toBeVisible({ timeout: 120_000 });
+  await page.locator("#sheet-open").click();
+  const sheet = page.locator("#timesheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator("#sheet-race tbody tr")).toHaveCount(4);
+  await expect(sheet.locator("#sheet-race tbody tr.mine th")).toContainText("(you)");
+  await expect(sheet.locator("#sheet-facts")).toContainText("Club course");
+  await expect(sheet.locator("#sheet-won")).toContainText("Won by");
+  await sheet.screenshot({ path: shot("timesheet", info.project.name) });
+  await page.locator("#sheet-tab-season").click();
+  await expect(sheet.locator("#sheet-season-page")).toBeVisible();
+  await expect(sheet.locator("#sheet-season tbody tr")).toHaveCount(3);
+  await expect(sheet.locator("#sheet-season tbody tr.mine")).toContainText("54");
+  await expect(sheet.locator("#sheet-season-note")).toContainText("2 races sailed");
+  await sheet.screenshot({ path: shot("timesheet-season", info.project.name) });
+  await page.locator("#sheet-close").click();
+  await expect(sheet).toBeHidden();
 });
 
 test("boys and girls are picked at random for the rival boats, girls with a ponytail", async ({ page }, info) => {

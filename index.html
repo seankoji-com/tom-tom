@@ -244,7 +244,7 @@
     <div class="card"><div class="trophy" aria-hidden="true">★</div><div id="podium" hidden aria-label="Race podium"></div><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
       <ul id="skill-stars" hidden></ul><p id="stars-best" hidden></p>
       <p id="logbook"></p><table id="series-table" hidden></table>
-      <button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
+      <button id="sheet-open" type="button">Time sheet</button><button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
   </div>
 
   <section id="review" aria-label="Race replay" hidden>
@@ -260,6 +260,26 @@
       </div>
     </div>
   </section>
+
+  <dialog id="timesheet" aria-labelledby="sheet-title">
+    <div class="sheet-pins" aria-hidden="true"></div>
+    <header>
+      <svg class="sheet-pennant" viewBox="0 0 60 44" aria-hidden="true"><path d="M6 4L10 42" stroke="#111" stroke-width="3"/><path d="M8 6C24 10 40 2 56 6C44 14 40 22 46 30C32 26 22 30 11 34Z" fill="#fff" stroke="#111" stroke-width="2"/><path d="M9 15C24 18 36 13 49 14C44 18 43 21 44 23C32 21 22 24 10 26Z" fill="#111"/></svg>
+      <h2 id="sheet-title">Lane Cove 12 Foot Sailing Skiff Club · Race time sheet</h2>
+    </header>
+    <div class="sheet-tabs" role="group" aria-label="Sheet"><button id="sheet-tab-race" type="button">This race</button><button id="sheet-tab-season" type="button">Season</button></div>
+    <section id="sheet-race-page">
+      <dl id="sheet-facts"></dl>
+      <div class="sheet-scroll"><table id="sheet-race"></table></div>
+      <div class="sheet-summary"><strong id="sheet-fastest-title">Fastest · Sabot 1 Up</strong><ol id="sheet-fastest"></ol><p id="sheet-won"></p></div>
+    </section>
+    <section id="sheet-season-page" hidden>
+      <h3>Season pointscore</h3>
+      <div class="sheet-scroll"><table id="sheet-season"></table></div>
+      <p id="sheet-season-note"></p>
+    </section>
+    <button id="sheet-close" type="button" class="primary">Done</button>
+  </dialog>
 
   <canvas id="confetti" aria-hidden="true"></canvas>
   <dialog id="river-dialog" aria-label="River skills ladder"></dialog>
