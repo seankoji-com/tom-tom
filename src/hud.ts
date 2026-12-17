@@ -385,8 +385,13 @@ export function syncHud(
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : "";
   } else if (practice) setText(byId("stage-label"), "Practice");
   const reminder = !challenge && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) : "";
-  if (reminder) tip = reminder;
-  message.classList.toggle("mark-hit", !!reminder);
+  if (reminder) {
+    setText(byId("stage-label"), "Round again");
+    // Keep the instruction in the stage card while traffic or recovery needs the message.
+    const washing = state.pass || (state.washFeedback && boat.time < state.washFeedback.until);
+    if (!tip || tip.includes("round it again") || (!washing && state.announcementTime <= 0)) tip = reminder;
+  }
+  message.classList.toggle("mark-hit", !!reminder && tip === reminder);
   if (coached) syncLessonPanels(state, coached);
   message.classList.toggle("cheer", /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;

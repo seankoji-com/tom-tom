@@ -52,6 +52,11 @@ export const tackLesson: Challenge = {
     ];
     return {
       targets: [], buoy, steps, overheadUp: "wind",
+      // Hold the bow into the wind for the luff demonstration only. On the real tack
+      // the sailor keeps control of the helm all the way through the wind.
+      drive(i, { input }) {
+        return i === 0 && offWind() < 2 ? { ...input, center: true } : input;
+      },
       goal: i => i >= 1 ? buoy : undefined,
       hint(i) {
         if (i === 3 && lowSide > 45) return `You're on the low side! Tap ${across} to move across.`;
