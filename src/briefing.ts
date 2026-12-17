@@ -1,4 +1,4 @@
-import { coursePoint, lapCourse, lineCentre, markPoint, roundings, SPRINT, startLine, waitingHeading, waitingPosition, type Course, type Wind } from "./sim/boat";
+import { coursePoint, finishLine, lapCourse, lineCentre, lineEnds, markPoint, roundings, SPRINT, startLine, waitingHeading, waitingPosition, type Course, type Wind } from "./sim/boat";
 import { bearingText, compassPoint, type Point } from "./sim/math";
 import { CLUB_LAPS, LEARN_LAPS, type RaceState } from "./sim/race";
 import { bestStars, RACE_STARS, starLine } from "./stars";
@@ -46,6 +46,9 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
   const project = ({ x, z }: Point) => short ? [48 + 4.8 * x, 132 - 4.8 * z] : [140 + 3.03 * x, 151 - 3.03 * z];
   const gate = project(lineCentre());
   const pins = [-1, 1].map(side => project(coursePoint(startLine.along, side * startLine.halfWidth)));
+  // A course with a finish line of its own (the sprint) draws it apart from the start line.
+  const finishPins = course.finish ? lineEnds(course.finish).map(project) : null;
+  const home = project(finishLine(course).centre);
   const marks = course.marks.map(m => project(markPoint(m)));
   const visits = Array.from({ length: roundings(course) }, (_, i) => i % marks.length);
   const order = visits.map(i => i + 1).join(" → ");
@@ -53,7 +56,7 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
   byId("route-order").textContent = race ? race.boat.phase === 2 ? "Next up, the finish!" :
     race.boat.phase === 0 ? "First, cross the start line." : `Next up, buoy ${visits[race.boat.leg] + 1}.`
     : `Start → ${order} → Finish`;
-  const route = [gate, ...visits.map(i => marks[i]), gate];
+  const route = [gate, ...visits.map(i => marks[i]), home];
   const legs = route.slice(1).map(([x, y], i) => {
     const [a, b] = route[i];
     // Separate the outward and homeward tracks on the full course.
@@ -83,8 +86,10 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
       <path d="M456 13L445 45 456 39 467 45Z" fill="#fffef7"/><text x="456" y="68">N</text>
       ${legs.join("")}
       <path d="M${pins[0]} L${pins[1]}" stroke="#ffdf55" stroke-width="4" stroke-dasharray="6 4"/>
-      ${pins.map(([x,y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#ffdf55" stroke="#fff" stroke-width="3"/>`).join("")}
-      <text x="${gate[0]}" y="${gate[1]+(short ? -50 : 65)}">Start / Finish</text>
+      ${finishPins ? `<path d="M${finishPins[0]} L${finishPins[1]}" stroke="#fffef7" stroke-width="4" stroke-dasharray="6 4"/>` : ""}
+      ${[...pins, ...finishPins ?? []].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#ffdf55" stroke="#fff" stroke-width="3"/>`).join("")}
+      <text x="${gate[0]}" y="${gate[1]+(short ? -50 : 65)}">${finishPins ? "Start" : "Start / Finish"}</text>
+      ${finishPins ? `<text x="${home[0] - 28}" y="${home[1] + 50}">Finish</text>` : ""}
       ${marks.map(([x,y], i) => `<g transform="translate(${x} ${y})">
         <circle r="21" fill="#e54d15" stroke="#fff" stroke-width="4"/>
         <text y="9" font-size="28">${i+1}</text>

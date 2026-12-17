@@ -1,6 +1,6 @@
 # Tom Tom
 
-Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks. Full river and Club races add a wing mark and a second trip to the top mark. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys.
+Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Full river and Club races add a wing mark and a second trip to the top mark. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys.
 
 The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Watch the faint arrows on the boatshed map to see which way it blows. On the water, look for dark ripples in gusts and lighter, glassy patches in lulls.
 

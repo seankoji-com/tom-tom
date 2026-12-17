@@ -2,7 +2,7 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  bestSeat, sheetForWind, checkRaceProgress, coursePoint, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
+  bestSeat, sheetForWind, checkRaceProgress, coursePoint, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Seats, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, TOM_TOM, type FleetBoat } from "./fleet";
@@ -224,6 +224,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
     buoys: !buoyContacts || course === PROTOTYPE_COURSE ? [] : [
       ...[-1, 1].map(side => ({ ...coursePoint(startLine.along, side * startLine.halfWidth), radius: 0.315 })),
       ...course.marks.map(mark => ({ ...markPoint(mark), radius: 0.475 })),
+      ...[finishPin(course)].filter((pin) => pin !== null).map((pin) => ({ ...pin, radius: 0.315 })),
     ],
     held: new Set(),
     announcement: "",
@@ -524,8 +525,9 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
     if (spacing > 2.55) pair.contacting = false;
   }
   for (const boat of boats) {
-    // The two small floating start pins yield to the hull. The moored turning marks deflect it.
-    state.buoys.forEach((buoy, i) => checkBuoy(boat, buoy, buoy.radius, i, state.tick, i < 2));
+    // The small floating line pins (the start line's two, and a finish line's own after the marks) yield to the hull.
+    // The moored turning marks deflect it.
+    state.buoys.forEach((buoy, i) => checkBuoy(boat, buoy, buoy.radius, i, state.tick, i < 2 || i >= 2 + boat.course.marks.length));
     const reaction = boat.impact;
     if (reaction?.glareAt && state.tick - reaction.tick < 2 * TICK_RATE) {
       reaction.glareAt.x = state.boat.x;

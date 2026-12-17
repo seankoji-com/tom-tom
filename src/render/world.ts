@@ -139,5 +139,7 @@ function addMarks(scene: Scene, quality: Quality) {
     const mark = markPoint(course);
     place(turningMark(segments, i + 1), mark.x, mark.z, 3.1 + 2.3 * i);
   });
+  // The far end of a course's own finish line (finishPin), last: main.ts places and shows it for the course.
+  place(startBuoy(segments), boat.x, boat.z, 5.3);
   return bobs;
 }

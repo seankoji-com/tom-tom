@@ -9,7 +9,7 @@ import { rowingPose } from "../src/render/traffic";
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
 import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
-import { coursePoint, lineCentre, markPoint, nearMark, RACE_MARKS, startLine, steadyWind } from "../src/sim/boat";
+import { coursePoint, finishPin, lineCentre, markPoint, nearMark, RACE_MARKS, SPRINT, startLine, steadyWind } from "../src/sim/boat";
 
 const manifestPath = "public/environment/lane-cove.json";
 const binPath = "public/environment/lane-cove.bin";
@@ -41,6 +41,8 @@ describe("baked river", () => {
       coursePoint(0, 0),
       coursePoint(startLine.along, -startLine.halfWidth),
       coursePoint(startLine.along, startLine.halfWidth),
+      // The sprint's own finish buoy.
+      finishPin(SPRINT)!,
       // Every orange mark, and the water each is rounded in.
       ...RACE_MARKS.flatMap((mark) => [markPoint(mark), nearMark(mark, 5, 4), nearMark(mark, -12, -3.6)]),
       ...legs,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { roundings, coursePosition, lineCentre, rivalInput, startLine, steerToHeading, type Boat } from "../src/sim/boat";
+import { roundings, coursePosition, finishLine, lineCentre, rivalInput, startLine, steerToHeading, type Boat } from "../src/sim/boat";
 import { bearingTo } from "../src/sim/math";
 import { FLEET, TOM_TOM } from "../src/sim/fleet";
 import {
@@ -14,8 +14,8 @@ it("runs all the roundings shown on the course cards", () => {
 
 const RIVAL = FLEET.find((boat) => boat.name === "Firebolter")!;
 
-/** The rival autopilot steers the rounding gates and trims; on the leg home it aims for the middle of the line. */
-const pilot = (boat: Boat) => boat.phase === 2 ? steerToHeading(boat, bearingTo(boat.x, boat.z, lineCentre())) : rivalInput(boat);
+/** The rival autopilot steers the rounding gates and trims; on the leg home it aims for the middle of the finish line. */
+const pilot = (boat: Boat) => boat.phase === 2 ? steerToHeading(boat, bearingTo(boat.x, boat.z, finishLine(boat.course).centre)) : rivalInput(boat);
 
 function sail(race: CouchRace, maxSeconds = 600, each?: () => void) {
   while (race.status !== "finished" && race.tick < maxSeconds * TICK_RATE) {

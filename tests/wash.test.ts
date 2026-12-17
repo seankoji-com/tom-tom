@@ -41,7 +41,8 @@ it("sails the sprint on keyboard inputs, crosses two wakes and finishes without 
     moments.observe(state);
   }
   expect(state.mode).toBe("finished");
-  expect(state.rivals.every(b => b.phase === 2)).toBe(true);
+  // The sprint's leg home is short: the last of the fleet can still be at the bottom mark when she finishes.
+  expect(state.rivals.every(b => b.leg >= roundings(SPRINT) - 1)).toBe(true);
   expect(state.cleanCrossings).toBe(2);
   expect(moments.list().map(m => m.label).filter(label => /mark|wash/.test(label))).toEqual([
     "Speedboat wash", "Top mark", "Reach mark", "Cruiser wash", "Bottom mark",

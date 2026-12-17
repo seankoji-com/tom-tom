@@ -45,7 +45,42 @@ export interface Course {
   laps: number;
   /** Finish after the entire last circuit instead of returning to mark one. */
   fullCircuit?: boolean;
+  /** A finish line of its own, square to the leg home. Without one, boats finish back through the start line. */
+  finish?: RaceLine;
 }
+
+/** A line between two buoys that boats sail across: where its middle is, which way they cross it, how long it is. */
+export interface RaceLine {
+  centre: Point;
+  heading: number;
+  halfWidth: number;
+}
+
+/** A position measured from a line: `past` metres beyond it the way boats cross it, `across` to their starboard. */
+export function fromLine(line: RaceLine, point: Point) {
+  const forward = unit(line.heading);
+  const dx = point.x - line.centre.x, dz = point.z - line.centre.z;
+  return { past: dx * forward.x + dz * forward.z, across: dx * forward.z - dz * forward.x };
+}
+
+/** The point `past` and `across` of a line, measured as in fromLine. */
+export function linePoint(line: RaceLine, past: number, across = 0): Point {
+  const forward = unit(line.heading);
+  return { x: line.centre.x + forward.x * past + forward.z * across, z: line.centre.z + forward.z * past - forward.x * across };
+}
+
+/** A line's two buoys: on the port hand crossing it, then on the starboard hand. */
+export const lineEnds = (line: RaceLine): [Point, Point] => [linePoint(line, 0, -line.halfWidth), linePoint(line, 0, line.halfWidth)];
+
+/**
+ * The buoy a course's own finish line adds to the water: its port-hand end. Its starboard-hand end is the start
+ * line's committee-boat buoy. Null for a course that finishes through the start line.
+ */
+export const finishPin = (course: Course): Point | null => course.finish ? lineEnds(course.finish)[0] : null;
+
+/** The line a course finishes through: its own, or the start line sailed back in across. */
+export const finishLine = (course: Course): RaceLine =>
+  course.finish ?? { centre: lineCentre(), heading: wrap(courseHeading + 180), halfWidth: startLine.halfWidth };
 /** The 2D prototype's course: out round the one orange mark and back. Its rounding is the prototype's, unchanged. */
 export const PROTOTYPE_COURSE: Course = { marks: [{ name: "orange mark", along: markAlong, across: markAcross, facing: 1 }], laps: 1 };
 
@@ -66,7 +101,11 @@ export const REACH_MARK = riverMark("reach mark", 85.1, -19.4, 150);
 export const BOTTOM_MARK = riverMark("bottom mark", 29.4, -69.6, 228);
 export const WING_MARK = riverMark("wing mark", -26.7, -9.4, 317);
 export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, REACH_MARK, BOTTOM_MARK, WING_MARK];
-/** A shorter triangle with a direct first reach, a downwind leg and a close reach home. */
+/**
+ * A shorter triangle with a direct first reach, a downwind leg and a reach home. The leg home comes up from the
+ * bottom mark at 315°, almost along the start line (which faces 085°), so the sprint finishes through a line of
+ * its own: from the start line's committee-boat end to a finish buoy 15 m south-west of it, square to that leg.
+ */
 export const SPRINT: Course = {
   laps: 1, fullCircuit: true,
   marks: [
@@ -74,7 +113,14 @@ export const SPRINT: Course = {
     riverMark("reach mark", 75, -30, 139),
     riverMark("bottom mark", 43, -48, 241),
   ],
+  finish: lineFromStarboardEnd(coursePoint(startLine.along, startLine.halfWidth), 315.5, startLine.halfWidth),
 };
+
+/** A line crossed on `heading` whose starboard-hand buoy is `end`. */
+function lineFromStarboardEnd(end: Point, heading: number, halfWidth: number): RaceLine {
+  const toPort = unit(heading - 90);
+  return { centre: { x: end.x + toPort.x * halfWidth, z: end.z + toPort.z * halfWidth }, heading, halfWidth };
+}
 /** Laps of the river course. */
 export const lapCourse = (laps: number): Course => ({ marks: RACE_MARKS, laps });
 /** The middle of the start and finish line. */
@@ -132,8 +178,9 @@ export const offAxis = (course: Course) => course.marks.some((mark) => mark.appr
 export const headingTo = (mark: CourseMark) =>
   mark.approach ?? wrap(courseHeading + ((mark.facing ?? 1) === 1 ? 0 : 180));
 /** The bow heading boats sail home to the finish after rounding a mark. */
-export const headingFrom = (mark: CourseMark) =>
-  mark.approach === undefined ? wrap(courseHeading + ((mark.facing ?? 1) === 1 ? 180 : 0)) : bearingTo(...xz(markPoint(mark)), lineCentre());
+export const headingFrom = (mark: CourseMark, course?: Course) =>
+  mark.approach === undefined ? wrap(courseHeading + ((mark.facing ?? 1) === 1 ? 180 : 0))
+    : bearingTo(...xz(markPoint(mark)), course ? finishLine(course).centre : lineCentre());
 const xz = (point: Point) => [point.x, point.z] as const;
 
 /** A heading the boat can sail: one pointing closer than `closest` to the wind is turned out to close-hauled. */
@@ -292,7 +339,10 @@ export function makeBoat(entry: RivalEntry | null = null, course: Course = PROTO
 
 export function raceTarget(boat: Boat): Point {
   if (boat.phase === 0) return coursePoint(startLine.along + 2, boat.lane);
-  if (boat.phase === 2) return coursePoint(startLine.along - 2, clamp(boat.lane + 3, -5.5, 5.5));
+  if (boat.phase === 2) {
+    const spread = clamp(boat.lane + 3, -5.5, 5.5);
+    return boat.course.finish ? linePoint(boat.course.finish, 2, spread) : coursePoint(startLine.along - 2, spread);
+  }
   const offset = boat.entry ? boat.lane * 0.1 : 0;
   const mark = courseMark(boat);
   if (boat.roundStep === 0) return nearMark(mark, -3, -3.6 + offset);
@@ -348,6 +398,19 @@ export function followMark(boat: Boat): boolean {
 
 export function checkRaceProgress(boat: Boat, before: { along: number; across: number }, dt: number): string {
   const after = coursePosition(boat);
+  const { finish } = boat.course;
+  if (finish && boat.phase === 2) {
+    const from = fromLine(finish, coursePoint(before.along, before.across)), to = fromLine(finish, boat);
+    if (from.past < 0 && to.past >= 0) {
+      const fraction = -from.past / (to.past - from.past);
+      if (Math.abs(mix(from.across, to.across, fraction)) > finish.halfWidth)
+        return "You missed the finish line. Cross between the two finish buoys.";
+      boat.finished = true;
+      boat.finishTime = boat.time - dt * (1 - fraction);
+      return "Finished!";
+    }
+    return "";
+  }
   const crossedOut = before.along < startLine.along && after.along >= startLine.along;
   const crossedIn = before.along > startLine.along && after.along <= startLine.along;
   if (crossedOut || crossedIn) {
@@ -385,7 +448,9 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
   // The three gates are the prototype's rounding, and the line the fleet's pilots steer. A sailor who leaves the
   // mark to starboard any other way has rounded it too: she is past the line ahead of the mark, having gone round
   // the right way, and as clear to its far side as the last gate asks. A boat that went round it the wrong way is
-  // not through the gates until she has unwound that, whichever side she is on now.
+  // not through the gates until she has unwound that, whichever side she is on now. A turn of about 180° (home
+  // from the last top mark) need never take her that far to its starboard side: once she has come round past its
+  // starboard beam she has rounded it, however close she stays or whichever way she then heads.
   const unwound = !free || boat.markAngle! > -Math.PI;
   const gates = unwound && near && boat.roundStep === 2 && ahead > 1.6 && abeam > 1.7;
   // A boat through the first two gates that swings wide of the last one is left to it while she is still coming
@@ -393,7 +458,7 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
   // goes straight on; one that swings out and then turns back in is scored by the gate, later, as it always was.
   const from = fromMark(mark, before.along, before.across);
   const comingIn = boat.roundStep === 2 && ahead > 1.6 && markDistance < Math.hypot(from.ahead, from.abeam);
-  const round = free && !boat.markScraped && boat.markAngle! > 0 && abeam > 1.7 && !comingIn;
+  const round = free && !boat.markScraped && boat.markAngle! > 0 && (abeam > 1.7 || boat.markAngle! > Math.PI / 2) && !comingIn;
   if (unwound && near && boat.roundStep === 0 && ahead >= -5 && ahead <= 0 && abeam < -1.45) {
     boat.roundStep = 1;
   } else if (near && boat.roundStep === 1 && ahead > 2.5 && abeam < 0.6) {
@@ -405,7 +470,7 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
     boat.leg += 1;
     if (boat.leg >= roundings(boat.course)) {
       boat.phase = 2;
-      return "Mark rounded. Finish through the start line.";
+      return boat.course.finish ? "Mark rounded. Sail home through the finish line." : "Mark rounded. Finish through the start line.";
     }
     boat.roundStep = 0;
     return nextMarkCall(boat);
@@ -436,7 +501,7 @@ export function raceProgress(boat: Boat) {
   }
   if (offAxis(boat.course)) {
     // Home from the last mark: how far along the line from the mark to the middle of the finish.
-    const from = markPoint(mark), to = lineCentre();
+    const from = markPoint(mark), to = finishLine(boat.course).centre;
     const leg = Math.max(1, distance(from.x, from.z, to));
     return 1 + total + 0.98 * clamp(((boat.x - from.x) * (to.x - from.x) + (boat.z - from.z) * (to.z - from.z)) / (leg * leg), 0, 1);
   }
@@ -455,7 +520,7 @@ export function strayDistance(boat: Boat) {
   const mark = courseMark(boat);
   const from = boat.phase === 2 ? markPoint(mark)
     : boat.leg === 0 ? lineCentre() : markPoint(marks[(boat.leg - 1) % marks.length]);
-  const to = boat.phase === 2 ? lineCentre() : markPoint(mark);
+  const to = boat.phase === 2 ? finishLine(boat.course).centre : markPoint(mark);
   const dx = to.x - from.x, dz = to.z - from.z;
   const t = clamp(((boat.x - from.x) * dx + (boat.z - from.z) * dz) / Math.max(1e-9, dx * dx + dz * dz), 0, 1);
   return Math.min(distance(boat.x, boat.z, target), Math.hypot(boat.x - from.x - t * dx, boat.z - from.z - t * dz));
@@ -493,7 +558,7 @@ export function resetHeading(boat: Pick<Boat, "phase" | "course" | "leg" | "roun
   if (boat.phase === 0) return courseHeading;
   if (boat.phase === 1 && boat.roundStep > 0) return boat.heading;
   const mark = courseMark(boat);
-  const heading = boat.phase === 2 ? headingFrom(mark) : headingTo(mark);
+  const heading = boat.phase === 2 ? headingFrom(mark, boat.course) : headingTo(mark);
   // A river leg can lead up into the wind: set the boat close-hauled toward it rather than in irons.
   return offAxis(boat.course) && boat.from !== undefined ? sailable(heading, boat.from) : heading;
 }
@@ -525,7 +590,7 @@ export function resetToCourse(boat: Boat) {
   // She is lifted back before her mark, so her turn round it starts again from there.
   boat.markAngle = undefined;
   boat.markScraped = false;
-  const home = lineCentre(), at = markPoint(mark);
+  const home = finishLine(boat.course).centre, at = markPoint(mark);
   const reset =
     boat.phase === 0
       ? coursePoint(0, boat.lane)

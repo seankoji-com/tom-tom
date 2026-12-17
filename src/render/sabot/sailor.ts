@@ -13,7 +13,7 @@ import { TICK, TICK_RATE } from "../../sim/race";
 import { BOOM_LEN, BOOM_Y, EXTENSION_LEN, ease, lerp, MAST_Z, SEAT_Z, smoothstep } from "./dims";
 import { beam, Bucket, floorAt, sheer, stationAt, THWART_AFT_Z, THWART_TOP } from "./hull";
 import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
-import { glare, HELM_CROSSING, type Cockpit } from "./sailor-pose";
+import { glare, HELM_CROSSING, HIP_ABOVE_SEAT, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
 
 export type { SailorKit } from "./sailor-asset";
@@ -87,6 +87,8 @@ export function cockpitFor(seat: Seat): (fore: number) => Cockpit {
       cockpit.holdZ = THWART_AFT_Z - 0.02;
       cockpit.swimZ = z + 0.06;
       cockpit.follows = TWO_UP_HELM_FOLLOWS;
+      // Sitting further aft, its thighs lie higher over the rail: its hips sit lower to rest on it.
+      cockpit.hipAboveSeat = HIP_ABOVE_SEAT - 0.009;
       return cockpit;
     }
     // The crew crosses crouched behind the thwart with its back folded forward over it, so its hips are

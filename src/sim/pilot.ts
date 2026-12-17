@@ -1,5 +1,5 @@
 import {
-  courseHeading, courseMark, coursePoint, coursePosition, fromMark, headingTo, nearMark, raceProgress, raceTarget, startLine,
+  courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, linePoint, headingTo, nearMark, raceProgress, raceTarget, startLine,
   steerToHeading, waitingHeading, type Boat, type BoatInput,
 } from "./boat";
 import { bearingTo, clamp, difference, unit, type Point } from "./math";
@@ -78,9 +78,16 @@ export function clubTarget(boat: Boat, recalled: boolean, countdown: number) {
   if (boat.phase === 2) {
     // Back on the course side of the line after missing it (or crossing during a penalty), sail on out until
     // there is room to turn: turning back any sooner swings the boat wide, outside the line's end, again and again.
-    const goingOut = Math.abs(difference(boat.heading, courseHeading)) < 70;
-    if (along <= startLine.along || along < startLine.along + 5 && goingOut)
-      return coursePoint(startLine.along + 8, clamp(boat.lane + 3, -3, 3));
+    const { finish } = boat.course;
+    if (finish) {
+      const { past } = fromLine(finish, boat);
+      const goingBack = Math.abs(difference(boat.heading, finish.heading + 180)) < 70;
+      if (past >= 0 || past > -5 && goingBack) return linePoint(finish, -8, clamp(boat.lane + 3, -3, 3));
+    } else {
+      const goingOut = Math.abs(difference(boat.heading, courseHeading)) < 70;
+      if (along <= startLine.along || along < startLine.along + 5 && goingOut)
+        return coursePoint(startLine.along + 8, clamp(boat.lane + 3, -3, 3));
+    }
   }
   if (boat.phase === 1) return roundingTarget(boat);
   return raceTarget(boat);
@@ -92,6 +99,18 @@ export function raceGuide({ boat, sailors, countdown }: RaceState) {
   const target = clubTarget(boat, sailors[0].recalled, countdown);
   if (boat.phase === 1) return { target, line: "" };
   const finishing = boat.phase === 2;
+  const { finish } = boat.course;
+  if (finishing && finish) {
+    // The same, measured across the course's own finish line.
+    if (fromLine(finish, target).past < 0) return { target, line: "Return" };
+    const { past, across } = fromLine(finish, boat);
+    const forward = unit(finish.heading), heading = unit(boat.heading);
+    const closing = heading.x * forward.x + heading.z * forward.z;
+    const distance = -past / closing;
+    const intercept = across + distance * (heading.x * forward.z - heading.z * forward.x);
+    const onTrack = closing > 0 && distance > 0 && distance < 12 && Math.abs(intercept) < finish.halfWidth - 0.65;
+    return { target: linePoint(finish, 0, onTrack ? intercept : fromLine(finish, target).across), line: "Finish" };
+  }
   const intent = coursePosition(target);
   if (finishing ? intent.along > startLine.along : intent.along < startLine.along)
     return { target, line: "Return" };

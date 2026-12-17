@@ -72,7 +72,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "g") toggle();
   });
   function reset(course?: Course) {
-    const next = storageKey(course === SPRINT ? "tom-tom-ghost-sprint-15-v9" : "tom-tom-ghost-v9");
+    const next = storageKey(course === SPRINT ? "tom-tom-ghost-sprint-15-v10" : "tom-tom-ghost-v9");
     if (!best || key !== next) best = loadBest(undefined, next);
     key = next;
     if (view) view.group.visible = false;
