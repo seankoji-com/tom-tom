@@ -1,3 +1,4 @@
+import type { Assistance } from "./sim/race";
 // Wind clock: the points-of-sail diagram sailors learn on, drawn live in the HUD.
 // The bow stays up; the orange wedge is the no-go zone; the boat sits at its
 // real angle to the wind, with the actual and ideal boom angles.
@@ -326,7 +327,7 @@ export function createWindClock(host: HTMLElement) {
     }
     return pose;
   };
-  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat)) => {
+  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance) => {
     const knots = Math.round(boat.wind * 10) / 10;
     const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
     const fore = Math.round(boat.fore * 50) / 50;
@@ -405,7 +406,7 @@ export function createWindClock(host: HTMLElement) {
         ? ""
         : Math.abs(off) <= 43
           ? "Bear away"
-          : balance.hint,
+          : assistance ? "Auto balance" : balance.hint,
     );
     set(
       trimHint,
@@ -413,7 +414,7 @@ export function createWindClock(host: HTMLElement) {
         ? ""
         : Math.abs(off) <= 43
           ? "Bear away"
-          : Math.abs(pose.boomDeg) > Math.abs(pose.idealBoomDeg)
+          : assistance === "fun" ? "Crew trimming" : Math.abs(pose.boomDeg) > Math.abs(pose.idealBoomDeg)
             ? "↑ Sheet in"
             : "↓ Ease",
     );

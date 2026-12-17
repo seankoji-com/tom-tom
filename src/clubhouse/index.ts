@@ -46,12 +46,10 @@ function pennant(index: number) {
 }
 
 function decorate() {
-  const original = document.querySelector<SVGPathElement>("#dock-profile > path:first-child");
-  if (!original) return;
-  document.querySelector("#club-pennant")?.remove();
-  original.style.display = book.flag ? "none" : "";
-  if (book.flag) original.insertAdjacentHTML("afterend",
-    `<g id="club-pennant" transform="translate(137 6) scale(1.4 1)">${pennant(book.flag)}</g>`);
+  const flag = document.querySelector("#dock-pennant");
+  if (!flag) return;
+  flag.toggleAttribute("hidden", !book.flag);
+  flag.innerHTML = book.flag ? `<g id="club-pennant">${pennant(book.flag)}</g>` : "";
 }
 
 function label(boat: FleetBoat) {

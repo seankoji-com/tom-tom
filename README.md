@@ -21,6 +21,14 @@ Open the address Vite prints (usually http://localhost:5173).
 
 Select **Change boat** on the start screen to try the club’s Sabots. Pick one from the list or use the arrows, then press **Pick this boat**. The game remembers your choice in this browser. Each boat handles the same way. Your stars and best time carry over, and each boat keeps its own club series. The default is Tom Tom (sail 7000, hull 9).
 
+Choose a difficulty on the home screen. You can change it in the race briefing or while paused.
+
+- **Easy** (2-up) lets you steer with the tiller while your crew trims the sail.
+- **Normal** (1-up) gives you the tiller and mainsheet in steady wind.
+- **Hard** (1-up) adds small wind shifts and moving patches of stronger and lighter wind. Watch the white trails to spot gusts and lulls.
+
+In races and free sailing, the boat balances automatically and adjusts the centreboard. Release the steering keys to straighten the rudder.
+
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
 **Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 15 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
@@ -41,11 +49,9 @@ Keep the sheet marker in the green band to fill the sail. The orange part of the
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. You can also start a club series straight from the dock. Each sailor has a separate scorebook in this browser. Choose a sailor in the clubhouse before racing. Finish three series in the same boat for a season cup.
 
-**Free sail** lets you choose a breeze and explore without a clock. Find four buoys in any order, catch gusts and cross the wash. For a local race with a friend, choose the two-player game. Share a keyboard, use controllers or take turns against a ghost.
+**Free sail** lets you choose a breeze and explore without a clock. Find four buoys in any order, cross the wash and catch gusts on Hard. For a local race with a friend, choose the two-player game. Share a keyboard, use controllers or take turns against a ghost.
 
-In the race briefing, **Have fun** handles sail trim, weight and board for you. **Club sailor** leaves them to you. Both straighten the helm when you release the steering keys. In **Expert**, centre the rudder yourself. Pause to change help, camera or display.
-
-With an Xbox controller, steer with the left stick, pull RT to sheet in or LT to ease, and move your weight with the right stick. Press Menu for button assignments, stick sensitivity and vibration.
+With an Xbox controller, steer with the left stick, pull RT to sheet in or LT to ease, and use the right stick in balance lessons. Press Menu for button assignments, stick sensitivity and vibration.
 
 After a race, choose **Watch replay**, pick a moment and press **Try this bit**. You take over up to five seconds earlier. Practice leaves your scorebook, best times and ghost alone.
 
@@ -62,11 +68,11 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 
 | Control | Keyboard | Touch |
 | --- | --- | --- |
-| Steer (Expert holds the rudder angle) | ← → | Helm pads |
+| Steer | ← → | Helm pads |
 | Centre the rudder | Space or C | Centre |
 | Sheet in / ease | ↑ / ↓ | Sheet in / Ease |
-| Move your weight (9 spots) | W A S D | Fwd / Port / Stbd / Aft |
-| Raise or lower the centreboard | B | Board |
+| Move your weight (balance drills) | W A S D | Fwd / Port / Stbd / Aft |
+| Raise or lower the centreboard (drills) | B | Board |
 | Turn the wind / change its strength (wind lab) | Q E / Z X | Wind ⟲ ⟳ / Lighter, Stronger |
 | View from above or close (lessons) | O | View button |
 | Mute | M | Speaker button |

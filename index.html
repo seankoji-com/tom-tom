@@ -19,10 +19,18 @@
   <main id="dock">
     <section class="launch">
       <header><svg aria-hidden="true" width="35" height="32" viewBox="0 0 35 32"><path fill="#113e61" d="M0 0L34 10 0 22Z"/><path fill="#fffdf5" d="M6 2L11 3.3 11 18 6 20Z"/><path fill="#d7452b" d="M0 0L6 2 6 20 0 22Z"/><path stroke="#143652" stroke-width="1.8" d="M1 0V31"/></svg>Lane Cove 12ft<br>Sailing Skiff Club</header>
-      <h1 aria-label="Tom Tom"><canvas id="dock-title" width="800" height="196" aria-hidden="true"></canvas></h1>
+      <h1 aria-label="Tom Tom"><svg viewBox="0 0 400 96" aria-hidden="true">
+        <text x="20" y="72" textLength="375" lengthAdjust="spacingAndGlyphs" transform="skewX(-12)">TOM TOM</text>
+        <path fill="#ffca4d" d="M3 81h384L0 92z"/>
+      </svg></h1>
       <nav aria-label="Choose a sail">
-        <button id="first">First sail<span aria-hidden="true">→</span></button>
         <button id="sail">Race now<span aria-hidden="true">→</span></button>
+        <div id="difficulty" role="group" aria-label="Difficulty" aria-describedby="difficulty-note">
+          <strong>Difficulty</strong>
+          <div><button data-level="fun">Easy</button><button data-level="club">Normal</button><button data-level="expert">Hard</button></div>
+          <p id="difficulty-note" aria-live="polite"></p>
+        </div>
+        <button id="first">First sail<span aria-hidden="true">→</span></button>
         <button id="ladder-open">River ladder<small id="stars"></small></button>
         <button id="club"><span id="race-mode">Club series</span><span aria-hidden="true">→</span></button>
       </nav>
@@ -33,57 +41,8 @@
       </div>
     </section>
     <div class="river-view">
-      <img class="river-photo" src="/lane-cove-river-view.jpg" alt="" fetchpriority="high">
-      <svg id="dock-boat" viewBox="0 0 420 380" aria-hidden="true">
-        <defs>
-          <linearGradient id="dock-cloth" x2="1" y2=".1">
-            <stop stop-color="#bfcfd8"/><stop offset=".18" stop-color="#fffef6"/>
-            <stop offset=".74" stop-color="#f7f9f5"/><stop offset="1" stop-color="#d1dee4"/>
-          </linearGradient>
-          <linearGradient id="dock-side" x2=".1" y2="1">
-            <stop stop-color="#fffdf8"/><stop offset=".46" stop-color="var(--hull)"/><stop offset="1" stop-color="#9bb7bc"/>
-          </linearGradient>
-          <filter id="dock-wake">
-            <feTurbulence type="fractalNoise" baseFrequency=".019 .37" numOctaves="2" result="noise"/>
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="24" xChannelSelector="R" yChannelSelector="G"/>
-          </filter>
-        </defs>
-        <ellipse cx="212" cy="342" rx="133" ry="7" fill="#08273f" opacity=".55" filter="url(#dock-wake)"/>
-        <g id="dock-profile" font-family="Arial, sans-serif" font-weight="bold">
-          <path d="M137 16Q162 8 177 16T212 15Q192 26 172 21T137 25Z" fill="#e34126"/>
-          <path d="M135 21L117 265 283 263Q232 118 145 22Z" fill="var(--cloth)" fill-opacity=".94" stroke="#9caeb8"/>
-          <path id="dock-panel" d="M126 155L260 243L268 262L117 264Z" fill="#fffef6"/>
-          <g fill="none" stroke="var(--seams)" stroke-width=".85" opacity=".8">
-            <path d="M283 263L128 172M283 263L123 214M283 263L131 113M283 263L170 56"/>
-            <path d="M132 80L188 76M126 156L235 149M122 215L262 208" stroke="var(--battens)" stroke-width="var(--tape)"/>
-          </g>
-          <path d="M156 66q9 2 18 -3l2 7q-15 7 -20 -4" fill="var(--numbers)"/>
-          <path d="M117 262L283 260" stroke="var(--foot)" stroke-width="6"/>
-          <g fill="var(--numbers)">
-            <text class="dock-number" font-size="29" x="139" y="181" transform="rotate(-4 139 181)"></text>
-            <text class="dock-number" font-size="26" opacity=".37" transform="translate(212 140) scale(-1 1) rotate(4)"></text>
-            <text x="249" y="238" font-size="15">N<tspan x="249" dy="14">Z</tspan></text>
-          </g>
-          <path fill="#86adba" fill-opacity=".77" stroke="white" d="M201 225h37v20h-37z"/>
-          <g stroke="#364453" stroke-width="1" fill="none"><path d="M137 13L79 298M127 125L159 307M116 263L188 268 139 304M219 267L210 305 225 266M283 266L240 305"/></g>
-          <path d="M136 13L114 307M115 266L295 264" stroke="#283640" stroke-width="5"/>
-          <path d="M135 13L113 305M115 265L295 263" stroke="#c9c3ad" stroke-width="2.5"/>
-          <path d="M317 300L349 297 348 342 329 343Z" fill="#c9a36c" stroke="#273d49"/>
-          <path d="M346 301L241 288" stroke="#30383d" stroke-width="4"/>
-          <path d="M72 298Q202 312 331 299L325 335Q210 348 89 335Z" fill="url(#dock-side)" stroke="#345564" stroke-width="1.2"/>
-          <path d="M73 298Q205 313 331 299" fill="none" stroke="var(--rail)" stroke-width="5"/>
-          <path d="M73 296Q205 311 331 297" fill="none" stroke="#efd5a1" stroke-width="1.8"/>
-          <g id="dock-tom">
-            <text x="98" y="327" fill="#ad1e23" font-size="21">9</text>
-            <text x="146" y="322" fill="#122739" font-size="8">GFS CLUB BOAT</text>
-            <image id="dock-badge" x="223" y="305" width="99" height="25" transform="rotate(-3 275 317)"/>
-          </g>
-          <text id="dock-name" x="206" y="330" text-anchor="middle" font-size="20" font-style="italic"></text>
-        </g>
-        <use href="#dock-profile" transform="translate(0 510) scale(1 -.5)" filter="url(#dock-wake)" opacity=".36"/>
-      </svg>
       <button id="choose-boat" aria-haspopup="dialog" aria-controls="boatyard">
-        <span><small>Your Sabot</small><span id="current-boat"></span></span>
+        <svg id="dock-pennant" viewBox="0 0 56 20" hidden aria-hidden="true"></svg><span><small>Your Sabot</small><span id="current-boat"></span></span>
         <span class="change-boat">Change boat <span aria-hidden="true">→</span></span>
       </button>
     </div>
@@ -122,8 +81,8 @@
         <button id="sprint">Sprint</button><button id="river">Full river</button>
       </div>
       <p id="route-order"></p>
-      <label class="assist-choice">Sailing help
-        <select id="assist"><option value="fun">Have fun</option><option value="club" selected>Club sailor</option><option value="expert">Expert</option></select>
+      <label class="assist-choice">Difficulty
+        <select id="assist"><option value="fun">Easy</option><option value="club" selected>Normal</option><option value="expert">Hard</option></select>
       </label>
       <p id="assist-note"></p>
       <p><span id="start-tip"><strong>15 seconds to go!</strong> Cross the yellow line at the horn. </span> Keep orange buoys on your right.</p>
@@ -155,7 +114,7 @@
       <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
         <dt>← →</dt><dd>Steer left or right. Tap Space or C to go straight.</dd>
-        <dt>↑ ↓</dt><dd>In Have fun your crew trims. Otherwise sheet on with ↑ or ease with ↓.</dd>
+        <dt>↑ ↓</dt><dd>In Easy your crew trims. Otherwise sheet on with ↑ or ease with ↓.</dd>
         <dt>Q / E</dt><dd>Turn the view 90° to port or starboard.</dd>
         <dt class="weight-help">A D</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>W S</dt><dd>Move forwards or back.</dd>
@@ -163,7 +122,7 @@
       </dl>
       <dl class="pad-help">
         <dt>Helm</dt><dd>Hold left or right to steer. Tap Centre to go straight.</dd>
-        <dt>Sheet in</dt><dd>In Have fun your crew trims. Otherwise sheet in until it stops flapping.</dd>
+        <dt>Sheet in</dt><dd>In Easy your crew trims. Otherwise sheet in until it stops flapping.</dd>
         <dt>Ease</dt><dd>When sailing solo, ease if the sail’s too tight.</dd>
         <dt class="weight-help">Port / Stbd</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>Fwd / Aft</dt><dd>Move forwards or back.</dd>

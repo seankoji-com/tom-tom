@@ -3,9 +3,9 @@ import type { Assistance } from "./sim/race";
 import "./sailing-options.css";
 
 const notes = {
-  fun: "Steer and let go to straighten. Your crewmate handles the sail and centreboard. Shift your weight if you like.",
-  club: "Let go to straighten. You trim the sail and move your weight.",
-  expert: "The rudder stays turned. Centre it yourself, trim and balance the boat.",
+  fun: "2-up · Tiller only. Your crew trims the sail.",
+  club: "1-up · Tiller & mainsheet. Steady wind.",
+  expert: "1-up · Tiller & mainsheet. Gusts, lulls and small wind shifts.",
 };
 export function sailingOptions(change: (level: Assistance) => void, free: (wind: number) => void) {
   const level = document.querySelector<HTMLSelectElement>("#assist")!;
@@ -15,19 +15,24 @@ export function sailingOptions(change: (level: Assistance) => void, free: (wind:
   paused.id = "paused-assist";
   settings.prepend(copy);
   const key = storageKey("tom-tom-help");
+  const buttons = document.querySelectorAll<HTMLButtonElement>("#difficulty [data-level]");
   function sync(value: string | null): Assistance {
     const next = value === "fun" || value === "expert" ? value : "club";
     level.value = paused.value = next;
     document.querySelector("#assist-note")!.textContent = notes[next];
+    document.querySelector("#difficulty-note")!.textContent = notes[next];
+    for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.level === next));
     return next;
   }
   let assistance = sync(null);
   try { assistance = sync(localStorage.getItem(key)); } catch { /* Session only. */ }
-  for (const control of [level, paused]) control.onchange = () => {
-    assistance = sync(control.value);
+  function choose(value: string) {
+    assistance = sync(value);
     try { localStorage.setItem(key, assistance); } catch { /* Session only. */ }
     change(assistance);
-  };
+  }
+  for (const control of [level, paused]) control.onchange = () => choose(control.value);
+  for (const button of buttons) button.onclick = () => choose(button.dataset.level!);
   const outing = document.querySelector<HTMLDialogElement>("#outing")!;
   document.querySelector("#free-open")!.addEventListener("click", () => outing.showModal());
   document.querySelector("#outing-back")!.addEventListener("click", () => outing.close());

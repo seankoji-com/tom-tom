@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("Flash and the fleet sail two-up only on Have fun", async ({ page }, info) => {
+test("Flash and the fleet sail two-up only on Easy", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name + "&touch=1&debugCam=portquarter");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);
   for (const assistance of ["fun", "expert", "club"] as const) {
@@ -12,7 +12,7 @@ test("Flash and the fleet sail two-up only on Have fun", async ({ page }, info) 
         (window.__tomtom.crew(0) !== null) === two && window.__tomtom.sailor(0)?.rigged;
     }, assistance === "fun");
     for (const direction of ["up", "down"]) {
-      await expect(page.locator("#pads-weight ." + direction)).toBeVisible();
+      await expect(page.locator("#pads-weight ." + direction)).toBeHidden();
       await expect(page.locator("#pads-helm ." + direction)).toBeVisible({ visible: assistance !== "fun" });
     }
     if (assistance === "fun") await expect(page.locator(".mainsheet")).toBeHidden();

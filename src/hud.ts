@@ -89,7 +89,7 @@ function startTip({ boat, countdown, assistance }: RaceState) {
   // Allow about half a second to react before the bow points down the course.
   if (Math.abs(turn) > 7)
     return turn > 0 ? "Hold → to turn towards the yellow line." : "Turn left towards the yellow line.";
-  if (Math.abs(boat.steer) > .08) return assistance && assistance !== "expert" ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
+  if (Math.abs(boat.steer) > .08) return assistance ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     const arrival = gap / along;
     const crossing = coursePosition(boat).across + across * arrival;
@@ -183,7 +183,7 @@ export interface Debrief {
  */
 function capsizeTip(tip: string) {
   if (tip.includes(" capsized.")) return "Capsized! Hang on. Your sailor is pulling on the centreboard to right her.";
-  if (tip.startsWith("Back afloat.")) return "Back up! Next time, lean out as she tips.";
+  if (tip.startsWith("Back afloat.")) return "Back up! Steer a steady course as you pick up speed.";
   return tip;
 }
 
@@ -249,6 +249,7 @@ export function syncHud(
     + " · " + Math.round(boat.wind) + " kn · " + pointOfSail(difference(boat.heading, boat.from));
   setText(byId("tack"), (boat.tack === "port" ? "Port" : "Starboard") + " tack");
   byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
+  document.body.classList.toggle("auto-balance", !!state.assistance);
   document.body.classList.toggle("crew-trim", state.assistance === "fun");
   // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
   const ideal = sheetForWind(Math.abs(difference(boat.heading, boat.from)));
@@ -274,7 +275,7 @@ export function syncHud(
   // Recover the gust at the last physics step from the displayed local breeze.
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
-  const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state));
+  const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance);
   byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
   byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));

@@ -364,14 +364,16 @@ export const BUTTON_GLYPH: Record<number, { glyph: string; tone?: string }> = {
 };
 const chip = (button: number, text: string): Prompt => ({ ...(BUTTON_GLYPH[button] ?? { glyph: "?" }), text });
 
-export function promptsFor(context: Context, settings: PadSettings, predict = false): Prompt[] {
+export function promptsFor(context: Context, settings: PadSettings, predict = false, assistance?: RaceState["assistance"]): Prompt[] {
   const b = settings.bindings;
   switch (context) {
     case "sail":
       if (predict) return [chip(BTN.X, "Answer 1"), chip(BTN.Y, "Answer 2"), chip(BTN.B, "Skip")];
       return [
-        { glyph: "LS", text: "Steer" }, chip(BTN.RT, "Sheet in (solo)"), chip(BTN.LT, "Ease (solo)"), { glyph: "RS", text: "Weight" },
-        chip(b.centre, "Centre helm"), chip(b.board, "Board"), { glyph: "LB RB", text: "Turn view" }, chip(BTN.MENU, "Pause"),
+        { glyph: "LS", text: "Steer" },
+        ...(assistance === "fun" ? [] : [chip(BTN.RT, "Sheet in (solo)"), chip(BTN.LT, "Ease (solo)")]),
+        ...(assistance ? [] : [{ glyph: "RS", text: "Weight" }, chip(b.board, "Board")]),
+        chip(b.centre, "Centre helm"), { glyph: "LB RB", text: "Turn view" }, chip(BTN.MENU, "Pause"),
       ];
     case "review":
       return [{ glyph: "D-pad", text: "Move" }, chip(BTN.A, "Choose"), chip(BTN.X, "Play or pause"),
@@ -513,7 +515,7 @@ export function createGamepad(sink: InputSink, state: () => RaceState, pause: ()
     const sailing = context === "sail" && !predict;
     // Sailing prompts fade after a few seconds unless asked to stay; menu prompts stay while the menu is up.
     if (sailing && settings.prompts === "brief" && now > promptsUntil) return showPrompts([]);
-    showPrompts(promptsFor(context, settings, predict), sailing);
+    showPrompts(promptsFor(context, settings, predict, sailing ? state().assistance : undefined), sailing);
   }
 
   function buildSettings() {
@@ -567,7 +569,7 @@ export function createGamepad(sink: InputSink, state: () => RaceState, pause: ()
     settingsUi.layout = layout;
     const reset = el("button", { id: "gamepad-reset", type: "button" }, "Reset controller settings");
     reset.addEventListener("click", () => { settings = sanitiseSettings(null); save(); capture = null; sync(); say("Controller settings reset."); });
-    const help = el("p", { className: "gp-help" }, "Left stick steers. In Have fun your crew trims the sail. When sailing solo, RT pulls the sheet in and LT eases it. Right stick moves your weight. Menu pauses.");
+    const help = el("p", { className: "gp-help" }, "Left stick steers. On Easy your crew trims the sail. When sailing solo, RT pulls the sheet in and LT eases it. In balance lessons, the right stick moves your weight. Menu pauses.");
     function renderLayout() {
       layout.replaceChildren(...ACTIONS.map((action) => {
         const row = el("div", { className: "gp-row" });

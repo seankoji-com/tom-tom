@@ -9,7 +9,8 @@ import { Playback, type Follower } from "../replay/playback";
 // v6: old inputs follow a different track with the new sail polar.
 // v7: 15-second pre-start, 9-spot weight and randomised speedboat traffic change input timing and track.
 // v8: Have fun takes weight input and always trims automatically.
-const KEY = "tom-tom-ghost-v8";
+// v9: difficulty sets the weather and automatic balance.
+const KEY = "tom-tom-ghost-v9";
 // A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
 const MAX_CHARS = 384 * 1024;
 export interface BestRace { assistance?: Assistance; buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; finishTime: number; events: InputEvent[] }
