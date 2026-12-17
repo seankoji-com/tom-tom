@@ -171,7 +171,7 @@ export function runDown(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
 /**
  * The Sabot is run down: thrown along the powerboat's course and away from its side, spinning, and out of the race.
  */
-function wreck(state: RaceState, b: Boat, pass: Pass) {
+function wreck(state: RaceState, b: RaceState["boat"], pass: Pass) {
   const f = unit(pass.heading);
   const { across } = passFrame(pass, b.x, b.z);
   const out = Math.sign(across) || 1;
@@ -185,6 +185,11 @@ function wreck(state: RaceState, b: Boat, pass: Pass) {
   b.speed = 0;
   b.steer = 0;
   b.trimPitch = 0;
+  if (b !== state.boat) {
+    state.log.push({ tick: state.tick, text: `${b.entry?.name ?? b.entry?.number ?? "Sabot"} wrecked by ${pass.kind}.`,
+      signal: "wreck", gybeBoat: state.rivals.indexOf(b) + 1 });
+    return;
+  }
   const text = `CRASH! ${pass.kind === "RiverCat" ? "The RiverCat" : "A " + pass.kind.toLowerCase()} ran you down. Your Sabot is wrecked. Race over!`;
   state.log.push({ tick: state.tick, text, signal: "wreck", gybeBoat: 0 });
   state.announcement = text;
@@ -273,10 +278,8 @@ export function stepTraffic(state: RaceState, dt: number) {
   const f = unit(pass.heading);
   pass.x += f.x * pass.speed * dt;
   pass.z += f.z * pass.speed * dt;
-  // Only the sailor can be run down. The rivals' pilots keep no lookout, and the traffic is sent across the
-  // sailor's course, so a rival in the way would be wrecked through no fault of her own.
-  if (state.wrecks && !boat.finished && runDown(pass, boat)) wreck(state, boat, pass);
   for (const b of [boat, ...state.rivals]) {
+    if (state.wrecks && (b === boat || state.physics === 2) && !b.finished && runDown(pass, b)) wreck(state, b, pass);
     b.trimPitch = 0;
     if (b.finished || b.recover > 0) continue;
     const hit = washAt(pass, b);

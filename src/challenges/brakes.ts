@@ -10,7 +10,7 @@ export const brakes: Challenge = {
     launch(boat, origin, heading(70));
     const targets = gates([[70, 9], [72, 15], [72, 15]]);
     targets.forEach(t => { t.kind = "cap"; });
-    return { targets, hint: () => "Aim just downwind of the yellow cap. Two boat lengths away? Turn into the wind!",
+    return { targets, hint: () => "Aim two boat lengths downwind of the cap. Turn into the wind and glide up to it!",
       check(i) {
         if (distance(boat.x, boat.z, targets[i]) <= 2 && boat.speed < 0.3 && boat.trimState === "into wind")
           return { collect: "Stopped! Bottle top aboard.", stars: i === 2 ? timeStars(state.tick, 65, 48) : undefined };

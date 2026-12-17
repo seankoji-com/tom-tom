@@ -68,7 +68,7 @@ export const tackLesson: Challenge = {
           throughBow = true;
         }
         if (distance(boat.x, boat.z, buoy) > 45) return { fail: "You've sailed a long way from the buoy. Press R to try again." };
-        if (i === 0 && offWind() < 20 && boat.speed < 1.1) {
+        if (i === 0 && offWind() < 20 && boat.speed < 1.0) {
           launch(boat, origin, first, 2);
           return { collect: "See the sail flap? With the bow in the wind there's no drive, so she slows. Let's try a tack.",
             relaunch: true };

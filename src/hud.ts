@@ -2,7 +2,7 @@ import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
 import { dirtyAirLine } from "./coach/rules";
-import { courseHeading, courseMark, coursePosition, fromLine, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
+import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn, WRECK_SECONDS } from "./sim/wash";
@@ -194,6 +194,8 @@ export function countdownText(state: RaceState) {
   if (state.mode !== "sailing") return "";
   // Run down by a powerboat: said as big as the start.
   if (state.boat.wreck) return (state.tick - state.boat.wreck.tick) / 60 < 2.2 ? "CRASH!" : "";
+  if (state.boat.markHitTime !== undefined && state.boat.time - state.boat.markHitTime < 2 &&
+      markReminder(state.boat)) return "MARK HIT!";
   if (state.countdown > 0) return state.countdown <= 5 ? String(Math.ceil(state.countdown)) : "";
   // The race clock restarts at the horn. A boat called back for starting early is told that instead.
   return state.boat.time < 1.2 && !state.boat.finished && !state.sailors[0].recalled ? "GO!" : "";
@@ -382,6 +384,9 @@ export function syncHud(
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : "";
   } else if (practice) setText(byId("stage-label"), "Practice");
+  const reminder = !challenge && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) : "";
+  if (reminder) tip = reminder;
+  message.classList.toggle("mark-hit", !!reminder);
   if (coached) syncLessonPanels(state, coached);
   message.classList.toggle("cheer", /^(Finished in |Good start!|\w+ mark rounded!|Lap \d!|Last turn!|Nice |Nice!)/.test(tip));
   message.hidden = !tip;

@@ -14,13 +14,13 @@ const KEY = "tom-tom-ghost-v9";
 // A five-minute race is about 2,000 key events, near 100 KiB of JSON; leave room for busier fingers.
 const MAX_CHARS = 384 * 1024;
 /** `wrecks`: sailed where a powerboat could wreck her; ghosts saved before wrecks replay without them. */
-export interface BestRace { assistance?: Assistance; buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; wrecks?: boolean; finishTime: number; events: InputEvent[] }
+export interface BestRace { assistance?: Assistance; buoyContacts?: boolean; player?: string; trafficRoll?: number; riverCat?: boolean; wrecks?: boolean; physics?: 2; finishTime: number; events: InputEvent[] }
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 export function ghostPlayback(best: BestRace, course?: Course, follower?: Follower) {
   return new Playback(best.events, {
     assistance: best.assistance, player: best.player, course, trafficRoll: best.trafficRoll, riverCat: best.riverCat,
-    buoyContacts: best.buoyContacts ?? false, wrecks: best.wrecks,
+    buoyContacts: best.buoyContacts ?? false, wrecks: best.wrecks, physics: best.physics,
   }, follower);
 }
 
@@ -38,7 +38,7 @@ export function loadBest(storage?: Store, key = KEY): BestRace | null {
     return { assistance: ["fun", "club", "expert"].includes(r.assistance) ? r.assistance : undefined,
       finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
       buoyContacts: r.buoyContacts === true || undefined,
-      wrecks: r.wrecks === true || undefined,
+      wrecks: r.wrecks === true || undefined, physics: r.physics === 2 ? 2 : undefined,
       trafficRoll: normaliseTrafficRoll(r.trafficRoll),
       riverCat: typeof r.riverCat === "boolean" ? r.riverCat : undefined };
   } catch { return null; }

@@ -27,6 +27,30 @@ test("an arrow hangs over the start line, then over each mark in turn", async ({
   await page.screenshot({ path: shot("arrow-mark", info.project.name) });
 });
 
+test("a rival wreck leaves the player sailing and a mark hit stays visible", async ({ page }, info) => {
+  await race(page, info.project.name);
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.countdown = 0;
+    const { boat, rivals, buoys } = state;
+    Object.assign(boat, { phase: 1, roundStep: 1, x: buoys[2].x, z: buoys[2].z, speed: 0 });
+    Object.assign(rivals[0], { x: boat.x + 9, z: boat.z, phase: 1 });
+    state.pass = {
+      kind: "Speedboat", x: rivals[0].x, z: rivals[0].z, heading: 90,
+      speed: 9, leg: 0, age: 3, stern: 3.5, seen: false, clean: false,
+    };
+  });
+  await expect(page.locator("#countdown")).toHaveText("MARK HIT!");
+  await expect(page.locator("#message")).toContainText("round buoy 1 again", { ignoreCase: true });
+  await page.screenshot({ path: shot("mark-hit", info.project.name) });
+  await expect(page.locator("#countdown")).toBeHidden();
+  await expect(page.locator("#message")).toContainText("round buoy 1 again", { ignoreCase: true });
+  expect(await page.evaluate(() => {
+    const { boat, rivals } = window.__tomtom.state();
+    return [boat.finished, rivals[0].wreck?.kind];
+  })).toEqual([false, "Speedboat"]);
+});
+
 test("a powerboat that runs the Sabot down wrecks her and ends the race", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));

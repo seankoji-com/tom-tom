@@ -302,6 +302,10 @@ export interface Boat {
   markAngle?: number;
   /** She touched her next mark: the rounding does not count until she is back on its approach side. */
   markScraped?: boolean;
+  /** Stays set until the sailor completes a clean rounding. */
+  markHitTime?: number;
+  /** Old recordings depend on the original drag and helm. */
+  carrySpeed?: boolean;
   /** The course this boat is sailing. Not in the 2D prototype, which had only its one-mark course. */
   course: Course;
   /** Marks rounded so far. */
@@ -387,6 +391,13 @@ export function makeBoat(entry: RivalEntry | null = null, course: Course = PROTO
   };
 }
 
+export function markReminder(boat: Boat) {
+  if (boat.markHitTime === undefined || boat.phase !== 1 || boat.finished || boat.recover > 0) return "";
+  const number = boat.leg % boat.course.marks.length + 1;
+  return boat.markScraped ? `Go back and round buoy ${number} again.`
+    : `Round buoy ${number} again. Keep it on your right.`;
+}
+
 export function raceTarget(boat: Boat): Point {
   if (boat.phase === 0) return coursePoint(startLine.along + 2, boat.lane);
   if (boat.phase === 2) {
@@ -440,6 +451,7 @@ export function followMark(boat: Boat): boolean {
   if (touching && !boat.markScraped) {
     const progressed = boat.roundStep > 0 || boat.markAngle > 0;
     boat.markScraped = true;
+    boat.markHitTime = boat.time;
     boat.roundStep = 0;
     return progressed;
   }
@@ -517,6 +529,7 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
   } else if (gates || round) {
     boat.markAngle = undefined;
     boat.markScraped = false;
+    boat.markHitTime = undefined;
     boat.leg += 1;
     if (boat.leg >= roundings(boat.course)) {
       boat.phase = 2;
@@ -536,6 +549,7 @@ export function checkRaceProgress(boat: Boat, before: { along: number; across: n
  */
 export function raceProgress(boat: Boat) {
   const total = roundings(boat.course);
+  if (boat.wreck) return -1;
   if (boat.finished) return 2 + total;
   const { along } = coursePosition(boat);
   if (boat.phase === 0) return clamp(along / startLine.along, -0.4, 0.98);
@@ -762,9 +776,16 @@ export function updateBoat(
   const lessDrag = 0.25 * boat.board * clamp((offWind - 110) / 50, 0, 1);
   const targetSpeed = 0.16 + boat.drive * (2.35 + lessDrag) * trimDrag(boat.fore, boat.speed) * (boat.entry?.pace ?? 1) *
     (wind.responsive ? strength ** 0.5 : 1);
-  boat.speed = approach(boat.speed, targetSpeed, boat.drive > 0.15 ? 1.18 : 0.72, dt);
+  // Carry way while turning through the wind. Blend out on a reach or with the helm
+  // straight, so sitting head to wind still stalls and small corrections stay precise.
+  const turning = boat.carrySpeed
+    ? clamp((65 - offWind) / 22, 0, 1) * Math.abs(boat.steer) : 0;
+  const response = boat.drive > 0.15 ? 1.18 : 0.72;
+  const drag = targetSpeed < boat.speed ? mix(response, 0.245, turning) : response;
+  boat.speed = approach(boat.speed, targetSpeed, drag, dt);
   // A nearly stopped boat still turns slowly, so an inexperienced sailor can recover from a stall.
-  const rudderRate = 12 + 27 * clamp(boat.speed / 2.6, 0, 1);
+  const rudderRate = 12 + 27 * clamp(boat.speed / 2.6, 0, 1)
+    + turning * 23 * clamp((boat.speed - 0.3) / 0.9, 0, 1);
   boat.heading = wrap(boat.heading + (boat.steer * rudderRate - boat.heel * 0.12) * dt);
   boat.tack = tackForWind(boat.from, boat.heading, boat.tack);
   const direction = unit(boat.heading);
