@@ -21,7 +21,7 @@ button:disabled{cursor:default}
 button svg{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;fill:none}
 :focus-visible{outline:4px solid #ff703c;outline-offset:4px}
 #scene{position:fixed;inset:0;height:100%;width:100%;display:block}
-.docked #scene{visibility:hidden}
+.auto-balance #pads-weight,.auto-balance #controls .card:last-child{display:none!important}
 .docked :is(.hud,.pads),.docked #pause,.docked #retry,.docked #home,
 body:not(.docked) #settings,.reviewing #skills,.reviewing .pads{display:none!important}
 .round{display:flex;align-items:center;justify-content:center;border:solid var(--ink);background:linear-gradient(#fff,#eefaff);
@@ -45,6 +45,9 @@ button:enabled:active{transform:translateY(3px) scale(.98)}
 .label{font-size:13px;font-weight:900;color:#366183}
 .value{font:21px/1 var(--display);font-variant-numeric:tabular-nums}
 
+/* Put the sheet under the free thumb when balance is automatic. */
+.auto-balance #pads-helm :is(.up,.down) { position:fixed; left:16px; width:calc(1.5 * var(--pad)); height:var(--pad); bottom:23px }
+.auto-balance #pads-helm .up { bottom:calc(31px + var(--pad)) }
 #top #start-flags{position:absolute;top:calc(100% + 10px);left:0;background:white;padding:6px;border:0;border-radius:10px}
 .flag{display:inline-block;border:1px solid #526775;width:23px;height:15px;vertical-align:middle;margin-right:4px}
 .flag-class{background:white;color:#b82030;text-align:center;font:bold 10px/13px system-ui}
@@ -160,7 +163,7 @@ dialog::backdrop{background:#02244d88}
 #options details{min-height:32px;overflow-y:auto;text-align:left;overscroll-behavior:contain}
 #options h2,#options dl{margin:0}
 #options summary{position:sticky;top:0;padding:4px 0;background:var(--panel)}
-body:not(.lesson) .lesson-help,.river-run .race-help,.lesson :is(.weight-help,.weight-help ~ *){display:none}
+body:not(.lesson) .lesson-help,.river-run .race-help,:is(.lesson,.auto-balance,.docked) :is(.weight-help,.weight-help ~ *){display:none}
 @media(max-height:550px){
   #options[open]{gap:8px;padding:12px}
   #options h2{font-size:24px}

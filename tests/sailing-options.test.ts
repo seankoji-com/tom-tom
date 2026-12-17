@@ -3,7 +3,7 @@ import { applyEvent, createRace, stepRace, TICK_RATE, type InputEvent } from "..
 import { markPoint } from "../src/sim/boat";
 import { ghostPlayback, loadBest, storeBest } from "../src/ghost/record";
 
-test("Have fun keeps the sheet automatic while the helm can move both ways", () => {
+test("Easy leaves sheet and balance to the crew", () => {
   const sail = (...keys: ("a" | "d" | "w" | "s" | "ArrowUp" | "ArrowDown")[]) => {
     const state = createRace({ assistance: "fun", freeWind: 9 });
     for (const key of keys) applyEvent(state, { type: "down", tick: 0, key });
@@ -12,11 +12,11 @@ test("Have fun keeps the sheet automatic while the helm can move both ways", () 
   };
   expect(sail("ArrowUp").sheet).toBe(sail().sheet);
   expect(sail("ArrowDown").sheet).toBe(sail().sheet);
-  expect(sail("a").weight).toBeLessThan(sail("d").weight);
-  expect(sail("s").fore).toBeLessThan(sail("w").fore);
+  expect(sail("a").weight).toBe(sail("d").weight);
+  expect(sail("s").fore).toBe(sail("w").fore);
 });
 
-test("club helm straightens on release and expert holds the same angle", () => {
+test("the helm straightens on release at every difficulty", () => {
   for (const assistance of ["fun", "club", "expert"] as const) {
     const race = createRace({ assistance });
     applyEvent(race, { type: "down", tick: 0, key: "ArrowRight" });
@@ -25,8 +25,26 @@ test("club helm straightens on release and expert holds the same angle", () => {
     expect(angle).toBeGreaterThan(0);
     applyEvent(race, { type: "up", tick: 20, key: "ArrowRight" });
     stepRace(race);
-    expect(race.boat.steer).toBe(assistance === "expert" ? angle : 0);
+    expect(race.boat.steer).toBe(0);
   }
+});
+
+test("only Hard has patches and gradual shifts, including after a difficulty change", () => {
+  const race = createRace({ assistance: "club", freeWind: 9 });
+  const from = race.wind.from;
+  expect(race.gusts).toBeNull();
+  for (let i = 0; i < 120; i++) stepRace(race);
+  expect(race.boat.from).toBe(from);
+  applyEvent(race, { type: "assist", tick: race.tick, assistance: "expert" });
+  expect(race.gusts).toEqual(createRace({ assistance: "expert" }).gusts);
+  expect(race.gusts).not.toBeNull();
+  stepRace(race);
+  expect(race.boat.from).not.toBe(from);
+  expect(Math.abs(race.boat.from - from)).toBeLessThanOrEqual(6);
+  applyEvent(race, { type: "assist", tick: race.tick, assistance: "fun" });
+  stepRace(race);
+  expect(race.boat.from).toBe(from);
+  expect(race.gusts).toBeNull();
 });
 
 test("a partial stick holds its target until a centre event", () => {

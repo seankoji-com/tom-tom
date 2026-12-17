@@ -133,19 +133,21 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
   await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
 });
 
-test("the dock boat stays hidden until its colours are painted", async ({ browser, baseURL }) => {
-  // Without script the livery variables are unset and the sail and hull would paint black.
-  const bare = await browser.newContext({ baseURL, javaScriptEnabled: false });
-  const still = await bare.newPage();
-  await still.goto("/");
-  await expect(still.locator("#dock-boat")).toHaveCSS("visibility", "hidden");
-  await bare.close();
-  const live = await browser.newContext({ baseURL });
-  const page = await live.newPage();
+test("the dock animates the selected crew without starting the race", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#dock-boat")).toHaveClass(/painted/);
-  await expect(page.locator("#dock-boat")).toHaveCSS("visibility", "visible");
-  await live.close();
+  await expect(page.locator("#scene")).toBeVisible();
+  await page.getByRole("button", { name: "Easy", exact: true }).click();
+  await page.waitForFunction(() => window.__tomtom.crew(0) !== null);
+  const frames = await page.evaluate(() => window.__tomtom.frames());
+  await page.getByRole("button", { name: "Hard", exact: true }).click();
+  await page.waitForFunction(n => window.__tomtom.frames() > n && !window.__tomtom.crew(0), frames);
+  expect(await page.evaluate(() => window.__tomtom.state().tick)).toBe(0);
+  await page.reload();
+  await expect(page.locator('[data-level="expert"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#sail").click();
+  await expect(page.locator("#assist")).toHaveValue("expert");
+  await page.locator("#brief-start").click();
+  await page.waitForFunction(() => window.__tomtom.state().gusts !== null && window.__tomtom.state().tick > 0);
 });
 
 test("the compass rim turns with the boat every frame", async ({ page }, info) => {

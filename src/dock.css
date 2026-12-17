@@ -1,135 +1,130 @@
+body.docked { --menu:clamp(320px,38vw,640px); --stage-height:100% }
 #dock {
   display:none;
   position:fixed;
   inset:0;
   z-index:4;
-  grid-template-columns:38% 62%;
-  background:#fffdf5;
-  color:#102c40;
-  font:700 clamp(15px,min(1.58vw,2.7vh),32px)/1.2 Arial,sans-serif;
+  grid-template-columns:var(--menu) 1fr;
+  color:#f4fbff;
+  font-size:clamp(16px,min(1.55vw,2.55vh),26px);
   overflow:auto;
 }
 body.docked:not(.choosing) #dock { display:grid }
-.launch {
-  align-self:center;
-  width:min(82%,62vh);
-  margin:auto;
-  padding:1.5em 0;
+body.docked:not(.choosing) #scene {
+  left:auto;
+  width:calc(100% - var(--menu));
+  height:var(--stage-height);
 }
-.launch header { display:flex; gap:.85em; align-items:center; font-size:.8em }
-.launch header svg { width:2.9em; height:auto }
-.launch h1 { margin:1.45em -4% 2em; transform:rotate(-4deg); font-size:inherit }
-.launch canvas { display:block; width:100%; height:auto }
+.launch {
+  display:flex;
+  flex-direction:column;
+  justify-content:safe center;
+  padding:2vh 10%;
+  background:linear-gradient(145deg,#103f59,#05283f 65%,#062338);
+  box-shadow:8px 0 30px #012b4326;
+}
+.launch header { display:flex; gap:.8em; align-items:center; font-size:.78em; line-height:1.12; color:#c2e3ef }
+.launch header svg { width:2.6em; height:auto; filter:drop-shadow(0 0 1px white) }
+.launch h1 { margin:3vh 0 4vh; width:min(100%,49vh); transform:rotate(-2deg); font-size:inherit }
+.launch h1 svg { display:block; width:100%; height:auto; fill:white; font:400 93px var(--display); letter-spacing:-3px }
+#dock button:focus-visible { outline:3px solid #fff; outline-offset:2px }
 .launch nav { display:grid }
 .launch button {
   display:flex;
   align-items:center;
   justify-content:space-between;
-  min-height:max(46px,3.52em);
-  border-bottom:1px solid #d1d8d6;
-  letter-spacing:-.02em;
+  min-height:max(44px,3em);
+  border-bottom:1px solid #ffffff26;
+  font-weight:800;
   text-align:left;
 }
-.launch button span[aria-hidden] { font-size:1.27em; font-weight:400 }
-.launch #first {
-  background:#07385b;
-  color:white;
-  font-size:1.13em;
-  min-height:max(46px,3.12em);
+.launch button span[aria-hidden] { font-size:1.25em; font-weight:400 }
+.launch #sail {
+  background:linear-gradient(110deg,#ffdd69,#ffbb39);
+  color:#062943;
+  font-size:1.32em;
+  font-weight:1000;
+  min-height:max(48px,2.85em);
   border:0;
-  border-radius:.36em;
+  border-radius:.52em;
   padding:0 .95em;
-  margin-bottom:.35em;
+  box-shadow:0 4px 12px #00162845,inset 0 1px #fff8;
 }
-#stars { font-size:.8em; letter-spacing:normal }
+#difficulty { margin:2.9vh 0 0; font-size:.9em }
+#difficulty strong { font-weight:900 }
+#difficulty div { display:grid; grid-template-columns:repeat(3,1fr); background:#001b30a6; padding:4px; border-radius:.8em; margin:.55em 0 }
+#difficulty button { justify-content:center; min-height:max(44px,2.6em); border:0; border-radius:.6em; color:#c6e1ef }
+#difficulty [aria-pressed=true] { background:#90ebde; color:#003447; font-weight:950 }
+#difficulty-note { margin:0; font-size:.9em; color:#badbe9; min-height:2.55em }
+#stars { font-size:.8em; color:#ffdb76 }
 #club { border:0 }
-#club:has(svg:not([hidden])) { color:#526c7c }
 #club svg { width:1.07em; stroke-width:1.6 }
-.river-view {
-  position:relative;
-  isolation:isolate;
-  min-height:320px;
-  overflow:hidden;
-  background:#bfdfe2;
+.club-links { display:grid; grid-template-columns:repeat(3,1fr); gap:.48em; margin-top:1.6vh }
+.launch .club-links button {
+  justify-content:center; background:#ffffff10; text-align:center;
+  font-size:.8em; border-radius:.6em; border:1px solid #ffffff30; padding:3px;
 }
-.river-photo,.river-view::before { position:absolute; inset:0; width:100%; height:100%; z-index:-2 }
-.river-photo { object-fit:cover; object-position:58% center; filter:saturate(.72); opacity:.91 }
-.river-view::before {
-  content:"";
-  background:linear-gradient(#d7f5f828,#c5e5ef30 48%,#00526845 67%,#052e47bd);
-  z-index:-1;
-}
-#dock-boat {
-  position:absolute;
-  width:100%;
-  height:min(85%,calc(100% - 4.8em));
-  top:2%;
-  filter:drop-shadow(1px 2px 2px #14395238);
-  transition:opacity .25s;
-}
-/* The livery colours are CSS variables set by script (boatyard.ts); unset, the sail and hull paint black. */
-#dock-boat:not(.painted) { opacity:0; visibility:hidden }
+.river-view { position:relative; background:linear-gradient(transparent 73%,#002039c9) }
 #choose-boat {
   position:absolute;
-  inset:auto 5% 4.5%;
+  inset:auto 6% 5%;
   min-height:44px;
   display:flex;
   align-items:center;
-  justify-content:space-between;
   gap:.6em;
   color:white;
-  font-size:1.13em;
+  font-size:1.15em;
+  font-weight:900;
   text-align:left;
   text-shadow:0 1px 4px #013148;
 }
-#choose-boat small { display:block; text-transform:uppercase; letter-spacing:.15em; margin-bottom:.4em; font-size:max(10px,.59em) }
-.change-boat { white-space:nowrap; border-bottom:1.5px solid; padding:.7em 0; font-size:.78em }
+#dock-pennant { width:2em; stroke:none }
+#choose-boat small { display:block; letter-spacing:.05em; margin-bottom:.2em; font-size:.65em }
+.change-boat { margin-left:auto; white-space:nowrap; border:1px solid #ffffff80; border-radius:2em; padding:.75em 1em; font-size:.75em; background:#04294270 }
 .change-boat span { margin-left:.45em }
 .docked #tools {
-  top:max(10px,env(safe-area-inset-top));
-  right:max(12px,env(safe-area-inset-right));
-  gap:0;
-  background:#fffdf5ed;
-  border-radius:7px;
-  box-shadow:0 1px 5px #0d334022;
+  top:max(12px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right));
+  gap:0; background:#fffef5ee; border-radius:2em; box-shadow:0 2px 10px #0d334022;
 }
 .docked #tools .round {
-  background:none;
-  color:#07385b;
-  box-shadow:none;
-  border:0;
-  border-radius:6px;
-  width:clamp(44px,3.5vw,64px);
-  font-size:clamp(16px,1.35vw,24px);
-  transform:none;
+  background:none; color:#07385b; box-shadow:none; border:0;
+  width:clamp(44px,3.5vw,64px); font-size:clamp(16px,1.35vw,24px); transform:none;
 }
-#dock button:active { transform:none; opacity:.8 }
+#dock button:active { opacity:.8 }
 @media(hover:hover) {
-  .launch button:hover,.docked #tools .round:hover { background:#eaf2f2 }
-  .launch #first:hover { background:#104c73 }
-  #choose-boat:hover .change-boat { color:#fff3af }
+  .launch button:hover { color:#90ebde }
+  #difficulty button[aria-pressed=false]:hover,.launch .club-links button:hover { background:#ffffff20 }
+  .launch #sail:hover { filter:brightness(1.08) }
+  #choose-boat:hover .change-boat { background:#042942 }
 }
-@media(max-height:460px) and (orientation:landscape) {
-  .launch { width:min(85%,63vh); padding:.6em 0 }
-  .launch h1 { margin:3vh -4% 4vh }
-  .launch button,.launch #first { min-height:clamp(44px,12vh,53px) }
-  #choose-boat { bottom:2%; font-size:15px }
-  #dock-boat { height:81% }
-}
-@media(max-width:590px) and (orientation:portrait), (max-aspect-ratio:3/4) {
-  #dock {
-    grid-template-columns:100%;
-    grid-template-rows:minmax(252px,1fr) auto;
-    font-size:clamp(15px,min(4.2vw,2.1vh),23px);
-  }
-  .river-view { grid-row:1; min-height:0 }
-  #dock-boat { height:80% }
-  #choose-boat { bottom:3%; left:5.5%; right:5.5% }
-  .launch { width:89%; padding:3vh 0 max(2.5vh,env(safe-area-inset-bottom)) }
+@media(max-width:680px) and (orientation:portrait), (max-aspect-ratio:3/4) {
+  body.docked { --menu:0px; --stage-height:clamp(166px,44vh,100vh - 400px) }
+  #dock { grid-template-columns:100%; grid-template-rows:var(--stage-height) 1fr }
+  .river-view { grid-row:1 }
+  .launch { padding:8px 6% max(8px,env(safe-area-inset-bottom)) }
   .launch header { display:none }
-  .launch h1 { width:min(60%,32vh); margin:0 auto 3vh }
-  .launch button,.launch #first { min-height:clamp(46px,7.3vh,80px) }
+  .launch h1 { filter:drop-shadow(0 2px 3px #012d4caa); position:absolute; top:16px; left:5%; width:min(30vw,180px); margin:0 }
+  #choose-boat { font-size:16px; bottom:3%; left:4%; right:4% }
+  #difficulty { margin-top:1.6vh }
+  #difficulty div { margin:.3em 0 }
+  .club-links { margin-top:6px }
 }
-@media(max-width:360px) {
-  #choose-boat { font-size:15px }
+@media(max-height:610px) and (orientation:landscape) {
+  body.docked { --menu:max(266px,42vw) }
+  .launch { padding:4px 6%; font-size:15px }
+  .launch header { display:none }
+  .launch h1 { width:min(38vh,60%); margin:0 auto 6px }
+  .launch nav { grid-template-columns:1fr 1fr; gap:0 10px }
+  #sail,#difficulty,#club { grid-column:1/-1 }
+  #difficulty { margin:7px 0 0 }
+  #difficulty div { margin:2px 0; padding:2px }
+  .launch button,#difficulty button,.launch #sail { min-height:38px }
+  .club-links { margin:0 }
+  #choose-boat { font-size:14px; bottom:1% }
+  .change-boat { padding:.6em }
+  #stars { display:none }
+  #ladder-open { justify-content:center }
+}
+@media(max-height:360px) and (orientation:landscape) {
+  .launch h1 { filter:drop-shadow(0 2px 3px #012d4caa); position:absolute; left:calc(var(--menu) + 10px); top:10px }
 }

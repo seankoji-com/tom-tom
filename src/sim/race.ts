@@ -73,10 +73,7 @@ export interface RaceOptions {
   series?: SeriesState;
   /** The course to sail; by default laps of the river course (LEARN_LAPS or CLUB_LAPS). */
   course?: Course;
-  /**
-   * Gust and lull patches on the water (src/sim/gusts.ts). On by default, except on the prototype's one-mark course,
-   * which keeps its steady breeze for the parity check; tests of exact rules can turn them off.
-   */
+  /** Override the difficulty’s weather for scripted races and physics tests. */
   gusts?: boolean;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
@@ -112,6 +109,7 @@ export interface RaceState {
   washFeedback: { clean: boolean; until: number } | null;
   /** Patches of stronger and weaker breeze, or null for a steady breeze everywhere (lessons, ladder runs). */
   gusts: GustField | null;
+  gustOverride?: boolean;
   series: SeriesState | null;
   raceNumber: number;
   /** Number of fixed steps taken since the race was created. Tick 0 is the first countdown step. */
@@ -163,7 +161,15 @@ export function raceEntries(startMode: StartMode, seriesSeed = 1, player = TOM_T
 /** Display name for a boat in the fleet: its club name, else its sail number, else Tom Tom. */
 export const boatName = (boat: Boat) => boat.entry?.name ?? boat.entry?.number ?? boat.playerName ?? TOM_TOM.name;
 
-export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts = given !== PROTOTYPE_COURSE, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
+function raceGusts(level: Assistance | undefined, course: Course, override: boolean | undefined,
+  series: SeriesState | null, raceNumber: number, wind: Wind) {
+  // Historical recordings have no difficulty and retain their original patch field.
+  const enabled = override ?? (course !== PROTOTYPE_COURSE && (!level || level === "expert"));
+  const seed = series ? (series.seed ?? 1) * 10 + raceNumber : LEARN_GUST_SEED;
+  return enabled ? gustField(seed, wind) : null;
+}
+
+export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -204,7 +210,8 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
     flags: { class: club, preparatory: false, recall: false },
     wind,
     // Each club race of a series has its own patches; the learn race always has the same ones, so its ghost matches.
-    gusts: gusts ? gustField(series ? (series.seed ?? 1) * 10 + raceNumber : LEARN_GUST_SEED, wind) : null,
+    gustOverride: gusts,
+    gusts: raceGusts(assistance, course, gusts, series, raceNumber, wind),
     series,
     raceNumber,
     tick: 0,
@@ -230,8 +237,10 @@ export function applyEvent(state: RaceState, event: InputEvent) {
   if (state.mode !== "sailing" || state.boat.finished) return;
   if (event.type === "assist") {
     state.assistance = event.assistance;
+    state.wind = { ...state.wind, from: steadyWind.from };
+    state.gusts = raceGusts(event.assistance, state.boat.course, state.gustOverride, state.series, state.raceNumber, state.wind);
   } else if (event.type === "board") {
-    state.boat.boardRaised = !state.boat.boardRaised;
+    if (!state.assistance) state.boat.boardRaised = !state.boat.boardRaised;
   } else if (event.type === "down") {
     if (event.key === "c") state.boat.steer = 0;
     state.held.add(event.key);
@@ -239,7 +248,7 @@ export function applyEvent(state: RaceState, event: InputEvent) {
     state.held.delete(event.key);
     // A stick reaches its requested angle by releasing a virtual steering key.
     // Its own return to neutral is recorded separately as a centre event.
-    if (!event.analogue && state.assistance && state.assistance !== "expert" &&
+    if (!event.analogue && state.assistance &&
         (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
         !state.held.has("ArrowLeft") && !state.held.has("ArrowRight")) state.boat.steer = 0;
   }
@@ -260,13 +269,13 @@ function playerInput(state: RaceState): BoatInput {
   const auto = assistance === "fun";
   const angle = Math.abs(difference(boat.from, boat.heading));
   const error = sheetForWind(angle) - boat.sheet;
-  const seat = auto ? bestSeat(boat, playerSeats(state)) : undefined;
-  if (auto && (angle > 125 || angle < 105)) boat.boardRaised = angle > 125;
+  const seat = assistance ? bestSeat(boat, playerSeats(state)) : undefined;
+  if (assistance && (angle > 125 || angle < 105)) boat.boardRaised = angle > 125;
   return {
     turn,
     // A zero lean keeps the race's assisted hike (windwardSide * 0.42); balance/hiking lessons sit amidships.
-    lean: down(state, "d") - down(state, "a") || seat?.weight || 0,
-    fore: (down(state, "w") - down(state, "s")) * foreScale(state) || seat?.fore || 0,
+    lean: seat?.weight ?? (down(state, "d") - down(state, "a")),
+    fore: seat?.fore ?? (down(state, "w") - down(state, "s")) * foreScale(state),
     sheet: auto ? (Math.abs(error) > .015 ? Math.sign(error) : 0)
       : down(state, "ArrowDown") - down(state, "ArrowUp"),
     center: held.has("c"),
@@ -326,7 +335,8 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   if (!wind.responsive && gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
   if (gybe) {
     boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club) : 0;
-    announce(state, gybe === "gybe" ? "Gybe!" : "Crash gybe! Duck and get your weight across.",
+    announce(state, gybe === "gybe" ? "Gybe!" : state.assistance
+      ? "Crash gybe! Try a slower turn through the wind." : "Crash gybe! Duck and get your weight across.",
       2.4, { signal: gybe, gybeBoat: index }, index === 0);
   } else if (boat.gybeRoll) {
     boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
@@ -348,6 +358,11 @@ export function stepRace(state: RaceState, dt = TICK) {
   const { boat } = state;
   const boats = [boat, ...state.rivals];
   const before = boats.map(boatFrame);
+  // A slow shift across the whole fleet, independent of the local gust patches.
+  if (state.assistance === "expert" && state.gusts) {
+    const seconds = state.tick * TICK;
+    state.wind.from = steadyWind.from + 4 * Math.sin(seconds / 12) + 2 * Math.sin(seconds / 5);
+  }
   measureShadows(boats, state.wind.from, club);
   const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
   const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));

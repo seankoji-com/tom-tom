@@ -36,10 +36,10 @@ export function dirtyAirLine({ startMode, boat, rivals }: RaceState) {
 export const coachRules: CoachRule[] = [
   { id: "crash-gybe", priority: 120, cooldownS: 6, when: (s, m) =>
     m.gybe?.signal === "crash-gybe" && s.tick - m.gybe.tick < 4 * TICK_RATE,
-    say: "Next time, sheet in before the gybe. Duck and move across as the boom comes over." },
+    say: "Next time, sheet in before the gybe. Ease as the boom comes over." },
   { id: "gybe", priority: 105, cooldownS: 6, when: (s, m) =>
     m.gybe?.signal === "gybe" && s.tick - m.gybe.tick < 4 * TICK_RATE,
-    say: "Nice gybe! You sheeted in and moved your weight across as the boom came over." },
+    say: "Nice gybe! The boom came across smoothly." },
   { id: "hike", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) < -23,
     say: "Hike out to windward to bring your boat flat." },
   { id: "move-in", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) > 23,
@@ -92,8 +92,9 @@ export function updateCoach(state: RaceState, m: CoachMemory, rules = coachRules
   }
   let best: CoachRule | null = null;
   for (const rule of rules) {
-    // In Have fun the sailor controls the course. The crew handles the rest.
-    if ((state.assistance === "fun" && !["bear-away", "round", "dirty-air", "drawing"].includes(rule.id)) ||
+    // On Easy the sailor controls the course. The crew handles the rest.
+    if ((state.assistance && ["hike", "move-in", "board-upwind", "board-reach"].includes(rule.id)) ||
+        (state.assistance === "fun" && !["bear-away", "round", "dirty-air", "drawing"].includes(rule.id)) ||
         !rule.when(state, m)) {
       m.since.delete(rule.id);
       continue;

@@ -8,7 +8,9 @@ export interface Moment { tick: number; label: string; note: string }
 /** Seconds after the gun before speed losses count as the sailor's. */
 const SETTLE_S = 4;
 
-function speedNote({ boat }: RaceState) {
+function speedNote({ boat, assistance }: RaceState) {
+  if (assistance === "fun") return "Watch your heading and try a smaller turn to keep your speed.";
+  if (assistance && (boat.recover > 0 || Math.abs(boat.heel) > 18)) return "Ease the sheet as the boat tips.";
   if (boat.recover > 0) return "Next time, hike out before the gunwale dips.";
   if (boat.trimState === "into wind") return "Bear away a little to fill the sail again.";
   if (boat.trimState === "flapping") return "The sail was luffing. Sheet in until it just fills.";
@@ -86,9 +88,9 @@ export class MomentLog {
           : `Sail full ${short(this.full)}%. Keep both telltales streaming for ${TRIM_STAR * 100}%` },
       { id: "handling", name: "Boat handling", earned: home && handled,
         note: handled ? "Stayed dry, flat and clear of the buoys"
-          : this.capsizes ? `Capsized ${times(this.capsizes)}. Ease the sheet when she tips`
+          : this.capsizes ? `Capsized ${times(this.capsizes)}. ${state.assistance === "fun" ? "Try gentler turns" : "Ease the sheet when she tips"}`
             : this.bumps ? `Bumped a buoy ${times(this.bumps)}. Leave more room as you turn`
-              : `Flat ${short(this.flat)}% of the race. Hike out to hold her level` },
+              : `Flat ${short(this.flat)}% of the race. ${state.assistance ? "Try smoother turns" : "Hike out to hold her level"}` },
     ];
   }
   private largestLoss = 0;
@@ -163,6 +165,7 @@ export class MomentLog {
         ? "You kept the mark on your right. Turning up onto the beat brings a tack: keep your speed up as the bow comes through the wind."
         : offWind > 125
           ? `You kept the mark on your right. Turning onto the ${home ? "run home" : "run"} can bring a gybe: watch where you straighten the rudder.`
+          : state.assistance === "fun" ? "You kept the mark on your right. Steer towards the next mark."
           : "You kept the mark on your right. Ease the sheet as you bear away onto the reach.";
       this.events.push({ tick, label, note });
     }
@@ -173,7 +176,7 @@ export class MomentLog {
         : "Watch the white lines. Turn across them to stop the waves rocking you sideways." });
     }
     if (boat.recover > 0 && !this.recovering)
-      this.events.push({ tick, label: "Capsize", note: "Watch the heel build. Hike out or ease the sheet before the gunwale dips." });
+      this.events.push({ tick, label: "Capsize", note: state.assistance ? "Watch how far the boat tips as you turn." : "Watch the heel build. Hike out or ease the sheet before the gunwale dips." });
     // The boom can cross later than the stern. Rivals can also gybe on this tick.
     let reset = false;
     for (let j = state.log.length - 1; j >= 0 && state.log[j].tick === tick; j--) {
@@ -181,9 +184,9 @@ export class MomentLog {
       reset ||= event.text.startsWith("Back");
       if (event.gybeBoat !== 0) continue;
       if (event.signal === "crash-gybe")
-        this.events.push({ tick, label: "Crash gybe", note: "Sheet in before you turn. Move your weight across as the boom swings over, then ease the sheet." });
+        this.events.push({ tick, label: "Crash gybe", note: state.assistance ? "Turn slowly as the stern crosses the wind." : "Sheet in before you turn. Move your weight across as the boom swings over, then ease the sheet." });
       else if (event.signal === "gybe")
-        this.events.push({ tick, label: "Clean gybe", note: "You brought the sheet in and moved across with the boom. Ease the sheet on the new tack." });
+        this.events.push({ tick, label: "Clean gybe", note: state.assistance ? "The boom crossed smoothly as you turned." : "You brought the sheet in and moved across with the boom. Ease the sheet on the new tack." });
     }
     if (this.previousTack !== boat.tack && !reset && !this.recovering && Math.abs(difference(boat.from, boat.heading)) < 90)
       this.events.push({ tick, label: "Tack", note: `Your bow crossed the wind onto ${boat.tack} tack. Centre the helm to build speed.` });

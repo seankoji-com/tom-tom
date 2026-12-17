@@ -179,6 +179,9 @@ if (sailorModel.url) {
 }
 
 let selected = savedBoat();
+// Settle the sail and helm on a reach without advancing the player's race.
+const showcase = createRace({ assistance: "fun", freeWind: 11 });
+for (let i = 0; i < 120; i++) stepRace(showcase);
 let race: RaceState = createRace({ player: liveryKey(selected) });
 const views: BoatView[] = [];
 /** Keeps the sailors in the boat models posed tick by tick, for the race sailed and for its replay. */
@@ -397,7 +400,7 @@ ladder = bindLadder({
     sound.reset(); voice.clear(); chase.reset(race.boat); hudClock = Infinity;
   },
 });
-bindCouch();
+const couch = bindCouch();
 bindClubhouse();
 bindGamepad({
   ...inputSink,
@@ -451,7 +454,7 @@ function pause() {
 function home() {
   restart(undefined, { startMode: "learn" });
   showDock(true);
-  document.querySelector<HTMLButtonElement>("#first")!.focus({ preventScroll: true });
+  document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
 }
 const boatyard = bindBoatyard(selected, boat => showBoat(boat, sailing.assistance === "fun"), boat => {
   selected = boat;
@@ -583,13 +586,21 @@ world.environment.ready.then((data) => {
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const projected = new Vector3();
 function frame(now: number) {
+  // The local multiplayer game renders its own scene. Limit the dock to 30 fps.
+  if (docked && (couch.isOpen || (!resized && !jump && now - previous < 32))) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
   sound.soften(paused);
   const rawDtMs = now - previous;
   const dt = Math.max(0, Math.min(rawDtMs / 1000, 0.25));
   previous = now;
-  // Let the first frame compile under the title, then leave the GPU idle in menus.
-  const preview = boatyard.open;
+  const preview = docked || boatyard.open;
+  if (preview && (!frames || hudClock === Infinity)) {
+    syncHud(race, best, { savedRaces: clubSeries.results.length, practice });
+    hudClock = 0;
+  }
   if (paused && !preview) {
     accumulator = 0;
     scaler.resetWindow();
@@ -631,15 +642,16 @@ function frame(now: number) {
     accumulator -= TICK;
   }
   // A race or challenge run that has only just come on is posed as it stands; a replay poses its own ticks.
-  if (!review.state) poseSailed();
+  if (!preview && !review.state) poseSailed();
 
   // Camera first: the water grid and wake mask are positioned around it.
-  const shown = displayedRace();
+  const shown = preview ? showcase : displayedRace();
   const twoUp = (preview ? sailing.assistance : shown.assistance) === "fun";
   if (!!views[0].crew !== twoUp) showBoat(ownDressed, twoUp);
+  if (preview) poses.sail(showcase);
   if (!preview && views[1] && !!views[1].crew !== twoUp) syncRivalViews(race, twoUp);
   const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
-  const sceneTime = review.state ? shown.tick * TICK : elapsed;
+  const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? shown.tick * TICK : elapsed;
   const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
   lastShownTick = shown.tick;
   const heading = review.orbitHeading();
@@ -705,7 +717,7 @@ function frame(now: number) {
   world.follow(shown.boat.x, shown.boat.z, sceneTime);
   const boats = [shown.boat, ...rivals];
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
-  drawTargets(ladder.run ?? shown.outing ?? null, sceneTime);
+  drawTargets(preview ? null : ladder.run ?? shown.outing ?? null, sceneTime);
   const waterFrame: WaterFrame = {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,

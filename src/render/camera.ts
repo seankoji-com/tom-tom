@@ -100,11 +100,11 @@ export function sightLineLift(tx: number, tz: number, backX: number, backZ: numb
 
 /** Keep space below the hull for the boat name, even in a narrow preview. */
 export function frameSabot(camera: PerspectiveCamera, boat: Boat) {
-  const yaw = yawFor(boat.heading) - 0.24;
-  const distance = Math.max(5.62, 4.1 / camera.aspect);
+  const yaw = yawFor(boat.heading) + 0.48;
+  const distance = Math.max(5.38, 3.9 / camera.aspect);
   const x = boat.x, z = -boat.z;
   camera.position.set(x - Math.cos(yaw) * distance, 1.88, z + Math.sin(yaw) * distance);
-  camera.lookAt(x, 1.39, z);
+  camera.lookAt(x, 1.51, z);
 }
 
 /** Fixed views of the player's boat for art checks: `?debugCam=abeam` and friends. Camera only. */
