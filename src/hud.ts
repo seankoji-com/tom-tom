@@ -2,7 +2,7 @@ import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
 import { dirtyAirLine } from "./coach/rules";
-import { courseHeading, courseMark, coursePosition, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
+import { courseHeading, courseMark, coursePosition, fromLine, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn } from "./sim/wash";
@@ -129,7 +129,7 @@ export function coachingTip(state: RaceState, coachLine = "") {
   }
   if (state.countdown > 0) return startTip(state);
   if (boat.phase === 2 && !boat.recover) {
-    if (coursePosition(boat).along <= startLine.along)
+    if (boat.course.finish ? fromLine(boat.course.finish, boat).past >= 0 : coursePosition(boat).along <= startLine.along)
       return "Go back across the line. Turn round and finish between the yellow buoys.";
     if (raceGuide(state).line === "Return") return "Keep going until you have room to turn round.";
   }

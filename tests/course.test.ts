@@ -3,10 +3,11 @@
 // for the parity tests (tests/parity.test.ts). Leg angles and the gusts are in tests/river-course.test.ts.
 import { describe, expect, it } from "vitest";
 import {
-  BOTTOM_MARK, courseMark, coursePoint, coursePosition, fromMark, headingTo, lapCourse, makeBoat, markPoint, nearMark,
-  PROTOTYPE_COURSE, RACE_MARKS, raceProgress, raceTarget, REACH_MARK, roundings, sailable, startLine, steerToHeading,
-  TOP_MARK, updateBoat, WING_MARK, type Boat,
+  BOTTOM_MARK, courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, headingTo, lapCourse, lineCentre, lineEnds,
+  linePoint, makeBoat, markPoint, nearMark, PROTOTYPE_COURSE, RACE_MARKS, raceProgress, raceTarget, REACH_MARK, roundings, sailable,
+  SPRINT, startLine, steerToHeading, TOP_MARK, updateBoat, WING_MARK, type Boat,
 } from "../src/sim/boat";
+import { bearingTo, difference, type Point } from "../src/sim/math";
 import { coachingTip, legText } from "../src/hud";
 import { clubTarget, raceGuide, sailingHeading } from "../src/sim/pilot";
 import { CLUB_LAPS, createRace, LEARN_LAPS, stepRace, TICK } from "../src/sim/race";
@@ -57,6 +58,59 @@ describe("the yellow gate", () => {
     expect(aim.across).toBeCloseTo(side * 6);
     stepRace(race);
     expect(race.mode).toBe("finished");
+  });
+
+  describe("the sprint's own finish line", () => {
+    const finish = SPRINT.finish!;
+    const bottom = markPoint(SPRINT.marks[2]);
+    function sprintHome(at: Point, heading = finish.heading) {
+      const race = createRace({ course: SPRINT, gusts: false });
+      race.countdown = 0;
+      Object.assign(race.boat, at, { phase: 2, leg: roundings(SPRINT), heading, tack: "starboard", speed: 2 });
+      return race;
+    }
+
+    it("runs square to the leg home from the bottom mark, out from the start line's committee-boat buoy", () => {
+      expect(Math.abs(difference(bearingTo(bottom.x, bottom.z, finish.centre), finish.heading))).toBeLessThan(2);
+      const committee = coursePoint(startLine.along, startLine.halfWidth);
+      const [, starboardEnd] = lineEnds(finish);
+      expect(Math.hypot(starboardEnd.x - committee.x, starboardEnd.z - committee.z)).toBeLessThan(1e-9);
+      // Back in across the start line, the leg home met the line at under 30°.
+      expect(Math.abs(difference(bearingTo(bottom.x, bottom.z, lineCentre()), courseHeading + 180))).toBeGreaterThan(60);
+    });
+
+    it("finishes a boat sailing home between its buoys", () => {
+      const race = sprintHome(linePoint(finish, -0.01, 2));
+      stepRace(race);
+      expect(race.mode).toBe("finished");
+      expect(race.log.at(-1)?.text).toBe("Finished!");
+    });
+
+    it("sends back a boat that crosses outside its buoys", () => {
+      const race = sprintHome(linePoint(finish, -0.01, -finish.halfWidth - 0.5));
+      stepRace(race);
+      expect(race.boat.finished).toBe(false);
+      expect(race.log.at(-1)?.text).toBe("You missed the finish line. Cross between the two finish buoys.");
+      race.announcementTime = 0;
+      expect(raceGuide(race).line).toBe("Return");
+      expect(coachingTip(race)).toContain("Go back");
+    });
+
+    it("does not finish a boat that sails back in across the start line", () => {
+      const race = sprintHome(coursePoint(startLine.along + 0.01, 0), courseHeading + 180);
+      stepRace(race);
+      expect(race.boat.finished).toBe(false);
+    });
+
+    it("brings a rival home from the bottom mark across it", () => {
+      const race = createRace({ course: SPRINT, gusts: false });
+      race.countdown = 0;
+      const rival = race.rivals[0];
+      Object.assign(rival, nearMark(SPRINT.marks[2], 5, 4), { phase: 2, leg: roundings(SPRINT), heading: finish.heading, speed: 2 });
+      while (!rival.finished && race.tick < 90 / TICK) stepRace(race);
+      expect(rival.finished).toBe(true);
+      expect(Math.abs(fromLine(finish, rival).across)).toBeLessThan(finish.halfWidth);
+    });
   });
 
   it("calls the next mark on a mid-lap crossing instead of offering a finish", () => {

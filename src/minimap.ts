@@ -1,4 +1,4 @@
-import { coursePoint, lineCentre, markPoint, roundings, startLine } from "./sim/boat";
+import { coursePoint, finishLine, lineCentre, lineEnds, markPoint, roundings, startLine } from "./sim/boat";
 import { radians, type Point } from "./sim/math";
 import type { RaceState } from "./sim/race";
 
@@ -6,8 +6,10 @@ import type { RaceState } from "./sim/race";
 export function minimapLayout({ boat, rivals }: RaceState) {
   const marks = boat.course.marks.map(markPoint);
   const pins = [-1, 1].map(side => coursePoint(startLine.along, side * startLine.halfWidth));
+  /** A course's own finish line, when it has one. */
+  const finishPins = boat.course.finish ? lineEnds(boat.course.finish) : null;
   const active = rivals.filter(rival => !rival.finished);
-  const points = [...marks, ...pins, boat, ...active];
+  const points = [...marks, ...pins, ...finishPins ?? [], boat, ...active];
   const xs = points.map(p => p.x), zs = points.map(p => p.z);
   const left = Math.min(...xs), right = Math.max(...xs);
   const bottom = Math.min(...zs), top = Math.max(...zs);
@@ -15,7 +17,7 @@ export function minimapLayout({ boat, rivals }: RaceState) {
   const scale = Math.min(160 / (right - left), 120 / (top - bottom));
   const x = (p: Point) => 100 + (p.x - cx) * scale;
   const y = (p: Point) => 80 - (p.z - cz) * scale;
-  return { marks, pins, active, x, y };
+  return { marks, pins, finishPins, active, x, y };
 }
 
 export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing: boolean) {
@@ -23,10 +25,10 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   canvas.hidden = !racing || boat.finished || state.mode !== "sailing";
   if (canvas.hidden) return;
   const ctx = canvas.getContext("2d")!;
-  const { marks, pins, active, x, y } = minimapLayout(state);
-  const gate = lineCentre();
+  const { marks, pins, finishPins, active, x, y } = minimapLayout(state);
+  const gate = lineCentre(), home = finishLine(boat.course).centre;
   const next = !state.freeSail && boat.phase === 1 ? boat.leg % marks.length : -1;
-  const destination = next < 0 ? gate : marks[next];
+  const destination = next >= 0 ? marks[next] : boat.phase === 2 ? home : gate;
   const label = next < 0 ? (boat.phase === 0 ? "Start" : "Finish") : "Buoy " + (next + 1);
   canvas.setAttribute("aria-label", "North up. " + (state.freeSail ? "Explore in any order." : label + " next.") + " Your boat points " + Math.round(boat.heading) + "°.");
   ctx.setTransform(2, 0, 0, 2, 0, 0);
@@ -45,7 +47,7 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   }
   const route = Array.from({ length: roundings(boat.course) }, (_, i) => marks[i % marks.length]);
   if (!state.freeSail) {
-    line([gate, ...route, gate], "#c5f2ff99", 2, [4, 4]);
+    line([gate, ...route, home], "#c5f2ff99", 2, [4, 4]);
     line([boat, destination], "#80ffdc", 3, [5, 3]);
   }
   const outing = state.outing;
@@ -55,8 +57,10 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
     ctx.lineWidth = 3;
     ctx.strokeRect(x(gateTarget) - 5, y(gateTarget) - 5, 10, 10);
   }
-  line(pins, "#ffdb40", next < 0 ? 5 : 3);
-  for (const pin of pins) {
+  // The line she is sailing for is drawn bolder: a finish line of the course's own is white.
+  line(pins, "#ffdb40", next < 0 && !(finishPins && boat.phase === 2) ? 5 : 3);
+  if (finishPins) line(finishPins, "#fffef7", boat.phase === 2 ? 5 : 3);
+  for (const pin of [...pins, ...finishPins ?? []]) {
     ctx.fillStyle = "#fffef7";
     ctx.fillRect(x(pin) - 3, y(pin) - 3, 6, 6);
   }

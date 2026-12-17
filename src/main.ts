@@ -8,7 +8,7 @@ import { Playback } from "./replay/playback";
 import { brief } from "./briefing";
 import { createConfetti } from "./celebrate";
 import { saveStars } from "./stars";
-import { resetToCourse, markPoint, PROTOTYPE_COURSE, SPRINT, steadyWind } from "./sim/boat";
+import { finishLine, finishPin, resetToCourse, markPoint, PROTOTYPE_COURSE, SPRINT, steadyWind } from "./sim/boat";
 import { bindAudio } from "./audio/control";
 import { bindBoatyard, savedBoat } from "./boatyard";
 import { bindLadder } from "./challenges/ladder";
@@ -41,7 +41,7 @@ import {
   applyEvent, CLUB_RIVALS, createRace, racePlace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
-import { raceLine } from "./render/marks";
+import { placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
@@ -278,8 +278,8 @@ const sailing = sailingOptions(assistance => {
   }
 }, freeWind => restart(undefined, { startMode: "learn", freeWind }));
 
-// Keep scores and ghosts separate for each route and the pre-wash game.
-const bestKey = () => storageKey(race.boat.course === SPRINT ? "tom-tom-best-sprint-30" : "tom-tom-best-river-30");
+// Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish line.
+const bestKey = () => storageKey(race.boat.course === SPRINT ? "tom-tom-best-sprint-31" : "tom-tom-best-river-30");
 // Results refer to rival slots, which depend on the player's boat.
 const seriesKey = () => storageKey("tom-tom-club-series-river" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected)));
 function loadSeries() {
@@ -698,6 +698,7 @@ function frame(now: number) {
   const line = route?.line;
   startRibbon.visible = racing && shown.boat.phase === 0;
   finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
+  if (finishRibbon.visible) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
   const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
   guide.hidden = true;
   if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
@@ -757,25 +758,28 @@ function frame(now: number) {
   gulls.update(sceneTime, sceneDt, shown.boat, !preview && !debugCam && !reducedMotion.matches);
   sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
+  const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);
   for (const [index, bob] of world.markBobs.entries()) {
-    const mark = shown.boat.course.marks[index - 2];
-    bob.mesh.visible = !preview && !ladder.run && (index < 2 || !!mark);
-    if (mark) {
-      const { x, z } = markPoint(mark);
-      toWorld(x, z, 0, bob.mesh.position);
-    }
+    // The start line's two buoys, a buoy for each mark the river has room for, then a finish line's own buoy.
+    const finishBob = index === world.markBobs.length - 1;
+    const mark = finishBob ? undefined : marks[index - 2];
+    // The race numbers its buoys the same way, with the finish buoy straight after the course's marks.
+    const buoy = index < 2 ? index : mark ? index : finishBob && pin ? 2 + marks.length : -1;
+    bob.mesh.visible = !preview && !ladder.run && buoy >= 0;
+    const at = mark ? markPoint(mark) : finishBob ? pin : null;
+    if (at) toWorld(at.x, at.z, 0, bob.mesh.position);
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
     bob.mesh.rotation.x = 0;
     if (reducedMotion.matches) continue;
     for (const { impact } of boats) {
-      if (impact?.buoy !== index) continue;
+      if (buoy < 0 || impact?.buoy !== buoy) continue;
       const age = (shown.tick - impact.tick) * TICK;
       if (age < 0 || age > 2) continue;
       const lean = impact.strength * Math.sin(age * 11) * Math.exp(-age * 2.6);
       bob.mesh.rotation.z -= lean * impact.normal.x;
       bob.mesh.rotation.x -= lean * impact.normal.z;
-      bob.mesh.position.y -= Math.abs(lean) * (index < 2 ? 0.5 : 0.2);
+      bob.mesh.position.y -= Math.abs(lean) * (mark ? 0.2 : 0.5);
     }
   }
   world.environment.update(sceneTime, shown.boat.from);

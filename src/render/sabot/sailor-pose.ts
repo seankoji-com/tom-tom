@@ -62,6 +62,8 @@ export interface Cockpit {
    * the crew cross first: the two cross the same cockpit floor, and would be in each other's place together.
    */
   follows?: number;
+  /** Height of the hip joint above the gunwale sitting on it, where this seat's thighs lie differently over the rail. */
+  hipAboveSeat?: number;
 }
 
 /** How a helm sailing alone crosses the boat. */
@@ -95,8 +97,12 @@ export interface SeatPose {
   leanForward: number;
 }
 
-/** Height of the hip joint above whatever the sailor sits on. */
-const HIP_ABOVE_SEAT = 0.1;
+/**
+ * Height of the hip joint above the gunwale, sitting on it: low enough that the seat of the shorts rests on the
+ * rail (tests/sailor-seat.test.ts). Hiking, the thighs tip down over the rail, so the hips ride a little higher.
+ */
+export const HIP_ABOVE_SEAT = 0.073;
+const HIP_ABOVE_SEAT_HIKING = 0.1;
 const SEAT_FACING = 0.96; // 55° from the bow: side-on, angled a little forward
 const HIKE_FACING = 1.2;
 
@@ -120,7 +126,7 @@ export function seatPose(input: SeatInput, cockpit: Cockpit, into?: SeatPose): S
   pose.seat = seat;
   pose.hike = hike;
   pose.x = side * lerp(seatX * slide, hikeX, hike);
-  pose.y = lerp(cockpit.floorY + crossing.hip, cockpit.sheerY + HIP_ABOVE_SEAT, up);
+  pose.y = lerp(cockpit.floorY + crossing.hip, cockpit.sheerY + lerp(cockpit.hipAboveSeat ?? HIP_ABOVE_SEAT, HIP_ABOVE_SEAT_HIKING, hike), up);
   // In the middle the helm is forward of the tiller's end, so it can swing behind.
   pose.z = cockpit.seatZ - input.fore * 0.24 - crossing.ahead * (1 - seat);
   pose.facing = lerp(0, lerp(SEAT_FACING, HIKE_FACING, hike), seat);

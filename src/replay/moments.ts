@@ -1,4 +1,4 @@
-import { capitalised, courseMark, lineCentre, markPoint } from "../sim/boat";
+import { capitalised, courseMark, finishLine, markPoint } from "../sim/boat";
 import { bearingTo, difference } from "../sim/math";
 import { TICK_RATE, type RaceState } from "../sim/race";
 import { buoyContact } from "../sim/rules";
@@ -159,7 +159,7 @@ export class MomentLog {
       const label = marks.length > 1 ? capitalised(rounded.name) : "Mark rounding";
       // The turn's own tack or gybe comes a moment later and is a moment of its own; this one is the rounding.
       const from = markPoint(rounded);
-      const next = home ? lineCentre() : markPoint(courseMark(boat));
+      const next = home ? finishLine(boat.course).centre : markPoint(courseMark(boat));
       const offWind = Math.abs(difference(bearingTo(from.x, from.z, next), boat.from));
       const note = offWind < 60
         ? "You kept the mark on your right. Turning up onto the beat brings a tack: keep your speed up as the bow comes through the wind."

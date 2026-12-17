@@ -1,7 +1,7 @@
 // Split-screen overhead chase views drawn with Canvas2D: one canvas, one clipped viewport per player, each
 // turned so the player's bow points up. Water, gust patches, wind streaks, the painted banks, marks, wakes,
 // boats with heeling sails, a ghost, and a HUD with place, clock, next mark, speed, trim and a mini map.
-import { coursePoint, lineCentre, markPoint, roundings, startLine, type Boat, type Course } from "../sim/boat";
+import { coursePoint, finishLine, lineCentre, lineEnds, markPoint, roundings, startLine, type Boat, type Course } from "../sim/boat";
 import { GUST_TILE, patchState, type PatchState } from "../sim/gusts";
 import { clamp, difference, radians, unit, wrap, type Point } from "../sim/math";
 import { HULL_LENGTH } from "../sim/rules";
@@ -278,31 +278,40 @@ export class CouchView {
   private drawCourse(race: CouchRace, follow: number, time: number, player: PlayerTag) {
     const { ctx } = this;
     const boat = race.racers[follow].boat;
-    const pins = [-1, 1].map((side) => coursePoint(startLine.along, side * startLine.halfWidth));
-    const lineActive = boat.phase !== 1;
+    // The start line, and a course's own finish line when it has one. The one she is sailing for stands out:
+    // yellow to start, chequered to finish.
+    const { finish } = boat.course;
+    const lines = [{ pins: [-1, 1].map((side) => coursePoint(startLine.along, side * startLine.halfWidth)), starts: true, finishes: !finish }];
+    if (finish) lines.push({ pins: lineEnds(finish), starts: false, finishes: true });
     ctx.save();
-    ctx.lineWidth = lineActive ? 0.22 : 0.12;
-    ctx.setLineDash(boat.phase === 2 ? [0.6, 0.6] : [0.9, 0.7]);
-    ctx.strokeStyle = boat.phase === 2 ? "rgba(255,255,255,0.95)" : lineActive ? "rgba(255,219,64,0.95)" : "rgba(255,255,255,0.35)";
-    ctx.beginPath();
-    ctx.moveTo(pins[0].x, -pins[0].z);
-    ctx.lineTo(pins[1].x, -pins[1].z);
-    ctx.stroke();
-    if (boat.phase === 2) {
-      ctx.lineDashOffset = 0.6;
-      ctx.strokeStyle = "rgba(20,20,30,0.85)";
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-    for (const pin of pins) {
-      ctx.fillStyle = "#ffdb40";
+    for (const { pins, starts, finishes } of lines) {
+      const chequered = finishes && boat.phase === 2;
+      const active = chequered || starts && boat.phase === 0;
+      ctx.lineWidth = active ? 0.22 : 0.12;
+      ctx.lineDashOffset = 0;
+      ctx.setLineDash(chequered ? [0.6, 0.6] : [0.9, 0.7]);
+      ctx.strokeStyle = chequered ? "rgba(255,255,255,0.95)" : active ? "rgba(255,219,64,0.95)" : "rgba(255,255,255,0.35)";
       ctx.beginPath();
-      ctx.arc(pin.x, -pin.z, 0.33, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 0.08;
-      ctx.strokeStyle = INK;
+      ctx.moveTo(pins[0].x, -pins[0].z);
+      ctx.lineTo(pins[1].x, -pins[1].z);
       ctx.stroke();
+      if (chequered) {
+        ctx.lineDashOffset = 0.6;
+        ctx.strokeStyle = "rgba(20,20,30,0.85)";
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const pin of pins) {
+        ctx.fillStyle = "#ffdb40";
+        ctx.beginPath();
+        ctx.arc(pin.x, -pin.z, 0.33, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 0.08;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+      }
     }
+    ctx.lineDashOffset = 0;
     // A faint guide from the boat to where she is going next.
     const target = nextTarget(boat);
     if (!boat.finished) {
@@ -806,6 +815,13 @@ export class CouchView {
     ctx.moveTo(px(layout.pins[0]), py(layout.pins[0]));
     ctx.lineTo(px(layout.pins[1]), py(layout.pins[1]));
     ctx.stroke();
+    if (layout.finishPins) {
+      ctx.strokeStyle = "#fffef7";
+      ctx.beginPath();
+      ctx.moveTo(px(layout.finishPins[0]), py(layout.finishPins[0]));
+      ctx.lineTo(px(layout.finishPins[1]), py(layout.finishPins[1]));
+      ctx.stroke();
+    }
     const boat = race.racers[follow].boat;
     const nextIndex = boat.phase === 1 ? boat.leg % race.course.marks.length : -1;
     layout.marks.forEach((mark, i) => {
@@ -891,6 +907,7 @@ export class CouchView {
 
 /** Where a boat is sailing next: the line before the start and after the last mark, else her next mark. */
 export function nextTarget(boat: Pick<Boat, "phase" | "leg" | "course">): Point {
+  if (boat.phase === 2) return finishLine(boat.course).centre;
   if (boat.phase !== 1) return lineCentre();
   const { marks } = boat.course;
   return markPoint(marks[boat.leg % marks.length]);
@@ -900,15 +917,16 @@ export function nextTarget(boat: Pick<Boat, "phase" | "leg" | "course">): Point 
 export function miniMapLayout(course: Course, width: number, height: number) {
   const marks = course.marks.map(markPoint);
   const pins = [-1, 1].map((side) => coursePoint(startLine.along, side * startLine.halfWidth));
-  const points = [...marks, ...pins];
+  /** A course's own finish line, when it has one. */
+  const finishPins = course.finish ? lineEnds(course.finish) : null;
+  const points = [...marks, ...pins, ...finishPins ?? []];
   const xs = points.map((p) => p.x), zs = points.map((p) => p.z);
   const left = Math.min(...xs), right = Math.max(...xs), bottom = Math.min(...zs), top = Math.max(...zs);
   const scale = Math.min((width * 0.8) / Math.max(1, right - left), (height * 0.74) / Math.max(1, top - bottom));
   const cx = (left + right) / 2, cz = (bottom + top) / 2;
-  const gate = lineCentre();
-  const route = [gate, ...Array.from({ length: roundings(course) }, (_, i) => marks[i % marks.length]), gate];
+  const route = [lineCentre(), ...Array.from({ length: roundings(course) }, (_, i) => marks[i % marks.length]), finishLine(course).centre];
   return {
-    marks, pins, route,
+    marks, pins, finishPins, route,
     x: (p: Point) => width / 2 + clamp((p.x - cx) * scale, -width / 2 + 4, width / 2 - 4),
     y: (p: Point) => height / 2 + 2 - clamp((p.z - cz) * scale, -height / 2 + 4, height / 2 - 4),
   };

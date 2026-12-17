@@ -2,7 +2,7 @@
 // rounding and finish rules (checkRaceProgress), hull and buoy contact, wind shadow and gust patches.
 // Pure: no DOM. Stepped at the sim's fixed TICK by src/couch/index.ts.
 import {
-  coursePoint, coursePosition, lapCourse, makeBoat, markPoint, raceProgress, SPRINT, startLine, steadyWind, updateBoat, waitingHeading,
+  coursePoint, coursePosition, finishPin, lapCourse, makeBoat, markPoint, raceProgress, SPRINT, startLine, steadyWind, updateBoat, waitingHeading,
   waitingPosition, type Boat, type BoatInput, type Course, type Wind,
 } from "../sim/boat";
 import type { FleetBoat } from "../sim/fleet";
@@ -83,6 +83,7 @@ export function createCouchRace({ courseId, fleets, gusts = true, seed = 7 }: Ra
     buoys: [
       ...[-1, 1].map((side) => ({ ...coursePoint(startLine.along, side * startLine.halfWidth), radius: 0.315 })),
       ...course.marks.map((mark) => ({ ...markPoint(mark), radius: 0.475 })),
+      ...[finishPin(course)].filter((pin) => pin !== null).map((pin) => ({ ...pin, radius: 0.315 })),
     ],
     contacting: false,
     firstFinishTick: null,
@@ -154,7 +155,8 @@ export function stepCouchRace(race: CouchRace, inputs: readonly BoatInput[], dt 
  */
 function finishOutward(race: CouchRace, racer: Racer, before: { along: number; across: number }, dt: number) {
   const { boat } = racer;
-  if (boat.finished || boat.phase !== 2 || boat.recover > 0) return;
+  // A course with a finish line of its own finishes only through that, in checkRaceProgress.
+  if (boat.finished || boat.phase !== 2 || boat.recover > 0 || boat.course.finish) return;
   const after = coursePosition(boat);
   if (!(before.along < startLine.along && after.along >= startLine.along)) return;
   const fraction = (startLine.along - before.along) / (after.along - before.along);
@@ -178,7 +180,7 @@ function gun(race: CouchRace) {
 
 function contacts(race: CouchRace) {
   for (const racer of race.racers) {
-    race.buoys.forEach((buoy, i) => checkBuoy(racer.boat, buoy, buoy.radius, i, race.tick, i < 2));
+    race.buoys.forEach((buoy, i) => checkBuoy(racer.boat, buoy, buoy.radius, i, race.tick, i < 2 || i >= 2 + race.course.marks.length));
   }
   if (race.racers.length < 2) return;
   const [a, b] = race.racers;
@@ -304,7 +306,8 @@ export function decodeGhost(text: string | null, courseId: CourseId): Ghost | nu
   }
 }
 
-export const ghostKey = (courseId: CourseId) => `tomtom.couch.best.${courseId}`;
+/** The sprint's records moved to a new key when it got its own finish line: times on the old line do not compare. */
+export const ghostKey = (courseId: CourseId) => `tomtom.couch.best.${courseId}${courseId === "sprint" ? ".v2" : ""}`;
 
 export interface GhostStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
 

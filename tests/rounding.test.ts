@@ -75,6 +75,25 @@ describe("rounding a mark", () => {
     }
   });
 
+  it.each<[string, Track]>([
+    ["straight back down its starboard side", [[-6, 1.5], [-25, 1.5]]],
+    ["back across behind it", [[-3, 1.5], [-25, -4]]],
+    ["wide, back behind it", [[-25, -6]]],
+  ])("counts the last top mark when she turns home %s", (_, home) => {
+    // Home from the last lap's top mark is a turn of about 180°: she need never get far to the buoy's starboard side.
+    const boat = racer(0, lapCourse(1));
+    const radius = home.length === 1 ? 6 : 1.5;
+    const said = sail(boat, TOP_MARK, [[-15, -radius], ...turn(radius), ...home]);
+    expect(boat.phase).toBe(2);
+    expect(said).toContain("Mark rounded. Finish through the start line.");
+  });
+
+  it("does not count a boat that turns back short of the buoy", () => {
+    const boat = racer(0, lapCourse(1));
+    sail(boat, TOP_MARK, [[-15, -2], [-1, -2], [-1, 1.5], [-25, 1.5]]);
+    expect(boat.phase).toBe(1);
+  });
+
   it("counts a boat that passes the first two gates, then swings wide of the last and sails on", () => {
     const boat = racer();
     const said = sail(boat, TOP_MARK, [[-12, -3], [4.4, -2.6], [11, -1], [13, 3], [8, 14], [-6, 16]]);
