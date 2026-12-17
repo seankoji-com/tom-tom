@@ -44,7 +44,8 @@ describe("race time sheet", () => {
   it("keeps the race open from the sailor's finish until the last of the fleet is home", () => {
     const state = createRace({ course: sprintCourse(1), runOut: true });
     // Stand the sailor in as home the moment the first rival finishes.
-    while (!state.rivals.some((rival) => rival.finished)) stepRace(state);
+    while (!state.rivals.some((rival) => rival.finished) && state.tick < 400 * TICK_RATE) stepRace(state);
+    expect(state.rivals.some((rival) => rival.finished)).toBe(true);
     state.boat.finished = true;
     state.boat.finishTime = state.rivals.find((rival) => rival.finished)!.finishTime! + 0.5;
     stepRace(state);
