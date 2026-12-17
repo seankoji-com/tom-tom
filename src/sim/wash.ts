@@ -275,7 +275,7 @@ export function stepTraffic(state: RaceState, dt: number) {
   pass.z += f.z * pass.speed * dt;
   // Only the sailor can be run down. The rivals' pilots keep no lookout, and the traffic is sent across the
   // sailor's course, so a rival in the way would be wrecked through no fault of her own.
-  if (!boat.finished && runDown(pass, boat)) wreck(state, boat, pass);
+  if (state.wrecks && !boat.finished && runDown(pass, boat)) wreck(state, boat, pass);
   for (const b of [boat, ...state.rivals]) {
     b.trimPitch = 0;
     if (b.finished || b.recover > 0) continue;

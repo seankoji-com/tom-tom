@@ -22,10 +22,10 @@ export interface SheetRow {
   note?: string;
 }
 
-/** The course's name as the sheet gives it. */
-export function courseName(course: Course) {
+/** The course's name as the sheet gives it. A club race's laps of the four marks are the club course. */
+export function courseName(course: Course, club = false) {
   if (isSprint(course)) return course.laps === 1 ? "Sprint" : `Sprint ×${course.laps}`;
-  return course.id === "river-long" ? "Full river" : "Club course";
+  return course.id === "river-long" ? "Full river" : club ? "Club course" : "River laps";
 }
 
 const sailOf = (boat: Boat) => boat.entry?.number ?? FLEET.find((entry) => entry.name === boat.playerName)?.sail ?? "7000";
@@ -122,7 +122,7 @@ export function showTimeSheet(state: RaceState, season: Season, tab: "race" | "s
   const date = new Date().toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
   byId("sheet-facts").innerHTML = "";
   const facts: [string, string][] = [
-    ["Class", "Sabot"], ["Date", date], ["Start type", "Scratch"], ["Course", courseName(state.boat.course)],
+    ["Class", "Sabot"], ["Date", date], ["Start type", "Scratch"], ["Course", courseName(state.boat.course, state.startMode === "club")],
     ["Starters", String(rows.length)], ["Finished", String(finished)],
     ["Wind", `${compassPoint(state.wind.from)} ${bearingText(state.wind.from)} · ${state.wind.speed} kn`],
   ];

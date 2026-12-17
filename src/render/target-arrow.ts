@@ -1,5 +1,5 @@
 // A big arrow hanging over what the sailor is sailing for: the start line, the next mark or the finish line.
-import { ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, type Camera, type Scene } from "three";
+import { BackSide, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, type Camera, type Scene } from "three";
 import { courseMark, finishLine, lineCentre, markPoint, type Boat } from "../sim/boat";
 import { toWorld } from "./frame";
 
@@ -18,15 +18,15 @@ export function createTargetArrow(scene: Scene) {
   group.name = "target-arrow";
   // A bright chevron with a dark rim behind it, so it reads against sky, water and hills alike.
   const bright = new MeshBasicMaterial({ color: 0x8dffcf, toneMapped: false });
-  const rim = new MeshBasicMaterial({ color: 0x063b48, toneMapped: false });
+  // The rim is drawn from its back faces only: behind the bright arrow wherever they overlap, it shows as an
+  // outline round the edge (an inverted-hull outline).
+  const rim = new MeshBasicMaterial({ color: 0x063b48, toneMapped: false, side: BackSide });
   const head = new ConeGeometry(0.62, 1.05, 4).rotateX(Math.PI).translate(0, 0.525, 0);
   const shaft = new CylinderGeometry(0.22, 0.22, 1.1, 4).translate(0, 1.6, 0);
   for (const [material, grow] of [[rim, 1.2], [bright, 1]] as const) {
     for (const geometry of [head, shaft]) {
       const mesh = new Mesh(geometry, material);
       mesh.scale.setScalar(grow);
-      // The rim sits just below the bright arrow, so the bright faces always win where they overlap.
-      if (grow > 1) mesh.position.y = -0.1;
       mesh.renderOrder = 7;
       group.add(mesh);
     }

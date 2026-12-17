@@ -347,7 +347,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    runOut: script ? options?.runOut : true };
+    runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -551,7 +551,7 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, finishTime: race.boat.finishTime, events: recorded });
+    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, wrecks: race.wrecks, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!practice && !replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;
@@ -963,7 +963,7 @@ declare global {
       /** The arrow over what the sailor is sailing for: whether shown, and over where (sim metres). */
       arrow: () => { visible: boolean; x: number; z: number };
       /** Where the player's sailors are in the scene (sim x, z; height y), and the tops of their caps: for the wreck. */
-      thrown: () => { x: number; y: number; z: number; inScene: boolean; headY: number | null; visible: boolean }[];
+      thrown: () => { x: number; y: number; z: number; thrownOut: boolean; headY: number | null; visible: boolean }[];
       /** Whether each boat's helm and crew wear a ponytail, as last dressed (0 = the player's boat). */
       ponytails: () => { helm: boolean; crew: boolean | null }[];
       /** River scenery: whether it has loaded, and how much of it there is. */
@@ -1041,7 +1041,7 @@ window.__tomtom = {
   thrown: () => [views[0].sailor, views[0].crew].filter(s => s !== null).map(s => {
     const at = s.group.getWorldPosition(new Vector3());
     const head = s.state?.headTop ? s.group.localToWorld(s.state.headTop.clone()) : null;
-    return { x: at.x, y: at.y, z: -at.z, inScene: s.group.parent === world.scene, headY: head?.y ?? null, visible: s.group.visible };
+    return { x: at.x, y: at.y, z: -at.z, thrownOut: s.group.parent !== views[0].rig, headY: head?.y ?? null, visible: s.group.visible };
   }),
   ponytails: () => views.map(view => ({ helm: view.sailor.hasPonytail, crew: view.crew ? view.crew.hasPonytail : null })),
   environment: () => ({

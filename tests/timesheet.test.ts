@@ -1,6 +1,6 @@
 // The race time sheet and the season pointscore shown after a race.
 import { describe, expect, it } from "vitest";
-import { RIVER_COURSE, sprintCourse } from "../src/sim/boat";
+import { lapCourse, RIVER_COURSE, sprintCourse } from "../src/sim/boat";
 import { createRace, stepRace, TICK_RATE } from "../src/sim/race";
 import { courseName, elapsedText, POINTSCORE, scoreRace, seasonTable, sheetRows, wonBy, type SheetRow } from "../src/timesheet";
 
@@ -41,6 +41,20 @@ describe("race time sheet", () => {
     expect(kept.mode).toBe("sailing");
   });
 
+  it("keeps the race open from the sailor's finish until the last of the fleet is home", () => {
+    const state = createRace({ course: sprintCourse(1), runOut: true });
+    // Stand the sailor in as home the moment the first rival finishes.
+    while (!state.rivals.some((rival) => rival.finished)) stepRace(state);
+    state.boat.finished = true;
+    state.boat.finishTime = state.rivals.find((rival) => rival.finished)!.finishTime! + 0.5;
+    stepRace(state);
+    expect(state.mode).toBe("sailing");
+    while (state.mode === "sailing" && state.tick < 600 * TICK_RATE) stepRace(state);
+    expect(state.mode).toBe("finished");
+    expect(state.rivals.every((rival) => rival.finishTime !== null)).toBe(true);
+    expect(sheetRows(state).every((row) => row.place !== null)).toBe(true);
+  });
+
   it("says who won by how much, as the club's sheet does", () => {
     expect(wonBy([row("A", 1929, 1), row("B", 1955, 2), row("C", 1984, 3)])).toBe("Won by 0m 26s with 0m 29s between 2nd & 3rd");
     expect(wonBy([row("A", 100, 1)])).toBe("");
@@ -51,6 +65,8 @@ describe("race time sheet", () => {
     expect(courseName(sprintCourse(1))).toBe("Sprint");
     expect(courseName(sprintCourse(3))).toBe("Sprint ×3");
     expect(courseName(RIVER_COURSE)).toBe("Full river");
+    expect(courseName(lapCourse(2))).toBe("River laps");
+    expect(courseName(lapCourse(2), true)).toBe("Club course");
   });
 });
 

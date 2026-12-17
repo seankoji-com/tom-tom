@@ -6,9 +6,9 @@
 //   BoatView.update(boat, frame): called once per rendered frame with the latest sim state. It draws.
 // Orientation rules are in ./frame.ts. The parts live in ./sabot/.
 import {
-  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  ReplaceStencilOp, Vector3,
-  type BufferGeometry, type Object3D, type Quaternion, type Texture,
+  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  Quaternion, ReplaceStencilOp, Vector3,
+  type BufferGeometry, type Object3D, type Texture,
 } from "three";
 import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
 import type { Boat } from "../sim/boat";
@@ -131,6 +131,8 @@ const tillerTip = new Vector3();
 const boomAft = new Vector3();
 const boomFore = new Vector3();
 const tail = new Vector3(...SHEET_TAIL);
+const wreckInverse = new Matrix4();
+const wreckTurn = new Quaternion();
 const aim = new Vector3();
 
 export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
@@ -330,24 +332,38 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     lid.visible = ropes.mesh.visible = extension.visible = true;
     debris?.group.removeFromParent();
   };
-  /** Draws the wreck `age` seconds after the hit, over the pose update() has just set. */
-  const drawWreck = (boat: Boat, scene: Object3D, age: number, time: number) => {
+  /**
+   * Draws the wreck `age` seconds after the hit, over the pose update() has just set. The thrown parts and the
+   * debris are placed where they are in the scene, but stay inside the boat's group, undoing its own move and
+   * turn: hidden or disposed with the boat, they go with it.
+   */
+  const drawWreck = (boat: Boat, age: number, time: number) => {
     const w = boat.wreck!;
     if (!wrecked) {
       wrecked = true;
-      for (const thrown of throws) scene.add(thrown.object);
+      for (const thrown of throws) group.add(thrown.object);
       lid.visible = ropes.mesh.visible = extension.visible = false;
     }
     const hull = hullPose(age, Math.sign(w.spin) || 1, time);
     group.position.y += hull.lift;
     rig.rotation.set(hull.pitch, 0, hull.roll);
+    group.updateMatrixWorld();
+    const toBoat = wreckInverse.copy(group.matrixWorld).invert();
+    const unturn = group.getWorldQuaternion(wreckTurn).invert();
     splashes[0].since = age - HULL_FLIGHT;
     splashes[0].at.copy(group.position);
     throws.forEach((thrown, i) => {
       splashes[i + 1].since = placeThrow(thrown.object, thrown.plan, boat, age, time, splashes[i + 1].at);
+      thrown.object.position.applyMatrix4(toBoat);
+      thrown.object.quaternion.premultiply(unturn);
     });
     debris ??= new WreckDebris(hullColour);
-    if (debris.group.parent !== scene) scene.add(debris.group);
+    if (debris.group.parent !== group) {
+      group.add(debris.group);
+      debris.group.matrixAutoUpdate = false;
+    }
+    debris.group.matrix.copy(toBoat);
+    debris.group.matrixWorldNeedsUpdate = true;
     debris.update(wreckOrigin(boat, age), w.push, age, time, splashes);
   };
 
@@ -499,8 +515,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       sail.update(boat, time, frame.jump ? 10 : dt);
 
       // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
-      const scene = group.parent;
-      if (boat.wreck && scene) drawWreck(boat, scene, frame.tick === undefined ? 60 : (frame.tick - boat.wreck.tick) * TICK, time);
+      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? 60 : (frame.tick - boat.wreck.tick) * TICK, time);
       else restore();
     },
     dispose() {

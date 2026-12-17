@@ -56,7 +56,7 @@ test("a powerboat that runs the Sabot down wrecks her and ends the race", async 
   // Thrown clear of the boat, the helm floats head and shoulders out of the water.
   const helm = (await page.evaluate(() => window.__tomtom.thrown()))[0];
   const boat = await page.evaluate(() => window.__tomtom.state().boat);
-  expect(helm.inScene).toBe(true);
+  expect(helm.thrownOut).toBe(true);
   expect(helm.headY).toBeGreaterThan(0.5);
   expect(Math.hypot(helm.x - boat.x, helm.z - boat.z)).toBeGreaterThan(1.5);
   await expect(page.locator("#result")).toBeVisible({ timeout: 30_000 });
@@ -66,7 +66,7 @@ test("a powerboat that runs the Sabot down wrecks her and ends the race", async 
   await page.screenshot({ path: shot("wreck-result", info.project.name) });
   // Racing again puts the sailor back in a whole boat.
   await page.locator("#again").click();
-  await expect.poll(() => page.evaluate(() => window.__tomtom.thrown()[0].inScene)).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.__tomtom.thrown()[0].thrownOut)).toBe(false);
   expect(await page.evaluate(() => window.__tomtom.state().boat.wreck)).toBeUndefined();
   expect(errors).toEqual([]);
 });
@@ -91,7 +91,7 @@ test("the finish brings the fleet home and pins up a time sheet and the season's
   await expect(sheet).toBeVisible();
   await expect(sheet.locator("#sheet-race tbody tr")).toHaveCount(4);
   await expect(sheet.locator("#sheet-race tbody tr.mine th")).toContainText("(you)");
-  await expect(sheet.locator("#sheet-facts")).toContainText("Club course");
+  await expect(sheet.locator("#sheet-facts")).toContainText("River laps");
   await expect(sheet.locator("#sheet-won")).toContainText("Won by");
   await sheet.screenshot({ path: shot("timesheet", info.project.name) });
   await page.locator("#sheet-tab-season").click();

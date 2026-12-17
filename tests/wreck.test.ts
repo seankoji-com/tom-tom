@@ -6,6 +6,7 @@ import { fleetInput } from "../src/sim/pilot";
 import { runDown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
 import { coachingTip, countdownText } from "../src/hud";
+import { loadBest, storeBest } from "../src/ghost/record";
 
 /** Sails the player round on the keyboard, as the fleet's pilot would steer her. */
 function sailPlayer(state: RaceState) {
@@ -28,7 +29,7 @@ function headOn(state: RaceState, kind: Pass["kind"] = "Speedboat", ahead = 6): 
 
 /** A race past the start, sailing her first leg. */
 function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn") {
-  const state = createRace({ course, startMode, trafficRoll: 0.5 });
+  const state = createRace({ course, startMode, trafficRoll: 0.5, wrecks: true });
   while (state.countdown > 0 || state.boat.phase === 0) sailPlayer(state);
   return state;
 }
@@ -47,7 +48,7 @@ describe("powerboat traffic on the full river course", () => {
   });
 
   it("brings every kind of powerboat past a sailor going round", () => {
-    const state = createRace({ course: RIVER_COURSE, assistance: "club", trafficRoll: 0.41 });
+    const state = createRace({ course: RIVER_COURSE, assistance: "club", trafficRoll: 0.41, wrecks: true });
     const seen = new Set<string>();
     while (!state.boat.finished && state.tick < 900 * TICK_RATE) {
       sailPlayer(state);
@@ -116,8 +117,40 @@ describe("run down by a powerboat", () => {
     expect(rival.wreck).toBeUndefined();
   });
 
+  it("leaves races and ghosts sailed before wrecks as they were: the powerboat passes through", () => {
+    const state = createRace({ course: SPRINT, trafficRoll: 0.5 });
+    while (state.countdown > 0 || state.boat.phase === 0) sailPlayer(state);
+    state.pass = headOn(state);
+    for (let i = 0; i < 60; i++) stepRace(state);
+    expect(state.boat.wreck).toBeUndefined();
+    expect(state.boat.finished).toBe(false);
+    // A ghost keeps whether it was sailed with wrecks.
+    const store = new Map<string, string>();
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const events = [{ tick: 1, type: "down" as const, key: "ArrowUp" as const }];
+    storeBest(null, { finishTime: 99, events, wrecks: true }, storage, "ghost");
+    expect(loadBest(storage, "ghost")?.wrecks).toBe(true);
+    storeBest(null, { finishTime: 98, events }, storage, "old");
+    expect(loadBest(storage, "old")?.wrecks).toBeUndefined();
+  });
+
+  it("plays a club wreck out even when every other boat is already home", () => {
+    const state = underway(undefined, "club");
+    for (const rival of state.rivals) {
+      rival.finished = true;
+      rival.finishTime = 60;
+    }
+    state.pass = headOn(state);
+    for (let i = 0; i < 60 && !state.boat.wreck; i++) stepRace(state);
+    expect(state.boat.wreck).toBeDefined();
+    for (let i = 0; i < (WRECK_SECONDS - 0.2) * TICK_RATE; i++) stepRace(state);
+    expect(state.mode).toBe("sailing");
+    for (let i = 0; i < 0.5 * TICK_RATE; i++) stepRace(state);
+    expect(state.mode).toBe("finished");
+  });
+
   it("gives a free sailor a new boat once the wreck has played out", () => {
-    const state = createRace({ assistance: "fun", freeWind: 9 });
+    const state = createRace({ assistance: "fun", freeWind: 9, wrecks: true });
     for (let i = 0; i < 10; i++) stepRace(state);
     state.pass = headOn(state, "Cruiser", 5);
     for (let i = 0; i < 30 && !state.boat.wreck; i++) stepRace(state);

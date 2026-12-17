@@ -4,13 +4,18 @@ import {
 } from "./sim/boat";
 import { storageKey } from "./clubhouse/profiles";
 import { bearingText, compassPoint, type Point } from "./sim/math";
-import { CLUB_LAPS, type RaceState } from "./sim/race";
+import { CLUB_LAPS, LEARN_LAPS, type RaceState } from "./sim/race";
 import { bestStars, RACE_STARS, starLine } from "./stars";
 import "./briefing.css";
 
 const byId = (id: string) => document.getElementById(id)!;
 const panel = byId("briefing") as HTMLDialogElement;
-const sprint = byId("sprint"), river = byId("river");
+const sprint = byId("sprint"), river = byId("river"), riverLapsButton = byId("laps");
+/**
+ * Two laps of the club course's four marks: the boatshed's Full river before the long course replaced it. It keeps
+ * its own saved best, ghost and stars.
+ */
+export const RIVER_LAPS = lapCourse(LEARN_LAPS);
 
 // The arrows point down for a northerly. Rotate their whole track by the
 // wind's source bearing so their tips and motion always agree on a north-up map.
@@ -175,7 +180,8 @@ export function brief(wind: Wind, club: boolean, start?: (course: Course) => voi
     course = next;
     const short = isSprint(next);
     sprint.setAttribute("aria-pressed", String(short));
-    river.setAttribute("aria-pressed", String(!short));
+    river.setAttribute("aria-pressed", String(next === full));
+    riverLapsButton.setAttribute("aria-pressed", String(!short && next !== full));
     byId("lap-choice").hidden = !!race || club || !short;
     for (const button of lapButtons) button.setAttribute("aria-pressed", String(Number(button.dataset.laps) === laps));
     label(sprint, "Sprint", sprintCourse(laps));
@@ -187,8 +193,10 @@ export function brief(wind: Wind, club: boolean, start?: (course: Course) => voi
   byId("assist-note").hidden = !!race;
   byId("course-choice").hidden = !!race || club;
   label(river, "Full river", full);
+  label(riverLapsButton, "River laps", RIVER_LAPS);
   sprint.onclick = () => choose(sprintCourse(laps));
   river.onclick = () => choose(full);
+  riverLapsButton.onclick = () => choose(RIVER_LAPS);
   for (const button of lapButtons) {
     button.onclick = () => {
       laps = Number(button.dataset.laps);
