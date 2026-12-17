@@ -14,7 +14,8 @@ export function sail(challenge: Challenge, ignore = false) {
     let course = t ? bearingTo(boat.x, boat.z, t) : boat.from + 90;
     if (challenge.id === "brakes" && !ignore) {
       if (run.index !== previous) stop = false;
-      const approach = offset(t, boat.from + 180, 2);
+      // Leave room to coast upwind after putting the helm over.
+      const approach = offset(t, boat.from + 180, 4.5);
       course = bearingTo(boat.x, boat.z, approach);
       if (distance(boat.x, boat.z, approach) < 4) stop = true;
       if (stop) course = boat.from;

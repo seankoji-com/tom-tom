@@ -347,7 +347,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : 2, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -551,7 +551,7 @@ function step() {
   // so act on the moment of finishing, not on every tick afterwards.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null && race.startMode === "learn") {
     // The ghost and personal best are learn-mode races, which always start the same way.
-    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, wrecks: race.wrecks, finishTime: race.boat.finishTime, events: recorded });
+    if (!practice) ghost.save({ assistance: raceOptions.assistance, player: raceOptions.player, riverCat: race.riverCat, trafficRoll: race.trafficRoll, wrecks: race.wrecks, physics: race.physics, finishTime: race.boat.finishTime, events: recorded });
     // Scripted replays (the test hook) don't count as Toby's personal best.
     if (!practice && !replaying && (best === null || race.boat.finishTime < best)) {
       best = race.boat.finishTime;

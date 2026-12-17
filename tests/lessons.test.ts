@@ -104,6 +104,14 @@ describe("coached lessons", () => {
     }
   });
 
+  it.each(sides)("holding the indicated arrow completes the luff demonstration on side %i", side => {
+    const run = new ChallengeRun(tackLesson, [], undefined, { guided: true, side });
+    run.input({ tick: 0, type: "down", key: side > 0 ? "ArrowLeft" : "ArrowRight" });
+    for (let i = 0; i < 240 && run.index === 0; i++) run.step();
+    expect(run.index).toBe(1);
+    expect(run.line).toMatch(/flap/);
+  });
+
   it("tack lesson: pointing into the wind luffs the sail and slows the boat before the real attempt", () => {
     const run = new ChallengeRun(tackLesson, [], undefined, { guided: false });
     let slowest = Infinity;

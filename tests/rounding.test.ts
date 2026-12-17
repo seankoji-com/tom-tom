@@ -3,7 +3,7 @@
 // a boat that tacks in from beyond the buoy leave it to starboard just the same and must count too.
 import { describe, expect, it } from "vitest";
 import {
-  checkRaceProgress, coursePosition, followMark, lapCourse, makeBoat, nearMark, RACE_MARKS, SPRINT, TOP_MARK, type Boat, type CourseMark,
+  checkRaceProgress, coursePosition, followMark, markReminder, lapCourse, makeBoat, nearMark, RACE_MARKS, SPRINT, TOP_MARK, type Boat, type CourseMark,
 } from "../src/sim/boat";
 
 type Track = [ahead: number, abeam: number][];
@@ -173,8 +173,12 @@ describe("rounding a mark", () => {
     const said = sail(boat, TOP_MARK, [[-1.5, -1.6], [1.2, 1.2], [1.1, 1.8], [3, 4]]);
     expect(said).toContain("Keep clear of the mark and round it again.");
     expect(boat.leg).toBe(0);
+    expect(markReminder(boat)).toBe("Go back and round buoy 1 again.");
     boat.touchingBuoy = undefined;
-    sail(boat, TOP_MARK, [[3, 4], [-6, 6], [-6, -4], ...turn(4), [-6, 6]]);
+    sail(boat, TOP_MARK, [[3, 4], [-6, 6], [-6, -4]]);
+    expect(markReminder(boat)).toContain("Keep it on your right");
+    sail(boat, TOP_MARK, [[-6, -4], ...turn(4), [-6, 6]]);
+    expect(markReminder(boat)).toBe("");
     expect(boat.leg).toBe(1);
   });
 

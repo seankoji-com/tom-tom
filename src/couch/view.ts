@@ -1,7 +1,7 @@
 // Split-screen overhead chase views drawn with Canvas2D: one canvas, one clipped viewport per player, each
 // turned so the player's bow points up. Water, gust patches, wind streaks, the painted banks, marks, wakes,
 // boats with heeling sails, a ghost, and a HUD with place, clock, next mark, speed, trim and a mini map.
-import { coursePoint, finishLine, lineCentre, lineEnds, markPoint, roundings, startLine, type Boat, type Course } from "../sim/boat";
+import { markReminder, coursePoint, finishLine, lineCentre, lineEnds, markPoint, roundings, startLine, type Boat, type Course } from "../sim/boat";
 import { GUST_TILE, patchState, type PatchState } from "../sim/gusts";
 import { clamp, difference, radians, unit, wrap, type Point } from "../sim/math";
 import { HULL_LENGTH } from "../sim/rules";
@@ -710,6 +710,7 @@ export class CouchView {
       this.bigText("GO!", cx, midY, u * 5, "#80ffdc");
     }
     if (racer.recalled) this.ribbon("Over early! Go back behind the line", cx, view.y + view.h * 0.42, u, "#d7262f");
+    else if (markReminder(boat)) this.ribbon(markReminder(boat), cx, view.y + view.h * 0.42, u, "#a53512");
     else if (racer.message && race.tick < racer.messageUntil) this.ribbon(racer.message, cx, view.y + view.h * 0.42, u, "rgba(4,30,64,0.82)");
     if (boat.finished) {
       const text = race.racers.length > 1 ? `${ordinal(place)}! ${formatTime(boat.finishTime)}` : formatTime(boat.finishTime);

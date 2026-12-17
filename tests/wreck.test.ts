@@ -6,7 +6,7 @@ import { fleetInput } from "../src/sim/pilot";
 import { runDown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
 import { coachingTip, countdownText } from "../src/hud";
-import { loadBest, storeBest } from "../src/ghost/record";
+import { ghostPlayback, loadBest, storeBest } from "../src/ghost/record";
 
 /** Sails the player round on the keyboard, as the fleet's pilot would steer her. */
 function sailPlayer(state: RaceState) {
@@ -28,13 +28,25 @@ function headOn(state: RaceState, kind: Pass["kind"] = "Speedboat", ahead = 6): 
 }
 
 /** A race past the start, sailing her first leg. */
-function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn") {
-  const state = createRace({ course, startMode, trafficRoll: 0.5, wrecks: true });
+function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn", physics?: 2) {
+  const state = createRace({ course, startMode, physics, trafficRoll: 0.5, wrecks: true });
   while (state.countdown > 0 || state.boat.phase === 0) sailPlayer(state);
   return state;
 }
 
 describe("powerboat traffic on the full river course", () => {
+  it("restores the mark reminder ahead of routine coaching while a ferry is still in view", () => {
+    const state = underway(SPRINT, "learn", 2);
+    state.announcementTime = 0;
+    state.boat.x = state.buoys[2].x - 3;
+    state.boat.z = state.buoys[2].z;
+    state.boat.markHitTime = state.boat.time;
+    state.pass = headOn(state, "RiverCat");
+    expect(coachingTip(state, "Sheet in")).toContain("RiverCat ferry!");
+    state.pass.seen = true;
+    expect(coachingTip(state, "Sheet in")).toContain("Round buoy 1 again");
+  });
+
   it("plans a speedboat, a cruiser and the RiverCat for every race", () => {
     for (let roll = 0; roll < 1; roll += 0.05) {
       const kinds = new Set(trafficPlan(roll).map((pass) => pass.kind));
@@ -48,7 +60,7 @@ describe("powerboat traffic on the full river course", () => {
   });
 
   it("brings every kind of powerboat past a sailor going round", () => {
-    const state = createRace({ course: RIVER_COURSE, assistance: "club", trafficRoll: 0.41, wrecks: true });
+    const state = createRace({ course: RIVER_COURSE, assistance: "club", physics: 2, trafficRoll: 0.41, wrecks: true });
     const seen = new Set<string>();
     while (!state.boat.finished && state.tick < 900 * TICK_RATE) {
       sailPlayer(state);
@@ -109,7 +121,29 @@ describe("run down by a powerboat", () => {
     expect(state.series!.results.at(-1)![0]).toBeNull();
   });
 
-  it("never wrecks a rival", () => {
+  it("wrecks a rival without stealing the helm or counting a DNF as first", () => {
+    const state = underway(SPRINT, "club", 2);
+    const rival = state.rivals[0];
+    rival.x = state.boat.x + 18;
+    rival.z = state.boat.z;
+    state.pass = { ...headOn(state), x: rival.x, z: rival.z };
+    state.held.add("ArrowLeft");
+    const at = { x: rival.x, z: rival.z };
+    for (let i = 0; i < 60; i++) stepRace(state);
+    expect(rival.wreck?.kind).toBe("Speedboat");
+    expect(rival.finished).toBe(true);
+    expect(rival.finishTime).toBeNull();
+    expect(Math.hypot(rival.x - at.x, rival.z - at.z)).toBeGreaterThan(2);
+    expect(state.log.filter(e => e.signal === "wreck").map(e => e.gybeBoat)).toEqual([1]);
+    expect(state.held.has("ArrowLeft")).toBe(true);
+    expect(state.boat.finished).toBe(false);
+    expect(countdownText(state)).toBe("");
+    const place = racePlace(state);
+    state.rivals.shift();
+    expect(racePlace(state)).toBe(place);
+  });
+
+  it("preserves the player-only collision rule for old recordings", () => {
     const state = underway();
     const rival = state.rivals[0];
     state.pass = { ...headOn(state), x: rival.x, z: rival.z };
@@ -132,6 +166,9 @@ describe("run down by a powerboat", () => {
     expect(loadBest(storage, "ghost")?.wrecks).toBe(true);
     storeBest(null, { finishTime: 98, events }, storage, "old");
     expect(loadBest(storage, "old")?.wrecks).toBeUndefined();
+    storeBest(null, { finishTime: 97, events, wrecks: true, physics: 2 }, storage, "new");
+    expect(ghostPlayback(loadBest(storage, "new")!).state.boat.carrySpeed).toBe(true);
+    expect(ghostPlayback(loadBest(storage, "ghost")!).state.boat.carrySpeed).toBe(false);
   });
 
   it("plays a club wreck out even when every other boat is already home", () => {

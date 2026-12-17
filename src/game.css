@@ -111,6 +111,9 @@ dialog::backdrop{background:#02244d88}
   font:clamp(54px,11vh,96px)/1 var(--display);color:var(--gold);paint-order:stroke fill;-webkit-text-stroke:9px var(--ink);
   filter:drop-shadow(0 5px 0 var(--ink)) drop-shadow(0 9px 8px #00254866);font-variant-numeric:tabular-nums}
 #countdown span{display:block}
+#countdown[data-count="MARK HIT!"]{color:#ffb348;font-size:clamp(28px,min(9vw,7vh),64px);white-space:nowrap}
+#countdown[data-count="MARK HIT!"] span{animation:none}
+#message.mark-hit{background:#ffbc56;color:var(--ink)}
 #countdown[data-count="GO!"]{color:#97f8d1}
 #countdown[data-count="CRASH!"]{color:#ff6a3a;font-size:clamp(46px,10vh,92px);rotate:-6deg}
 @media(prefers-reduced-motion:no-preference){

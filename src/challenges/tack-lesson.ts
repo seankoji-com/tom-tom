@@ -52,6 +52,11 @@ export const tackLesson: Challenge = {
     ];
     return {
       targets: [], buoy, steps, overheadUp: "wind",
+      // Hold the bow into the wind for the luff demonstration only. On the real tack
+      // the sailor keeps control of the helm all the way through the wind.
+      drive(i, { input }) {
+        return i === 0 && offWind() < 2 ? { ...input, center: true } : input;
+      },
       goal: i => i >= 1 ? buoy : undefined,
       hint(i) {
         if (i === 3 && lowSide > 45) return `You're on the low side! Tap ${across} to move across.`;
@@ -68,7 +73,7 @@ export const tackLesson: Challenge = {
           throughBow = true;
         }
         if (distance(boat.x, boat.z, buoy) > 45) return { fail: "You've sailed a long way from the buoy. Press R to try again." };
-        if (i === 0 && offWind() < 20 && boat.speed < 1.1) {
+        if (i === 0 && offWind() < 20 && boat.speed < 1.0) {
           launch(boat, origin, first, 2);
           return { collect: "See the sail flap? With the bow in the wind there's no drive, so she slows. Let's try a tack.",
             relaunch: true };

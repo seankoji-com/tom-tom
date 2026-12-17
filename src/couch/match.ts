@@ -72,6 +72,7 @@ export function createCouchRace({ courseId, fleets, gusts = true, seed = 7 }: Ra
   const racers = fleets.map((fleet, i): Racer => {
     const lane = fleets.length === 1 ? -0.4 : LANES[i] ?? 0;
     const boat = makeBoat(null, course);
+    boat.carrySpeed = true;
     Object.assign(boat, waitingPosition(lane), {
       lane, heading: waitingHeading, speed: 0.35, weight: 0.42, tack: "starboard", boom: -boat.boom,
       trimState: "into wind", sheetLoad: 0, drive: 0, playerName: fleet.name,

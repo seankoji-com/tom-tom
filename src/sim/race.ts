@@ -85,6 +85,8 @@ export interface RaceOptions {
    * replay unchanged without it.
    */
   wrecks?: boolean;
+  /** Version 2 adds momentum through a tack and powerboat collisions for the fleet. */
+  physics?: 2;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
@@ -105,6 +107,7 @@ interface Encounter extends MarkRoomLatch {
 export interface RaceState {
   assistance?: Assistance;
   freeSail?: boolean;
+  physics?: 2;
   /** See RaceOptions.runOut and RaceOptions.wrecks. */
   runOut?: boolean;
   wrecks?: boolean;
@@ -200,7 +203,7 @@ function raceGusts(level: Assistance | undefined, course: Course, override: bool
   return enabled ? gustField(seed, wind) : null;
 }
 
-export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut, wrecks }: RaceOptions = {}): RaceState {
+export function createRace({ assistance, freeWind, player, startMode = "learn", series: saved, course: given, buoyContacts = true, gusts, trafficRoll, riverCat = false, runOut, wrecks, physics }: RaceOptions = {}): RaceState {
   const club = startMode === "club";
   const course = given ?? lapCourse(club ? CLUB_LAPS : LEARN_LAPS);
   const activeSeries = !saved ? createSeries()
@@ -212,7 +215,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   const selected = fleetBoat(player);
   const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1, course.fullFleet)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
-    ...boat, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
+    ...boat, carrySpeed: physics === 2, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
   }));
   if (course !== PROTOTYPE_COURSE) {
@@ -229,7 +232,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
     for (let b = a + 1; b < boats.length; b++) encounters.push({ a, b, contacting: false, inside: undefined });
   }
   return {
-    mode: "sailing", assistance, freeSail: !!freeWind, runOut, wrecks,
+    mode: "sailing", assistance, freeSail: !!freeWind, runOut, wrecks, physics,
     highlights: assistance && !freeWind ? new Highlights() : undefined,
     outing: freeWind ? { visited: [], peak: 0, gust: false, index: 0, course: { targets: [
       { kind: "gate", name: "First gate", x: 17, z: -11, heading: 120, halfWidth: 4 },

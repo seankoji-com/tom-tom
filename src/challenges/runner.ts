@@ -58,7 +58,7 @@ export class ChallengeRun {
 
   constructor(readonly challenge: Challenge, script: readonly InputEvent[] = [], player?: FleetBoat,
     options: Partial<LessonOptions> = {}) {
-    this.state = createRace({ player: player && liveryKey(player), course: PROTOTYPE_COURSE });
+    this.state = createRace({ physics: 2, player: player && liveryKey(player), course: PROTOTYPE_COURSE });
     this.scripted = script.length > 0;
     this.options = { side: challenge.coached?.mirror ? options.side ?? 1 : 1, guided: options.guided ?? true };
     const s = this.state;
