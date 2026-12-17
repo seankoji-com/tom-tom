@@ -1,7 +1,12 @@
 // The river course's legs against each race's breeze, and the gust and lull patches the races sail in.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { lineCentre, markPoint, RACE_MARKS, steadyWind } from "../src/sim/boat";
+import {
+  DEFAULT_SPRINT_LAPS, finishLine, isSprint, lapCourse, lineCentre, markPoint, RACE_MARKS, RIVER_COURSE, roundings, SPRINT,
+  sprintCourse, SPRINT_LAPS, startLine, steadyWind, type Course,
+} from "../src/sim/boat";
+import { RIVALS } from "../src/sim/fleet";
+import { capsuleContact } from "../src/sim/rules";
 import { ChallengeRun, lessons } from "../src/challenges/runner";
 import { GUST_RANGE, GUST_TILE, gustFactor, gustField } from "../src/sim/gusts";
 import { bearingTo, difference, type Point } from "../src/sim/math";
@@ -50,6 +55,99 @@ describe("river course legs", () => {
     // The old two-lap learn course: 36 m out, then 58 m back and out, then 36 m home.
     expect(length / (36 + 58 + 58 + 36)).toBeGreaterThan(2);
     expect(length / (36 + 58 + 58 + 36)).toBeLessThan(3);
+  });
+});
+
+/** Every leg of a course, from the start line round each rounding to its finish line. */
+function courseLegs(course: Course) {
+  const visits = Array.from({ length: roundings(course) }, (_, i) => markPoint(course.marks[i % course.marks.length]));
+  const points = [lineCentre(), ...visits, finishLine(course).centre];
+  return points.slice(1).map((to, i) => ({ from: points[i], to }));
+}
+const courseLength = (course: Course) => courseLegs(course).reduce((sum, { from, to }) => sum + Math.hypot(to.x - from.x, to.z - from.z), 0);
+
+describe("the full river course", () => {
+  it("goes round the top, reach and bottom marks, then up the river and back on two long straights", () => {
+    const legs = courseLegs(RIVER_COURSE).map(({ from, to }) => Math.hypot(to.x - from.x, to.z - from.z));
+    expect(RIVER_COURSE.marks.map((mark) => mark.name)).toEqual(["top mark", "reach mark", "bottom mark", "upriver mark"]);
+    expect(legs).toHaveLength(6);
+    const [up, back] = [legs[3], legs[4]];
+    for (const straight of [up, back]) expect(straight).toBeGreaterThan(300);
+    // Every other leg is shorter than either straight.
+    expect(Math.max(...legs.filter((leg) => leg !== up && leg !== back))).toBeLessThan(Math.min(up, back) / 3);
+    // Up the river is west, back down it east.
+    const [upLeg, backLeg] = [courseLegs(RIVER_COURSE)[3], courseLegs(RIVER_COURSE)[4]];
+    expect(upLeg.to.x).toBeLessThan(upLeg.from.x - 300);
+    expect(backLeg.to.x).toBeGreaterThan(backLeg.from.x + 300);
+  });
+
+  it("is about two and a half times the club course", () => {
+    const ratio = courseLength(RIVER_COURSE) / courseLength(lapCourse(2));
+    expect(ratio).toBeGreaterThan(2.2);
+    expect(ratio).toBeLessThan(3);
+  });
+
+  it("is raced against the whole club fleet, waiting in rows inside the line, and every boat gets round", () => {
+    const race = createRace({ course: RIVER_COURSE, assistance: "club", trafficRoll: 0.37 });
+    const names = race.rivals.map((rival) => rival.entry!.name);
+    expect(race.rivals).toHaveLength(RIVALS.length);
+    expect(new Set(names).size + new Set(race.rivals.map((rival) => rival.entry!.number)).size).toBeGreaterThan(RIVALS.length);
+    expect(race.rivals.every((rival) => Math.abs(rival.lane) < startLine.halfWidth)).toBe(true);
+    const boats = [race.boat, ...race.rivals];
+    for (let a = 0; a < boats.length; a++) for (let b = a + 1; b < boats.length; b++) expect(capsuleContact(boats[a], boats[b])).toBeNull();
+    while (race.tick < 900 * 60 && !race.rivals.every((rival) => rival.finished)) {
+      stepRace(race);
+      race.pass = null;
+    }
+    expect(race.rivals.every((rival) => rival.finishTime !== null)).toBe(true);
+    // The sprint and the club course keep their own fleets.
+    expect(createRace({ course: sprintCourse(2) }).rivals).toHaveLength(3);
+  }, 30_000);
+
+  it("keeps every leg at least 15° off the wind's axis in the learn race", () => {
+    for (const { from, to } of courseLegs(RIVER_COURSE)) {
+      const offWind = Math.abs(difference(bearingTo(from.x, from.z, to), steadyWind.from));
+      expect(offWind).toBeGreaterThanOrEqual(15);
+      expect(180 - offWind).toBeGreaterThanOrEqual(15);
+    }
+  });
+});
+
+describe("sprint laps", () => {
+  it("are one to three, two unless chosen, each its own course", () => {
+    expect(SPRINT_LAPS).toEqual([1, 2, 3]);
+    expect(sprintCourse()).toBe(sprintCourse(DEFAULT_SPRINT_LAPS));
+    expect(DEFAULT_SPRINT_LAPS).toBe(2);
+    expect(sprintCourse(1)).toBe(SPRINT);
+    expect(SPRINT_LAPS.map((laps) => roundings(sprintCourse(laps)))).toEqual([3, 6, 9]);
+    expect(new Set(SPRINT_LAPS.map((laps) => sprintCourse(laps).id)).size).toBe(3);
+    expect(SPRINT_LAPS.every((laps) => isSprint(sprintCourse(laps)))).toBe(true);
+    expect(isSprint(RIVER_COURSE)).toBe(false);
+  });
+
+  it("beat back up from the bottom mark to the top mark between laps, and keep 15° off the wind's axis", () => {
+    const legs = courseLegs(sprintCourse(2));
+    expect(legs).toHaveLength(7);
+    for (const { from, to } of legs) {
+      const offWind = Math.abs(difference(bearingTo(from.x, from.z, to), steadyWind.from));
+      expect(offWind).toBeGreaterThanOrEqual(15);
+      expect(180 - offWind).toBeGreaterThanOrEqual(15);
+    }
+    // Bottom to top: closer to the wind than a Sabot sails, so the second lap starts with a beat.
+    const beat = legs[3];
+    expect(Math.abs(difference(bearingTo(beat.from.x, beat.from.z, beat.to), steadyWind.from))).toBeLessThan(45);
+  });
+
+  it("are sailed round by the whole fleet", () => {
+    for (const laps of [2, 3]) {
+      const state = createRace({ course: sprintCourse(laps) });
+      while (!state.rivals.every((rival) => rival.finished) && state.tick < 600 * 60) {
+        stepRace(state);
+        state.pass = null;
+      }
+      expect(state.rivals.every((rival) => rival.finishTime !== null)).toBe(true);
+      expect(state.rivals.every((rival) => rival.leg === roundings(sprintCourse(laps)))).toBe(true);
+    }
   });
 });
 

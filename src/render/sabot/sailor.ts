@@ -124,6 +124,42 @@ export interface SailorOptions {
   seeThrough?: boolean;
 }
 
+/** How a sailor looks under the cap: a girl wears her hair in a ponytail out of the back of it. */
+export interface SailorLook {
+  ponytail: boolean;
+  /** Hair colour, sRGB hex. */
+  hair: number;
+}
+
+/** Hair colours a sailor can have. */
+export const HAIR = [0x2a1a10, 0x4a2c17, 0x7a4a24, 0xb98a4e, 0xd8b56f, 0x8c3b1c] as const;
+
+/**
+ * A ponytail as it hangs out of the back of a cap: a band, then a tapering tail falling down and back. Built
+ * along its own −Y from the band at the origin, so it swings by turning about the origin.
+ */
+function ponytail(material: MeshStandardMaterial) {
+  const tail = new Group();
+  tail.name = "ponytail";
+  const bucket = new Bucket();
+  bucket.add(new CylinderGeometry(0.03, 0.03, 0.03, 10), 0x1b1b1b, move(0, 0, 0).multiply(new Matrix4().makeRotationX(Math.PI / 2)));
+  const strand = new CapsuleGeometry(1, 1, 4, 10);
+  const position = strand.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    // Thick at the band, thin at the tip; a little flatter side to side.
+    const y = position.getY(i);
+    const t = Math.min(1, Math.max(0, (0.5 - y) / 1.9));
+    const r = 0.036 - 0.024 * t;
+    position.setXYZ(i, position.getX(i) * r * 0.85, (y - 0.5) * 0.105 - 0.012, position.getZ(i) * r);
+  }
+  strand.computeVertexNormals();
+  bucket.add(strand, 0xffffff);
+  const mesh = new Mesh(bucket.build(), material);
+  mesh.castShadow = true;
+  tail.add(mesh);
+  return tail;
+}
+
 export class Sailor {
   readonly group = new Group();
   /** Where the hands hold the mainsheet and the tiller extension this frame, in the boat's frame. */
@@ -132,6 +168,11 @@ export class Sailor {
   private standIn: ProceduralSailor | null;
   private rigged: RiggedSailor | null = null;
   private disposed = false;
+  private look: SailorLook = { ponytail: false, hair: HAIR[0] };
+  private tail: Group | null = null;
+  private tailMaterial: MeshStandardMaterial | null = null;
+  private readonly dress?: (mesh: Mesh) => void;
+  private readonly phase: number;
   /** Whichever of the two has a pose to draw, and the sim tick it was last posed for. */
   private posed: object | null = null;
   private tick = 0;
@@ -139,6 +180,8 @@ export class Sailor {
   constructor(kit: SailorKit, options: SailorOptions = {}) {
     const seat = options.seat ?? "helm";
     const seatAt = cockpitFor(seat);
+    this.dress = options.dress;
+    this.phase = options.phase ?? 0;
     this.standIn = new ProceduralSailor(kit, seat);
     this.group.add(this.standIn.group);
     if (!sailorModel.url) return;
@@ -155,10 +198,48 @@ export class Sailor {
         this.standIn.dispose();
         this.standIn = null;
       }
+      this.wearLook();
     }).catch((error: unknown) => {
       // Keep sailing with the stand-in.
       console.warn("Rigged sailor unavailable, using the stand-in:", error);
     });
+  }
+
+  /** Gives the sailor a look: a ponytail of some colour, or none. */
+  setLook(look: SailorLook) {
+    this.look = look;
+    this.wearLook();
+  }
+
+  /** Whether the sailor has a ponytail showing, for checks. */
+  get hasPonytail() {
+    return !!this.tail?.parent && this.tail.visible;
+  }
+
+  /** Puts the ponytail on whichever head is shown, behind and below the top of the cap. */
+  private wearLook() {
+    if (!this.look.ponytail) {
+      if (this.tail) this.tail.visible = false;
+      return;
+    }
+    if (!this.tail) {
+      this.tailMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+      this.tail = ponytail(this.tailMaterial);
+      const mesh = this.tail.children[0] as Mesh;
+      mesh.renderOrder = -2;
+      this.dress?.(mesh);
+    }
+    this.tailMaterial!.color.setHex(this.look.hair);
+    this.tail.visible = true;
+    const head = this.rigged?.group.getObjectByName("head") ?? this.standIn?.headMesh ?? null;
+    if (!head) return;
+    if (this.tail.parent !== head) head.add(this.tail);
+    if (this.rigged) {
+      const top = this.rigged.rig.capTopOnHead;
+      this.tail.position.set(top.x, top.y - 0.085, top.z - 0.095);
+    } else this.tail.position.set(0, 0.01, -0.095);
+    // Turned about +X, the tail's −Y falls down and back (−Z).
+    this.tail.rotation.set(0.5, 0, 0);
   }
 
   /** True once the rigged model is the one being drawn. */
@@ -193,6 +274,11 @@ export class Sailor {
     const active = this.rigged?.rig ?? this.standIn;
     if (!active) return;
     active.step(boat, tick, tillerTip, sheetBlock, stride);
+    // The ponytail swings back as the boat heels and bounces a little with the chop.
+    if (this.tail?.visible) {
+      const time = tick / TICK_RATE;
+      this.tail.rotation.set(0.5 + 0.12 * Math.sin(time * 2.6 + this.phase), 0, 0.006 * boat.heel + 0.08 * Math.sin(time * 1.9 + this.phase));
+    }
     this.tick = tick;
     this.posed = active;
     this.sheetHand.copy(active.sheetHand);
@@ -233,6 +319,8 @@ export class Sailor {
     this.disposed = true;
     this.standIn?.dispose();
     this.rigged?.dispose();
+    (this.tail?.children[0] as Mesh | undefined)?.geometry.dispose();
+    this.tailMaterial?.dispose();
   }
 }
 
@@ -351,6 +439,10 @@ export class ProceduralSailor {
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
   private readonly torso: Mesh;
   private readonly head: Mesh;
+  /** The head, for things worn on it (a ponytail). */
+  get headMesh() {
+    return this.head;
+  }
   private readonly arms: { upper: Mesh; fore: Mesh }[];
   private readonly legs: { thigh: Mesh; shin: Mesh }[];
   private readonly seatAt: (fore: number) => Cockpit;

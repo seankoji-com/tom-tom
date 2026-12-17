@@ -80,6 +80,9 @@
       <div id="course-choice" role="group" aria-label="Choose your course">
         <button id="sprint">Sprint</button><button id="river">Full river</button>
       </div>
+      <div id="lap-choice" role="group" aria-label="Sprint laps"><span>Laps</span>
+        <button data-laps="1">1</button><button data-laps="2">2</button><button data-laps="3">3</button>
+      </div>
       <p id="route-order"></p>
       <label class="assist-choice">Difficulty
         <select id="assist"><option value="fun">Easy</option><option value="club" selected>Normal</option><option value="expert">Hard</option></select>
@@ -158,7 +161,7 @@
       <path id="needle" d="M29 31 L32 7 L35 31 Z" fill="#eb5925"/><circle cx="32" cy="31" r="4" fill="#063858"/>
     </svg><span class="label">kn</span><span class="value" id="speed">0.0</span></div>
     <div class="card" id="start-flags" hidden aria-label="Start flags">
-      <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true">9</span>Sabot flag</span>
+      <span id="class-flag" hidden><span class="flag flag-class" aria-hidden="true"><svg viewBox="0 0 23 15"><path d="M12 2V11L6 11Z M13 3L17 11H13Z M5 12.2H18L16.5 13.6H6.5Z"/></svg></span><span id="class-flag-name">Sabot 1-up flag</span></span>
       <span id="p-flag" hidden><span class="flag flag-p" aria-hidden="true"></span>P flag</span>
       <span id="x-flag" hidden><span class="flag flag-x" aria-hidden="true"></span>X flag</span>
     </div>

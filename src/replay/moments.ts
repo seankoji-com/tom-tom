@@ -70,7 +70,7 @@ export class MomentLog {
    * the buoys. Only a boat that finishes earns any, so sitting still with a full sail scores nothing.
    */
   stars(state: RaceState): SkillStar[] {
-    const start = state.startTime, home = state.boat.finished;
+    const start = state.startTime, home = state.boat.finished && !state.boat.wreck;
     const share = (count: number) => this.samples ? count / this.samples : 0;
     const percent = (count: number) => Math.round(100 * share(count));
     // A near miss is rounded down, so the note never shows the target itself beside a star that was not earned.

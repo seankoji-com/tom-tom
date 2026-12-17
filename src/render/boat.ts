@@ -8,8 +8,9 @@
 import {
   AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   ReplaceStencilOp, Vector3,
-  type BufferGeometry, type Texture,
+  type BufferGeometry, type Object3D, type Quaternion, type Texture,
 } from "three";
+import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
 import type { Boat } from "../sim/boat";
 import { unit } from "../sim/math";
 import { TICK } from "../sim/race";
@@ -27,7 +28,7 @@ import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/li
 import { Ropes } from "./sabot/rope";
 import { Sail } from "./sabot/sail";
 import { mastRibbon } from "./sabot/ribbon";
-import { Sailor, TOBY_KIT, type SailorKit, type SailorMemory } from "./sabot/sailor";
+import { Sailor, TOBY_KIT, type SailorKit, type SailorLook, type SailorMemory } from "./sabot/sailor";
 import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
@@ -77,6 +78,8 @@ export interface BoatView {
   step(boat: Boat, tick: number, stride?: number): void;
   /** Forgets the sailors' poses so far: for when the model is given another race to show. */
   restart(): void;
+  /** Dresses the helm and the crew: a girl with a ponytail, or a boy. Null leaves that sailor as they are. */
+  setLooks(helm: SailorLook | null, crew: SailorLook | null): void;
   /**
    * What the sailors' next poses carry on from, to be put back with `recall`: the model then goes on from the
    * tick it was remembered at as it did then. `recalls` says whether it can be put back, which it cannot once
@@ -300,6 +303,54 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
 
+  // Run down by a powerboat (./wreck.ts): what is thrown off, from where it belongs, and the splinters and splashes.
+  const plans: { object: Object3D; plan: Throw }[] = [
+    // The helm is thrown high over the side the powerboat hit, the crew higher still over the other. Down, they
+    // float high in their life jackets beside the wreck, head and shoulders out.
+    { object: sailor.group, plan: { from: [0, 0, 0], push: 2.4, side: 1.5, up: 8.5, turns: 2, float: 0.22 } },
+    ...crew ? [{ object: crew.group, plan: { from: [0, 0, 0], push: 1.7, side: -2, up: 10, turns: 2.5, float: 0.22 } satisfies Throw }] : [],
+    // The rig is torn off and ends lying flat on the water; the rudder spins away astern.
+    { object: boomPivot, plan: { from: [0, BOOM_Y, MAST_Z], push: 1.6, side: -1.4, up: 5, turns: 1, float: 0.06, flat: true } },
+    { object: rudder, plan: { from: [0, 0.1, RUDDER_Z], push: -1.2, side: 2.6, up: 6.5, turns: 3, float: 0.02, flat: true } },
+  ];
+  const throws: { object: Object3D; plan: Throw; home: Object3D; position: Vector3; quaternion: Quaternion }[] = plans.map(({ object, plan }) => ({
+    object, plan, home: object.parent!, position: object.position.clone(), quaternion: object.quaternion.clone(),
+  }));
+  const splashes = Array.from({ length: throws.length + 1 }, () => ({ at: new Vector3(), since: -1 }));
+  let debris: WreckDebris | null = null;
+  let wrecked = false;
+  const restore = () => {
+    if (!wrecked) return;
+    wrecked = false;
+    for (const thrown of throws) {
+      thrown.home.add(thrown.object);
+      thrown.object.position.copy(thrown.position);
+      thrown.object.quaternion.copy(thrown.quaternion);
+    }
+    lid.visible = ropes.mesh.visible = extension.visible = true;
+    debris?.group.removeFromParent();
+  };
+  /** Draws the wreck `age` seconds after the hit, over the pose update() has just set. */
+  const drawWreck = (boat: Boat, scene: Object3D, age: number, time: number) => {
+    const w = boat.wreck!;
+    if (!wrecked) {
+      wrecked = true;
+      for (const thrown of throws) scene.add(thrown.object);
+      lid.visible = ropes.mesh.visible = extension.visible = false;
+    }
+    const hull = hullPose(age, Math.sign(w.spin) || 1, time);
+    group.position.y += hull.lift;
+    rig.rotation.set(hull.pitch, 0, hull.roll);
+    splashes[0].since = age - HULL_FLIGHT;
+    splashes[0].at.copy(group.position);
+    throws.forEach((thrown, i) => {
+      splashes[i + 1].since = placeThrow(thrown.object, thrown.plan, boat, age, time, splashes[i + 1].at);
+    });
+    debris ??= new WreckDebris(hullColour);
+    if (debris.group.parent !== scene) scene.add(debris.group);
+    debris.update(wreckOrigin(boat, age), w.push, age, time, splashes);
+  };
+
   // Smoothed motion that is purely visual.
   let pitch = 0;
   let roll = 0;
@@ -343,6 +394,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     restart() {
       sailor.restart();
       crew?.restart();
+    },
+    setLooks(helm, second) {
+      if (helm) sailor.setLook(helm);
+      if (second) crew?.setLook(second);
     },
     remember: () => ({ helm: sailor.remember(), crew: crew?.remember() ?? null }),
     recalls: (memory) => sailor.recalls(memory.helm) && (crew === null ? memory.crew === null : memory.crew !== null && crew.recalls(memory.crew)),
@@ -442,8 +497,15 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       ropes.commit();
 
       sail.update(boat, time, frame.jump ? 10 : dt);
+
+      // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
+      const scene = group.parent;
+      if (boat.wreck && scene) drawWreck(boat, scene, frame.tick === undefined ? 60 : (frame.tick - boat.wreck.tick) * TICK, time);
+      else restore();
     },
     dispose() {
+      restore();
+      debris?.dispose();
       for (const item of owned) item.dispose();
       sail.dispose();
       ropes.dispose();

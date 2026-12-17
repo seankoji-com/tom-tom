@@ -5,7 +5,7 @@ import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
-import { CLEAN_ANGLE, washTurn } from "./sim/wash";
+import { CLEAN_ANGLE, washTurn, WRECK_SECONDS } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
@@ -104,6 +104,8 @@ function startTip({ boat, countdown, assistance }: RaceState) {
 export function coachingTip(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
+  if (boat.wreck) return state.announcementTime > 0 && state.announcement.startsWith("CRASH!") ? state.announcement
+    : "Wrecked! The rest of the fleet sails on.";
   if (boat.finished) {
     const left = state.rivals.filter(r => !r.finished).length;
     return `Finished in ${fmtTime(boat.finishTime!)}! ${left} ${left === 1 ? "boat" : "boats"} still racing.`;
@@ -190,6 +192,8 @@ function capsizeTip(tip: string) {
 /** The last seconds before the horn as big numerals, then GO! as the fleet starts. Empty the rest of the time. */
 export function countdownText(state: RaceState) {
   if (state.mode !== "sailing") return "";
+  // Run down by a powerboat: said as big as the start.
+  if (state.boat.wreck) return (state.tick - state.boat.wreck.tick) / 60 < 2.2 ? "CRASH!" : "";
   if (state.countdown > 0) return state.countdown <= 5 ? String(Math.ceil(state.countdown)) : "";
   // The race clock restarts at the horn. A boat called back for starting early is told that instead.
   return state.boat.time < 1.2 && !state.boat.finished && !state.sailors[0].recalled ? "GO!" : "";
@@ -229,12 +233,12 @@ export function syncHud(
   setText(byId("stage-label"), lesson ? "First sail" : coached ? coached.challenge.title : challenge ? "Skill" : boat.phase === 1 ? `Turn ${boat.leg + 1} of ${roundings(boat.course)}` : "Leg");
   setText(byId("place-label"), lesson || coached ? "Step" : challenge ? "Collected" : "Place");
   setText(byId("race-stage"), lesson ? lessonSteps[challenge.index] ?? "Ready!" : coached ? coached.stepInfo?.name ?? "Done!"
-    : challenge ? challenge.challenge.skill : boat.finished ? "Finished" : prestart ? "Pre-start" : legText(boat));
+    : challenge ? challenge.challenge.skill : boat.wreck ? "Wrecked" : boat.finished ? "Finished" : prestart ? "Pre-start" : legText(boat));
   // Four boats in a learn race, six in a club race.
   const fleet = state.rivals.length + 1;
   setText(byId("race-place"), lesson ? Math.min(3, challenge.index + 1) + "/3" : coached ? Math.min(steps.length, coached.index + 1) + "/" + steps.length
     : challenge ? challenge.index + "/" + challenge.course.targets.length
-      : state.countdown > 0 ? fleet + " boats" : state.mode === "finished" && !boat.finished
+      : state.countdown > 0 ? fleet + " boats" : (state.mode === "finished" && !boat.finished) || boat.wreck
         ? "DNF" : racePlace(state) + "/" + fleet);
   setText(byId("clock"), lesson || coached ? "" : fmtTime(challenge ? Math.ceil(challenge.challenge.seconds - state.tick / 60) :
     prestart ? Math.ceil(state.countdown) : boat.finishTime ?? boat.time));
@@ -242,6 +246,10 @@ export function syncHud(
     ? "Resume club series" : "Start club series");
   byId("start-flags").hidden = !Object.values(state.flags).some(Boolean);
   byId("class-flag").hidden = !state.flags.class;
+  // Easy sails two-up, under the 2-up Sabot class flag.
+  const twoUp = state.assistance === "fun";
+  byId("class-flag").classList.toggle("two-up", twoUp);
+  setText(byId("class-flag-name"), twoUp ? "Sabot 2-up flag" : "Sabot 1-up flag");
   byId("p-flag").hidden = !state.flags.preparatory;
   byId("x-flag").hidden = !state.flags.recall;
   setText(byId("speed"), (boat.speed * 1.944).toFixed(1));
@@ -282,6 +290,7 @@ export function syncHud(
   windSector(boat, true);
   const bearing = byId("bearing");
   if (lesson || (coached && !coached.goal)) setText(bearing, "");
+  else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < WRECK_SECONDS) setText(bearing, "Race over");
   else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
   else if (challenge && !challenge.goal) setText(bearing, "Hold your reach");
   else if (prestart) {
@@ -341,8 +350,11 @@ export function syncHud(
   }
   if (!challenge && !club && state.mode === "sailing") {
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
-    const rounded = /^(Top|Reach|Bottom|Wing) mark rounded\. (Lap (\d))?/.exec(tip);
-    if (rounded?.[2]) tip = `One turn left! Tack back up to buoy 1.`;
+    const rounded = /^(Top|Reach|Bottom|Wing|Upriver) mark rounded\. (Lap (\d))?/.exec(tip);
+    if (rounded?.[1] === "Upriver") tip = "Upriver mark rounded! Now the long leg back down the river to buoy 1.";
+    else if (rounded?.[1] === "Bottom" && courseMark(boat).name === "upriver mark") tip = "Bottom mark rounded! Now the long leg up the river to buoy 4.";
+    else if (rounded?.[2]) tip = roundings(boat.course) - boat.leg === 1 ? "One turn left! Tack back up to buoy 1."
+      : `Lap ${rounded[3]}! Tack back up to buoy 1.`;
     else if (rounded?.[1] === "Top") tip = state.assistance === "fun" ? "Top mark rounded! Turn towards 2." : "Top mark rounded! Ease the sail as you turn towards 2.";
     else if (rounded?.[1] === "Reach") tip = state.assistance === "fun" ? "Reach mark rounded! Steer towards 3." : "Reach mark rounded! Ease the sheet on the way to 3.";
     else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
@@ -378,7 +390,7 @@ export function syncHud(
   const result = byId("result");
   if (state.mode === "finished" && !challenge) {
     const place = racePlace(state);
-    setText(byId("result-title"), boat.finished
+    setText(byId("result-title"), boat.wreck ? "Wrecked!" : boat.finished
       ? ["Race won!", "Second place", "Third place", "Fourth place", "Fifth place", "Sixth place"][place - 1] ?? place + "th place"
       : "Did not finish");
     const time = boat.finishTime ?? boat.time;
@@ -392,8 +404,12 @@ export function syncHud(
       setText(byId("again"), controlNames("Race again (R)"));
     }
     if (practice) setText(byId("result-copy"), "Practice · " + fmtTime(time) + " · No scores saved");
+    if (boat.wreck) {
+      const by = boat.wreck.kind === "RiverCat" ? "the RiverCat" : "a " + boat.wreck.kind.toLowerCase();
+      setText(byId("result-copy"), `Run down by ${by} at ${fmtTime(time)}. Your Sabot is totalled. Keep clear of the big boats!`);
+    }
     // A win is gold, then silver and bronze; anything else keeps the club's blue.
-    result.dataset.place = boat.finished ? String(place) : "dnf";
+    result.dataset.place = boat.finished && !boat.wreck ? String(place) : "dnf";
     // A Club result also carries the points table, so its star tiles take the compact layout.
     result.classList.toggle("series", !!state.series);
     // A menu drawn over the finish card updates the HUD without the debrief; what the card says stays as it was.
@@ -422,7 +438,7 @@ function renderStars(state: RaceState, stars: SkillStar[], best?: number) {
   const list = byId("skill-stars");
   list.replaceChildren();
   // A boat that didn't finish earned none; the placing already says so.
-  list.hidden = !stars.length || !state.boat.finished;
+  list.hidden = !stars.length || !state.boat.finished || !!state.boat.wreck;
   byId("stars-best").hidden = true;
   if (list.hidden) return;
   const earned = stars.filter(star => star.earned).length;

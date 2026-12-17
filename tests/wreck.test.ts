@@ -1,0 +1,130 @@
+// Powerboats on the river: every kind comes past on the long course, and one that runs a Sabot down wrecks her.
+import { describe, expect, it } from "vitest";
+import { RIVER_COURSE, SPRINT, type Course } from "../src/sim/boat";
+import { createRace, racePlace, stepRace, TICK, TICK_RATE, type RaceState } from "../src/sim/race";
+import { fleetInput } from "../src/sim/pilot";
+import { runDown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
+import { MomentLog } from "../src/replay/moments";
+import { coachingTip, countdownText } from "../src/hud";
+
+/** Sails the player round on the keyboard, as the fleet's pilot would steer her. */
+function sailPlayer(state: RaceState) {
+  const input = fleetInput(state, 0);
+  state.held.clear();
+  if (Math.abs(input.turn) > 0.2) state.held.add(input.turn > 0 ? "ArrowRight" : "ArrowLeft");
+  if (input.sheet) state.held.add(input.sheet > 0 ? "ArrowDown" : "ArrowUp");
+  stepRace(state);
+}
+
+/** A powerboat bearing straight down on the player, `ahead` metres off her bow. */
+function headOn(state: RaceState, kind: Pass["kind"] = "Speedboat", ahead = 6): Pass {
+  const { boat } = state;
+  const h = boat.heading * Math.PI / 180;
+  return {
+    kind, x: boat.x + Math.sin(h) * ahead, z: boat.z + Math.cos(h) * ahead, heading: (boat.heading + 180) % 360,
+    speed: 9, leg: boat.leg, age: 3, stern: 3.5, seen: false, clean: false,
+  };
+}
+
+/** A race past the start, sailing her first leg. */
+function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn") {
+  const state = createRace({ course, startMode, trafficRoll: 0.5 });
+  while (state.countdown > 0 || state.boat.phase === 0) sailPlayer(state);
+  return state;
+}
+
+describe("powerboat traffic on the full river course", () => {
+  it("plans a speedboat, a cruiser and the RiverCat for every race", () => {
+    for (let roll = 0; roll < 1; roll += 0.05) {
+      const kinds = new Set(trafficPlan(roll).map((pass) => pass.kind));
+      expect([...kinds].sort()).toEqual(["Cruiser", "RiverCat", "Speedboat"]);
+      for (const pass of trafficPlan(roll)) {
+        expect(pass.leg).toBeLessThan(RIVER_COURSE.marks.length + 1);
+        expect(pass.at).toBeGreaterThan(0);
+        expect(pass.at).toBeLessThan(0.8);
+      }
+    }
+  });
+
+  it("brings every kind of powerboat past a sailor going round", () => {
+    const state = createRace({ course: RIVER_COURSE, assistance: "club", trafficRoll: 0.41 });
+    const seen = new Set<string>();
+    while (!state.boat.finished && state.tick < 900 * TICK_RATE) {
+      sailPlayer(state);
+      if (state.pass) seen.add(state.pass.kind);
+    }
+    expect(state.boat.wreck).toBeUndefined();
+    expect(state.boat.finishTime).not.toBeNull();
+    expect([...seen].sort()).toEqual(["Cruiser", "RiverCat", "Speedboat"]);
+  }, 30_000);
+});
+
+describe("run down by a powerboat", () => {
+  it("knows a hull inside the powerboat's from one clear of it", () => {
+    const pass = { kind: "Cruiser", x: 0, z: 0, heading: 90 } as Pass;
+    expect(runDown(pass, { x: 3, z: 0.5, heading: 0 })).toBe(true);
+    // Alongside: her topsides against the cruiser's, 1.45 m out from its middle, or a little clear of them.
+    expect(runDown(pass, { x: 0, z: 1.85, heading: 90 })).toBe(true);
+    expect(runDown(pass, { x: 0, z: 2.2, heading: 90 })).toBe(false);
+    expect(runDown(pass, { x: 7, z: 0, heading: 0 })).toBe(false);
+  });
+
+  it("throws the Sabot, ends her race a few seconds later and scores her last", () => {
+    const state = underway();
+    state.pass = headOn(state);
+    const at = { x: state.boat.x, z: state.boat.z };
+    for (let i = 0; i < 30 && !state.boat.wreck; i++) stepRace(state);
+    const { boat } = state;
+    expect(boat.wreck?.kind).toBe("Speedboat");
+    expect(boat.finished).toBe(true);
+    expect(boat.finishTime).toBeNull();
+    expect(state.log.at(-1)).toMatchObject({ signal: "wreck", gybeBoat: 0 });
+    expect(state.announcement).toMatch(/^CRASH! A speedboat ran you down/);
+    expect(countdownText(state)).toBe("CRASH!");
+    expect(coachingTip(state)).toMatch(/^CRASH!/);
+    // Thrown well clear, and no keys steer her now.
+    const struck = { x: boat.x, z: boat.z };
+    for (let i = 0; i < 2 * TICK_RATE; i++) stepRace(state);
+    expect(Math.hypot(boat.x - struck.x, boat.z - struck.z)).toBeGreaterThan(3);
+    expect(Math.hypot(at.x - boat.x, at.z - boat.z)).toBeGreaterThan(3);
+    expect(state.mode).toBe("sailing");
+    while (state.mode === "sailing" && wreckAge(state, boat)! < WRECK_SECONDS + 1) stepRace(state);
+    expect(state.mode).toBe("finished");
+    expect(wreckAge(state, boat)).toBeCloseTo(WRECK_SECONDS, 1);
+    expect(racePlace(state)).toBe(state.rivals.length + 1);
+    const log = new MomentLog(state);
+    expect(log.stars(state).some((star) => star.earned)).toBe(false);
+  });
+
+  it("lets the rest of a club fleet race on, and scores the wrecked sailor DNF", () => {
+    const state = underway(undefined, "club");
+    state.pass = headOn(state, "RiverCat", 12);
+    for (let i = 0; i < 60 && !state.boat.wreck; i++) stepRace(state);
+    expect(state.boat.wreck?.kind).toBe("RiverCat");
+    for (let i = 0; i < (WRECK_SECONDS + 2) * TICK_RATE; i++) stepRace(state);
+    expect(state.mode).toBe("sailing");
+    expect(state.rivals.some((rival) => !rival.finished)).toBe(true);
+    while (state.mode === "sailing" && state.tick < 1200 * TICK_RATE) stepRace(state);
+    expect(state.series!.results.at(-1)![0]).toBeNull();
+  });
+
+  it("never wrecks a rival", () => {
+    const state = underway();
+    const rival = state.rivals[0];
+    state.pass = { ...headOn(state), x: rival.x, z: rival.z };
+    for (let i = 0; i < 20; i++) stepRace(state);
+    expect(rival.wreck).toBeUndefined();
+  });
+
+  it("gives a free sailor a new boat once the wreck has played out", () => {
+    const state = createRace({ assistance: "fun", freeWind: 9 });
+    for (let i = 0; i < 10; i++) stepRace(state);
+    state.pass = headOn(state, "Cruiser", 5);
+    for (let i = 0; i < 30 && !state.boat.wreck; i++) stepRace(state);
+    expect(state.boat.wreck).toBeDefined();
+    for (let i = 0; i < (WRECK_SECONDS + 0.5) / TICK; i++) stepRace(state);
+    expect(state.boat.wreck).toBeUndefined();
+    expect(state.boat.finished).toBe(false);
+    expect(state.mode).toBe("sailing");
+  });
+});

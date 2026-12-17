@@ -305,6 +305,11 @@ export class SailorRig {
     return this.index.get(name)!;
   }
 
+  /** Top of the cap in the head joint's own frame (+Z the way the face looks, +Y up the head). */
+  get capTopOnHead(): Readonly<Vector3> {
+    return this.capTop;
+  }
+
   /** Gives a joint its rotation in the boat's frame and places it from its parent. */
   private place(name: string, rotation: Quaternion) {
     const i = this.joint(name);

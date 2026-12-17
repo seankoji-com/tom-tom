@@ -41,12 +41,26 @@ test("the boatshed previews both routes and pause shows the race without moving 
   const go = page.locator("#brief-start");
   await expect(go).toBeFocused();
   await expect(page.locator("#chart")).toContainText("Wind from NE 030° · 9 kn");
+  // The sprint is two laps unless another number is picked; the picker shows only for the sprint.
+  await expect(page.locator("#route-order")).toHaveText("Start → 1 → 2 → 3 → 1 → 2 → 3 → Finish");
+  await expect(page.locator('#lap-choice [data-laps="2"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator('#lap-choice [data-laps="1"]').click();
   await expect(page.locator("#route-order")).toHaveText("Start → 1 → 2 → 3 → Finish");
+  await page.locator('#lap-choice [data-laps="3"]').click();
+  await expect(page.locator("#route-order")).toHaveText("Start → 1 → 2 → 3 → 1 → 2 → 3 → 1 → 2 → 3 → Finish");
+  await page.locator("#chart").screenshot({ path: `.artifacts/screens/${info.project.name}-chart-sprint-3.png` });
   await page.locator("#river").click();
+  await expect(page.locator("#lap-choice")).toBeHidden();
   await expect(page.locator("#route-order")).toHaveText("Start → 1 → 2 → 3 → 4 → 1 → Finish");
+  await expect(page.locator("#chart")).toContainText("Upriver");
+  await page.locator("#chart").screenshot({ path: `.artifacts/screens/${info.project.name}-chart-river.png` });
+  await page.locator("#sprint").click();
+  await page.locator('#lap-choice [data-laps="1"]').click();
   await page.keyboard.press("Escape");
   await expect(page.locator("#dock")).toBeVisible();
   await page.locator("#sail").click();
+  // The laps picked last time are remembered.
+  await expect(page.locator('#lap-choice [data-laps="1"]')).toHaveAttribute("aria-pressed", "true");
   for (const [width, height] of [[390, 844], [568, 320], [320, 568]]) {
     await page.setViewportSize({ width, height });
     await expect(go).toBeInViewport({ ratio: 1 });

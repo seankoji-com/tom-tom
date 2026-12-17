@@ -11,7 +11,7 @@ import { MeshBuilder } from "./environment/build";
 import { createEnvironment, type Environment } from "./environment";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
-import { startBuoy, turningMark } from "./marks";
+import { FINISH_FLAG, startBuoy, turningMark } from "./marks";
 
 export interface World {
   scene: Scene;
@@ -140,6 +140,6 @@ function addMarks(scene: Scene, quality: Quality) {
     place(turningMark(segments, i + 1), mark.x, mark.z, 3.1 + 2.3 * i);
   });
   // The far end of a course's own finish line (finishPin), last: main.ts places and shows it for the course.
-  place(startBuoy(segments), boat.x, boat.z, 5.3);
+  place(startBuoy(segments, FINISH_FLAG), boat.x, boat.z, 5.3);
   return bobs;
 }
