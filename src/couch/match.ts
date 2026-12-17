@@ -306,7 +306,8 @@ export function decodeGhost(text: string | null, courseId: CourseId): Ghost | nu
   }
 }
 
-export const ghostKey = (courseId: CourseId) => `tomtom.couch.best.${courseId}`;
+/** The sprint's records moved to a new key when it got its own finish line: times on the old line do not compare. */
+export const ghostKey = (courseId: CourseId) => `tomtom.couch.best.${courseId}${courseId === "sprint" ? ".v2" : ""}`;
 
 export interface GhostStore { getItem(key: string): string | null; setItem(key: string, value: string): void }
 

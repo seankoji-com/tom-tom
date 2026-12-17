@@ -179,6 +179,15 @@ describe("ghosts", () => {
     expect(saveIfBest(throwing, ghost)).toBe(false);
   });
 
+  it("ignores sprint records set before the sprint had its own finish line", () => {
+    const old: Ghost = { courseId: "sprint", name: "P1", sail: "7000", colour: "#ff5a4e", time: 100, frames: [0, 0, 0, 0, 0] };
+    const store = new Map([["tomtom.couch.best.sprint", JSON.stringify(old)], ["tomtom.couch.best.lap", JSON.stringify({ ...old, courseId: "lap" })]]);
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    expect(loadBest(storage, "sprint")).toBeNull();
+    expect(saveIfBest(storage, { ...old, time: 130 })).toBe(true);
+    expect(loadBest(storage, "lap")!.time).toBe(100);
+  });
+
   it("formats race times", () => {
     expect(formatTime(65.25)).toBe("1:05.3");
     expect(formatTime(null)).toBe("DNF");

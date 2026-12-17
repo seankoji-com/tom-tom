@@ -278,8 +278,8 @@ const sailing = sailingOptions(assistance => {
   }
 }, freeWind => restart(undefined, { startMode: "learn", freeWind }));
 
-// Keep scores and ghosts separate for each route and the pre-wash game.
-const bestKey = () => storageKey(race.boat.course === SPRINT ? "tom-tom-best-sprint-30" : "tom-tom-best-river-30");
+// Keep scores and ghosts separate for each route and the pre-wash game. The sprint's moved to -31 with its own finish line.
+const bestKey = () => storageKey(race.boat.course === SPRINT ? "tom-tom-best-sprint-31" : "tom-tom-best-river-30");
 // Results refer to rival slots, which depend on the player's boat.
 const seriesKey = () => storageKey("tom-tom-club-series-river" + (selected === TOM_TOM ? "" : ":" + liveryKey(selected)));
 function loadSeries() {
