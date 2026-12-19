@@ -116,7 +116,7 @@ const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.g
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
 /** GPU time per frame, measured only when asked for with `?gpuTimer=1`. */
-const gpuTimer = params.has("gpuTimer") ? createGpuTimer(renderer) : null;
+let gpuTimer = params.has("gpuTimer") ? createGpuTimer(renderer) : null;
 
 const qualityButton = document.querySelector<HTMLButtonElement>("#quality-toggle");
 let resetQualityConfirm = () => {};
@@ -523,6 +523,7 @@ function step() {
     recorded.push(event);
   }
   const boatWasRacing = !race.boat.finished;
+  studio?.preparePhysics();
   stepRace(race, TICK);
   if (race.freeSail) {
     if (onBank(race.boat.x, race.boat.z)) {
@@ -609,6 +610,24 @@ world.environment.ready.then((data) => {
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const projected = new Vector3();
+let studio: ReturnType<typeof import("./studio").mountStudio> | undefined;
+if (import.meta.env.DEV || params.has("studio")) {
+  async function toggleStudio() {
+    if (studio) return studio.toggle();
+    const { mountStudio } = await import("./studio");
+    if (studio) return;
+    gpuTimer ??= createGpuTimer(renderer);
+    studio = mountStudio(world, renderer, chase.camera, gpuTimer,
+      () => race.freeSail && !docked && !ladder.run && !review.state ? race.boat : null);
+  }
+  window.addEventListener("keydown", event => {
+    if (event.code !== "Backquote") return;
+    event.preventDefault();
+    if (!event.repeat) void toggleStudio();
+  });
+  if (params.has("studio")) void toggleStudio();
+}
+
 function frame(now: number) {
   // The local multiplayer game renders its own scene. Limit the dock to 30 fps.
   if (docked && (couch.isOpen || (!resized && !jump && now - previous < 32))) {
@@ -618,7 +637,7 @@ function frame(now: number) {
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
   sound.soften(paused);
   const rawDtMs = now - previous;
-  const dt = Math.max(0, Math.min(rawDtMs / 1000, 0.25));
+  const dt = studio?.frozen ? 0 : Math.max(0, Math.min(rawDtMs / 1000, 0.25));
   previous = now;
   const preview = docked || boatyard.open;
   if (preview && (!frames || hudClock === Infinity)) {
@@ -694,7 +713,7 @@ function frame(now: number) {
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
     chase.update(wreckAt === null ? shown.boat : { ...shown.boat, ...wreckView(shown.boat, wreckAt) },
-      dt, rivals, docked || ladder.run ? 0 : shown.countdown);
+      studio ? dt * studio.smoothing : dt, rivals, docked || ladder.run ? 0 : shown.countdown);
     if (overhead) {
       overheadUp = (ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from) + chase.viewOffset;
       overheadView(chase.camera, shown.boat, overheadUp);
@@ -733,6 +752,7 @@ function frame(now: number) {
     const framed = debugBoat === "ghost" ? ghost.boat() : shown.rivals[Number(debugBoat) - 1];
     debugView(debugCam, chase.camera, framed ?? shown.boat);
   }
+  studio?.cameraOffset();
   // Mark the actual aiming point on the water. The bearing remains useful when it goes off screen.
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   const route = racing ? raceGuide(shown) : null;
@@ -768,6 +788,10 @@ function frame(now: number) {
     gusts: preview ? null : shown.gusts, raceSeconds: shown.tick * TICK,
   };
   traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat);
+  if (studio) {
+    waterFrame.waveScale = studio.waveScale;
+    studio.styleBoat(views[0]);
+  }
   water.update(waterFrame);
   spray.update(waterFrame);
   const boatsFrom = performance.now();
@@ -831,6 +855,7 @@ function frame(now: number) {
   const renderFrom = performance.now();
   if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
   else renderer.render(world.scene, chase.camera);
+  studio?.sample(now);
   renderMs += (performance.now() - renderFrom - renderMs) * 0.05;
   frames++;
   resized = false;

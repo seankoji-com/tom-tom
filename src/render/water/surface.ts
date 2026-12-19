@@ -63,12 +63,14 @@ export function createChop(quality: Quality) {
   let previousFrom = NaN;
   let previousSpeed = NaN;
 
-  function setWind(from: number, speed: number) {
-    if (from === previousFrom && speed === previousSpeed) return;
+  let previousScale = 1;
+  function setWind(from: number, speed: number, scale = 1) {
+    if (from === previousFrom && speed === previousSpeed && scale === previousScale) return;
+    previousScale = scale;
     previousFrom = from;
     previousSpeed = speed;
     windToward(from, wind);
-    const strength = Math.min(1.07, Math.max(0, speed / 9));
+    const strength = Math.min(1.07, Math.max(0, speed / 9)) * scale;
     for (const [i, [wavelength, amplitude, spread]] of waves.entries()) {
       const k = 2 * Math.PI / wavelength;
       const bearing = radians(from + 180 + spread);

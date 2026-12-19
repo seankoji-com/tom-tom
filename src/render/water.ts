@@ -15,6 +15,7 @@ import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from
 import { createWakeMask } from "./water/wake";
 
 export interface WaterFrame {
+  waveScale?: number;
   /** Seconds since page load; continuous, not reset by restarts. */
   time: number;
   /** Seconds since the previous rendered frame. */
@@ -138,7 +139,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       } else uniforms.motor.value.set(0, 0, 0, 0);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
       if (sun) sunDirection.copy(sun.position).sub(sun.target.position).normalize();
-      chop.setWind(wind.from, wind.speed);
+      chop.setWind(wind.from, wind.speed, frame.waveScale);
       chop.centre.copy(camera.position);
       wake.update(frame.boats, camera.position.x, camera.position.z, time);
       setGustUniforms(uniforms, frame.gusts ?? null, frame.raceSeconds ?? 0, patches);

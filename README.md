@@ -16,6 +16,16 @@ GitHub Actions deploys [Tom Tom](https://tomtom.seankoji.com) after the build an
 
 Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-tom` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
 
+## Tom Tom Studio
+
+Open [Tom Tom Studio](https://tomtom.seankoji.com/?studio) or try the [side view](https://tomtom.seankoji.com/?studio&debugCam=abeam). Anyone with the URL can use the controls. Changes stay in your browser. Press backquote to hide or reopen Studio. In development the shortcut also works without `?studio`.
+
+Choose **Freeze** to hold the scene while you adjust the river, sky, lighting, boat or camera. **Show original** switches to the starting settings. **Show edits** restores your changes. Hiding Studio resumes play and keeps your edits active.
+
+Name a preset and choose **Save preset** to keep it in this browser on this origin. **Export JSON** downloads the settings for sharing. Reloading starts with the game's defaults. Handling controls affect only your boat in free sailing. Resetting them leaves the boat where you sailed it.
+
+Run `npm run build` and then `node tools/check-studio.mjs` or `node tools/check-studio.mjs high` to check the production build in Chrome.
+
 ## Play
 
 ```sh

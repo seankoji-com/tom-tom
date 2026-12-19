@@ -707,6 +707,8 @@ export const HEEL_PER_WEIGHT = 33;
 /** Weight to windward of the race's resting seat: where the sailor sits with neither A nor D held. */
 export const SEATED_HIKE = 0.42;
 
+export const experimentalHandling = new WeakMap<Boat, { acceleration: number; drag: number; helm: number; spill: number }>();
+
 /** The seats the weight keys reach: athwartships (`side`, as `weight`) and fore-and-aft (`fore`). */
 export interface Seats { side: readonly number[]; fore: readonly number[] }
 
@@ -782,11 +784,13 @@ export function updateBoat(
     ? clamp((65 - offWind) / 22, 0, 1) * Math.abs(boat.steer) : 0;
   const response = boat.drive > 0.15 ? 1.18 : 0.72;
   const drag = targetSpeed < boat.speed ? mix(response, 0.245, turning) : response;
-  boat.speed = approach(boat.speed, targetSpeed, drag, dt);
+  const tuning = experimentalHandling.get(boat);
+  const rate = tuning ? drag * (targetSpeed < boat.speed ? tuning.drag : tuning.acceleration) : drag;
+  boat.speed = approach(boat.speed, targetSpeed, rate, dt);
   // A nearly stopped boat still turns slowly, so an inexperienced sailor can recover from a stall.
   const rudderRate = 12 + 27 * clamp(boat.speed / 2.6, 0, 1)
     + turning * 23 * clamp((boat.speed - 0.3) / 0.9, 0, 1);
-  boat.heading = wrap(boat.heading + (boat.steer * rudderRate - boat.heel * 0.12) * dt);
+  boat.heading = wrap(boat.heading + (boat.steer * rudderRate * (tuning?.helm ?? 1) - boat.heel * 0.12) * dt);
   boat.tack = tackForWind(boat.from, boat.heading, boat.tack);
   const direction = unit(boat.heading);
   const lateralPressure = Math.abs(Math.sin(radians(apparent))) * sail.pressure;
@@ -809,7 +813,7 @@ export function updateBoat(
   while (boat.wake.length && boat.time - boat.wake[0].time > 4) boat.wake.shift();
   const progress = trackProgress ? checkRaceProgress(boat, before, dt) : "";
   if (progress) return progress;
-  boat.spill = Math.abs(boat.heel) > 48 ? boat.spill + dt : Math.max(0, boat.spill - dt * 2);
+  boat.spill = Math.abs(boat.heel) > (tuning?.spill ?? 48) ? boat.spill + dt : Math.max(0, boat.spill - dt * 2);
   if (boat.spill > 0.68) {
     boat.recover = 1.85;
     return `${boat.playerName ?? "Tom Tom"} capsized. Righting the dinghy…`;
