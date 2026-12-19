@@ -1,5 +1,6 @@
 :host { position:fixed; top:12px; right:12px; z-index:2147483647; display:flex; flex-direction:column; width:min(344px, 94vw); max-height:calc(100dvh - 24px); border:1px solid #415868; border-radius:16px; background:#0d202ef5; color:#edf6fa; font:14px/1.4 system-ui; box-shadow:0 12px 42px #00111d55; color-scheme:dark; pointer-events:auto; }
 :host([data-collapsed]) { width:auto; top:auto; bottom:12px; border-radius:8px }
+:host([data-touch][data-collapsed]) { bottom:min(280px, 62dvh) }
 :host([data-collapsed]) > :not(#reopen), :host(:not([data-collapsed])) #reopen { display:none }
 #reopen { padding:12px; color:#94dcca }
 header,nav,summary,label,footer { display:flex; gap:6px; align-items:center; justify-content:space-between }

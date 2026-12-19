@@ -33,6 +33,9 @@ try {
   await expect(river).toHaveValue("1");
   await river.fill("1.6");
   await page.getByLabel("Preset name").fill("River test");
+  await page.keyboard.press("Backquote");
+  await click("Open Studio");
+  await expect(page.getByLabel("Preset name")).toHaveValue("River test");
   await click("Save preset");
   await click("Reset all");
   await expect(river).toHaveValue("1");
@@ -49,6 +52,12 @@ try {
   await click("Hide studio");
   await page.keyboard.press("Backquote");
   await expect(river).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + "?studio&touch=1&quality=low&debugCam=abeam");
+  await click("Hide studio");
+  const reopen = await page.getByRole("button", { name: "Open Studio" }).boundingBox();
+  const helm = await page.locator("#pads-helm").boundingBox();
+  expect(reopen.y + reopen.height).toBeLessThan(helm.y);
   expect(errors).toEqual([]);
 } finally {
   await browser?.close();

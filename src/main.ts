@@ -621,7 +621,9 @@ if (import.meta.env.DEV || params.has("studio")) {
       () => race.freeSail && !docked && !ladder.run && !review.state ? race.boat : null);
   }
   window.addEventListener("keydown", event => {
-    if (event.code === "Backquote" && !event.repeat) void toggleStudio();
+    if (event.code !== "Backquote") return;
+    event.preventDefault();
+    if (!event.repeat) void toggleStudio();
   });
   if (params.has("studio")) void toggleStudio();
 }

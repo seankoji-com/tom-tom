@@ -12,6 +12,7 @@ const storageKey = "tom-tom.studio.v1";
 export function mountStudio(world: World, renderer: WebGLRenderer, camera: PerspectiveCamera,
   timer: GpuTimer | null, freeBoat: () => Boat | null) {
   const host = document.createElement("aside");
+  host.toggleAttribute("data-touch", document.body.classList.contains("touch"));
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>${css}</style>
     <button id="reopen">Open Studio</button>
