@@ -8,7 +8,7 @@ import {
 import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
-import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeRule, type GybeSignal } from "./gybe";
+import { classifyGybe, crashGybe, gybeRuleFor, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
 import { checkBuoy, hullImpact, wreckImpact } from "./impact";
 import { difference, unit } from "./math";
 import { fleetInput } from "./pilot";
@@ -369,8 +369,7 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   const event = updateBoat(boat, input, dt, wind, track, state.freeSail);
   // From physics 4 a crash gybe is only one the sailor could have prevented (see GybeRule), and it is a short knock.
   const fair = (state.physics ?? 0) >= 4;
-  const rule: GybeRule = !fair ? "full"
-    : index > 0 ? "sheet" : state.assistance === "fun" ? "never" : state.assistance ? "sheet" : "full";
+  const rule = gybeRuleFor(state.physics, state.assistance, index > 0);
   const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
     ? classifyGybe(before, boat, boat.boomSide, rule)
     : null;

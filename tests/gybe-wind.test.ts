@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
-import { coachingTip } from "../src/hud";
+import { coachingTip, gybeWarning } from "../src/hud";
 import { coursePoint, makeBoat, type Course } from "../src/sim/boat";
 import { classifyGybe, crashGybe } from "../src/sim/gybe";
 import { unit } from "../src/sim/math";
@@ -138,24 +138,58 @@ describe("fair crash gybes (physics 4)", () => {
     expect(race.log.some(event => event.text.startsWith("Tom Tom capsized"))).toBe(false);
   });
 
-  it("warns before a gybe with the sheet out, except on Easy and once the sheet is in", () => {
-    const tip = (assistance: Assistance, sheet: number) => {
-      const race = createRace({ startMode: "club", assistance, physics: 4 });
+  it("warns on a run with the sheet out, on every level but Easy and in free sailing too", () => {
+    const warning = (assistance: Assistance, sheet: number, offWind = 175, freeWind?: number) => {
+      const race = createRace({ startMode: freeWind ? "learn" : "club", assistance, physics: 4, freeWind });
       race.countdown = 0;
       race.announcementTime = 0;
-      Object.assign(race.boat, { heading: (race.boat.from + 180) % 360, sheet });
-      const memory = new CoachMemory();
-      let said: string | undefined;
-      for (let i = 0; i < 60 && !said; i++) {
-        race.tick++;
-        said = updateCoach(race, memory)?.say;
-      }
-      return said ?? "";
+      Object.assign(race.boat, { heading: (race.boat.from + offWind) % 360, sheet });
+      return { tip: freeWind ? gybeWarning(race) : coachingTip(race), line: gybeWarning(race) };
     };
-    expect(tip("club", 0.96)).toContain("If you gybe, sheet in first");
-    expect(tip("expert", 0.96)).toContain("If you gybe, sheet in first");
-    expect(tip("fun", 0.96)).not.toContain("gybe");
-    expect(tip("club", 0.4)).not.toContain("If you gybe");
+    // Normal and Hard show it in the tip the player sees; Hard has no coach, so it can't come from the coach.
+    expect(warning("club", 0.96).tip).toContain("If you gybe, sheet in first");
+    expect(warning("expert", 0.96).tip).toContain("If you gybe, sheet in first");
+    expect(warning("club", 0.96, 175, 9).tip).toContain("If you gybe, sheet in first");
+    // Not on Easy, not once the sheet is in, and not on a broad reach, where no gybe can happen.
+    expect(warning("fun", 0.96).line).toBe("");
+    expect(warning("club", 0.5).line).toBe("");
+    expect(warning("club", 0.96, 130).line).toBe("");
+  });
+
+  it.each([-1, 1] as const)("warns early enough to sheet in when turning straight from a broad reach into a gybe (%d)", side => {
+    // Normal, on a broad reach with the sheet eased for it, turning hard away from the wind into a gybe.
+    const race = createRace({ startMode: "club", assistance: "club", physics: 4, series: { results: [[null], [null]] } });
+    race.countdown = 0;
+    race.rivals.forEach(boat => { boat.finished = true; });
+    Object.assign(race.boat, { heading: (race.boat.from + 180 - side * 50 + 360) % 360, sheet: 0.96, speed: 2 });
+    race.boat.boom = side * Math.abs(race.boat.boom || 0.5);
+    const bearAway = side > 0 ? "ArrowRight" : "ArrowLeft";
+    race.held.add(bearAway);
+    let warnedAt: number | null = null;
+    let gybe: string | undefined;
+    for (let i = 0; i < 10 * 60 && !gybe; i++) {
+      stepRace(race);
+      race.announcementTime = 0;
+      if (warnedAt === null && coachingTip(race).includes("If you gybe, sheet in first")) warnedAt = race.tick;
+      // A quarter of a second to react, then sheet in while still turning.
+      if (warnedAt !== null && race.tick - warnedAt >= 15) race.held.add("ArrowUp");
+      gybe = race.log.find(e => e.gybeBoat === 0 && (e.signal === "gybe" || e.signal === "crash-gybe"))?.signal;
+    }
+    expect(warnedAt).not.toBeNull();
+    expect(gybe).toBe("gybe");
+  });
+
+  it("replays races recorded before physics 4 as they were sailed", () => {
+    // Easy at versions 2 and 3 crash-gybed with the crew's sheet out, and still does on replay.
+    for (const physics of [undefined, 2, 3] as const) {
+      const race = createRace({ startMode: "club", assistance: "fun", physics, series: { results: [[null], [null]] } });
+      race.countdown = 0;
+      race.tick = 3600;
+      race.rivals.forEach(boat => { boat.finished = true; });
+      Object.assign(race.boat, { heading: 214, boom: 0.01, steer: 1, sheet: 0.96, weight: -1 });
+      stepRace(race);
+      expect(race.log.find(e => e.gybeBoat === 0)?.signal).toBe("crash-gybe");
+    }
   });
 });
 

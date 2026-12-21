@@ -8,6 +8,7 @@ import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn, wreckDuration } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
+import { gybeRuleFor, gybeSheetLimit, onRun } from "./sim/gybe";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
 import type { SkillStar } from "./replay/moments";
 import { starLine } from "./stars";
@@ -101,6 +102,18 @@ function startTip({ boat, countdown, assistance }: RaceState) {
   return assistance !== "fun" && boat.trimState === "flapping" ? "Sheet in to build speed for the start." : "Build speed. Cross as the horn sounds!";
 }
 
+/**
+ * On a run with the sheet out, any gybe would slam the boom across (src/sim/gybe.ts). Said for as long as that
+ * lasts, so there is time to sheet in before turning. Easy's crew has the sheet, so it is never said there.
+ */
+export function gybeWarning({ mode, assistance, physics, boat }: RaceState) {
+  return mode === "sailing" && !boat.finished && !boat.wreck && boat.recover <= 0 &&
+    onRun(boat.heading, boat.from) && boat.sheet > gybeSheetLimit(gybeRuleFor(physics, assistance, false))
+    // Easy's crew has the sheet (rule `never`); before physics 4 they let it out, so there is nothing to say.
+    && assistance !== "fun"
+    ? "On a run with the sheet out. If you gybe, sheet in first so the boom can't slam across." : "";
+}
+
 export function coachingTip(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
@@ -163,7 +176,7 @@ export function coachingTip(state: RaceState, coachLine = "") {
     if (Math.abs(turn) < 60) return `${pass.kind} wash! Steer a little ${turn < 0 ? "left" : "right"} into the waves.`;
     if (pass.age < 8) return `${pass.kind} ahead! Cross the white waves bow first.`;
   }
-  return markReminder(boat) || coachLine || dirtyAirLine(state);
+  return markReminder(boat) || gybeWarning(state) || coachLine || dirtyAirLine(state);
 }
 
 export interface HudExtras {
@@ -389,7 +402,7 @@ export function syncHud(
     tip = boat.wreck?.kind === "RiverCat" ? coachingTip(state)
       : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
-      : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : "";
+      : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : gybeWarning(state);
   } else if (practice) setText(byId("stage-label"), "Practice");
   const reminder = !challenge && !state.sailors[0].penalty && state.mode === "sailing" ? markReminder(boat) : "";
   if (reminder) {

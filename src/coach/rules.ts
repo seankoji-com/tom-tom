@@ -1,5 +1,5 @@
 import { windwardSide } from "../sim/boat";
-import { GYBE_SHEET, type GybeSignal } from "../sim/gybe";
+import type { GybeSignal } from "../sim/gybe";
 import { difference } from "../sim/math";
 import { boatName, TICK_RATE, type RaceState } from "../sim/race";
 import { markDistance } from "../sim/rules";
@@ -40,11 +40,6 @@ export const coachRules: CoachRule[] = [
   { id: "gybe", priority: 105, cooldownS: 6, when: (s, m) =>
     m.gybe?.signal === "gybe" && s.tick - m.gybe.tick < 4 * TICK_RATE,
     say: "Nice gybe! The boom came across smoothly." },
-  // Before it happens: dead downwind with the sheet out, a gybe would slam the boom across. Easy's crew trims the
-  // sheet, so it is never said there (see updateCoach).
-  { id: "gybe-ready", priority: 110, cooldownS: 15, when: s =>
-    offWind(s) >= 165 && s.boat.sheet > GYBE_SHEET,
-    say: "Running dead downwind. If you gybe, sheet in first so the boom can't slam across." },
   { id: "hike", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) < -23,
     say: "Hike out to windward to bring your boat flat." },
   { id: "move-in", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) > 23,
