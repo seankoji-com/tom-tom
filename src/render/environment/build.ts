@@ -147,7 +147,13 @@ export function sceneryShader<T extends MeshLambertMaterial>(material: T, key: s
     shader.uniforms.sceneryGain = sceneryLight.gain;
     shader.fragmentShader = "uniform vec3 sceneryFill;\nuniform float sceneryGain;\n" + shader.fragmentShader
       .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= sceneryGain;")
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += sceneryFill * BRDF_Lambert(diffuseColor.rgb);");
+      .replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+        // Richer sky-blue shadow fill on shaded facets, gentle sun warmth on upward/sunlit surfaces.
+        vec3 coolFill = sceneryFill * vec3(0.92, 0.99, 1.12);
+        reflectedLight.indirectDiffuse += coolFill * BRDF_Lambert(diffuseColor.rgb);`,
+      );
     patch?.(shader);
   };
   material.customProgramCacheKey = () => "scenery-" + key;

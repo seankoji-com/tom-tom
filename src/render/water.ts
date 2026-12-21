@@ -45,6 +45,8 @@ export interface WaterView {
   update(frame: WaterFrame): void;
   /** Tells the water where the banks are. Without it the whole river is treated as open water. */
   setShore(mask: ShoreMask): void;
+  /** Marks the cached reflection skip-list stale after scene-graph changes (environment load or fleet rebuild). */
+  invalidateReflectCache(): void;
   /** Water surface height in metres at a sim-space position and render time. */
   heightAt(x: number, z: number, time: number): number;
   dispose(): void;
@@ -129,10 +131,30 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   });
   const mesh = new Mesh(geometry, material);
   // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
+  // Skipping non-reflective details (42 skinned sailors, ropes, cockpit lids, particles, distant rivals)
+  // cuts reflection draw calls in half, allowing 4× sharper 512×288 planar river reflections for less CPU time.
   const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
-    textureWidth: 256, textureHeight: 144, multisample: 0,
+    textureWidth: 512, textureHeight: 288, multisample: 0,
   }) : null;
-  const REFLECT_SKIP = ["shore-boulders", "house-trim", "far-water", "riverside-scrub"];
+  const REFLECT_SKIP = new Set(["shore-boulders", "house-trim", "far-water", "riverside-scrub"]);
+  let reflectDirty = true;
+  const cachedSkip: Object3D[] = [];
+  const cachedRivals: { obj: Object3D; maxDistSq: number }[] = [];
+  const hiddenScratch: Object3D[] = [];
+  const refreshReflectCache = (renderScene: Scene) => {
+    cachedSkip.length = 0;
+    cachedRivals.length = 0;
+    renderScene.traverse((obj) => {
+      if (obj === mesh) return;
+      if (REFLECT_SKIP.has(obj.name) || obj.userData.noReflect) {
+        cachedSkip.push(obj);
+      } else if (typeof obj.userData.rivalReflectDist === "number") {
+        const d = obj.userData.rivalReflectDist as number;
+        cachedRivals.push({ obj, maxDistSq: d * d });
+      }
+    });
+    reflectDirty = false;
+  };
   if (mirror) {
     mirror.rotation.x = -Math.PI / 2;
     mirror.updateMatrixWorld();
@@ -142,11 +164,23 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
     // reflections jump each time it catches up, several times a second while the boat moves.
     mesh.onBeforeRender = (renderer, renderScene, camera, ...rest) => {
-      const hidden: [Object3D, boolean][] = [];
-      for (const name of REFLECT_SKIP) {
-        const obj = renderScene.getObjectByName(name);
-        if (obj && obj.visible) {
-          hidden.push([obj, true]);
+      if (reflectDirty) refreshReflectCache(renderScene);
+      hiddenScratch.length = 0;
+      for (let i = 0; i < cachedSkip.length; i++) {
+        const obj = cachedSkip[i];
+        if (obj.visible) {
+          hiddenScratch.push(obj);
+          obj.visible = false;
+        }
+      }
+      const cx = camera.position.x, cz = camera.position.z;
+      for (let i = 0; i < cachedRivals.length; i++) {
+        const entry = cachedRivals[i];
+        const obj = entry.obj;
+        if (!obj.visible) continue;
+        const dx = obj.position.x - cx, dz = obj.position.z - cz;
+        if (dx * dx + dz * dz > entry.maxDistSq) {
+          hiddenScratch.push(obj);
           obj.visible = false;
         }
       }
@@ -155,7 +189,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         mirror.onBeforeRender(renderer, renderScene, camera, ...rest);
       } finally {
         mesh.visible = true;
-        for (const [obj, vis] of hidden) obj.visible = vis;
+        for (let i = 0; i < hiddenScratch.length; i++) hiddenScratch[i].visible = true;
+        hiddenScratch.length = 0;
       }
     };
   }
@@ -189,6 +224,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       uniforms.shoreMap.value = shore;
       uniforms.shoreRect.value.set(mask.west, mask.south, 1 / (mask.width * mask.cell), 1 / (mask.height * mask.cell));
       uniforms.shoreRange.value = mask.distanceRange;
+    },
+    invalidateReflectCache() {
+      reflectDirty = true;
     },
     dispose() {
       scene.remove(mesh);

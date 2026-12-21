@@ -1,7 +1,10 @@
 import { Group, InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Mesh, Vector3, type Scene } from "three";
+import { ROWING_LANES, rowingPose } from "../sim/rowers";
 import { type Pass } from "../sim/wash";
 import { MeshBuilder, sceneryMaterial } from "./environment/build";
 import { toWorld, yawFor } from "./frame";
+
+export { ROWING_LANES, rowingPose };
 
 function powerboat(cruiser: boolean) {
   const b = new MeshBuilder();
@@ -103,16 +106,6 @@ function riverCat() {
   return new Mesh(b.build(), sceneryMaterial({ doubleSided: true }));
 }
 
-/** The two rowing quads' lanes: opposite halves of the same circuit. */
-export const ROWING_LANES = [1, -1] as const;
-
-// Follow opposite halves of one continuous circuit outside the race marks.
-export function rowingPose(time: number, lane: number) {
-  const angle = time * .04 + lane * Math.PI / 2;
-  const sin = Math.sin(angle), cos = Math.cos(angle);
-  return { x: 30 + 105 * cos, z: -25 + 78 * sin, heading: Math.atan2(-105 * sin, 78 * cos) * 180 / Math.PI };
-}
-
 // A quad scull. All four seats share one hull mesh and eight instanced sculls.
 function quad(scene: Scene, strip: number) {
   const shell = new MeshBuilder(), oar = new MeshBuilder();
@@ -172,6 +165,8 @@ function jellyfish(scene: Scene) {
     for (let i = 0; i < 10; i++) rings.quad(point(i,.15),point(i,.25),point(i+1,.25),point(i+1,.15),0xffebfc);
   }
   const petals = new InstancedMesh(rings.build(), sceneryMaterial({ doubleSided:true }), bells.count);
+  bells.userData.noReflect = true;
+  petals.userData.noReflect = true;
   scene.add(bells, petals);
   const pose = new Object3D();
   return (time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }) => {
@@ -200,9 +195,9 @@ export function createTraffic(scene: Scene) {
   const fleet = Object.values(boats);
   scene.add(...fleet);
   const first = quad(scene,0x117cb8), second = quad(scene,0xe44228), drift = jellyfish(scene);
-  return (pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }) => {
-    first(time,ROWING_LANES[0],visible);
-    second(time,ROWING_LANES[1],visible);
+  return (pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time) => {
+    first(rowerTime,ROWING_LANES[0],visible);
+    second(rowerTime,ROWING_LANES[1],visible);
     drift(time,height,visible,boat);
     const hull = pass && boats[pass.kind];
     for (const mesh of fleet) mesh.visible = mesh === hull;

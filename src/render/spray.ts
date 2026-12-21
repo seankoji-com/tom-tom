@@ -19,7 +19,7 @@ interface Droplet {
 export function createSpray(
   scene: Scene, quality: Quality, heightAt: WaterView["heightAt"], getPixelRatio?: () => number,
 ) {
-  const capacity = quality === "high" ? 480 : 180;
+  const capacity = quality === "high" ? 560 : 180;
   const position = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
   const particle = new BufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage);
   const geometry = new BufferGeometry();
@@ -46,14 +46,19 @@ export function createSpray(
       varying float vOpacity;
       void main() {
         float radius = length(gl_PointCoord * 2.0 - 1.0);
-        float alpha = (1.0 - smoothstep(0.12, 1.0, radius)) * vOpacity;
-        gl_FragColor = vec4(0.92, 1.0, 0.99, alpha);
+        if (radius > 1.0) discard;
+        float core = 1.0 - smoothstep(0.0, 0.65, radius);
+        float alpha = (1.0 - smoothstep(0.10, 1.0, radius)) * vOpacity;
+        vec3 mist = mix(vec3(0.86, 0.96, 0.98), vec3(1.0, 0.99, 0.96), core);
+        gl_FragColor = vec4(mist, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
   const mesh = new Points(geometry, material);
+  mesh.name = "spray";
+  mesh.userData.noReflect = true;
   mesh.frustumCulled = false;
   mesh.renderOrder = SPRAY_RENDER_ORDER;
   scene.add(mesh);

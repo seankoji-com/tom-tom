@@ -18,6 +18,16 @@ export function hullImpact(a: Boat, b: Boat, normal: Point, tick: number, player
 }
 
 /**
+ * A Sabot runs into a rowing quad: same knock and speed check as bumping another Sabot, while the
+ * 12 m quad keeps moving along its lane. `normal` points from the Sabot toward the quad.
+ */
+export function rowerImpact(boat: Boat, quadVelocity: Point, normal: Point, rower: number, tick: number) {
+  const strength = force(dot(between(quadVelocity, velocity(boat)), normal));
+  boat.impact = { tick, normal, strength, rower };
+  boat.speed *= 0.88;
+}
+
+/**
  * A sailing boat runs into a wrecked hull. The wreck stays where it was thrown, so its crew, rig and splinters stay
  * put around it; only the sailing boat is knocked back, and it loses speed as it would hitting a mark.
  * `toWreck` points from the boat to the wreck.

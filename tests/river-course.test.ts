@@ -67,24 +67,28 @@ function courseLegs(course: Course) {
 const courseLength = (course: Course) => courseLegs(course).reduce((sum, { from, to }) => sum + Math.hypot(to.x - from.x, to.z - from.z), 0);
 
 describe("the full river course", () => {
-  it("goes round the top, reach and bottom marks, then up the river and back on two long straights", () => {
+  it("goes round the top, reach and bottom marks, then a clockwise upriver loop and back", () => {
     const legs = courseLegs(RIVER_COURSE).map(({ from, to }) => Math.hypot(to.x - from.x, to.z - from.z));
-    expect(RIVER_COURSE.marks.map((mark) => mark.name)).toEqual(["top mark", "reach mark", "bottom mark", "upriver mark"]);
-    expect(legs).toHaveLength(6);
-    const [up, back] = [legs[3], legs[4]];
-    for (const straight of [up, back]) expect(straight).toBeGreaterThan(300);
-    // Every other leg is shorter than either straight.
-    expect(Math.max(...legs.filter((leg) => leg !== up && leg !== back))).toBeLessThan(Math.min(up, back) / 3);
-    // Up the river is west, back down it east.
-    const [upLeg, backLeg] = [courseLegs(RIVER_COURSE)[3], courseLegs(RIVER_COURSE)[4]];
-    expect(upLeg.to.x).toBeLessThan(upLeg.from.x - 300);
-    expect(backLeg.to.x).toBeGreaterThan(backLeg.from.x + 300);
+    expect(RIVER_COURSE.marks.map((mark) => mark.name)).toEqual([
+      "top mark", "reach mark", "bottom mark", "south mark", "upriver mark", "north mark",
+    ]);
+    expect(legs).toHaveLength(8);
+    // The four upriver loop legs (3→4, 4→5, 5→6, 6→1) stay punchy (100–200 m each) instead of one 400 m straight.
+    const loopLegs = legs.slice(3, 7);
+    for (const leg of loopLegs) {
+      expect(leg).toBeGreaterThan(100);
+      expect(leg).toBeLessThan(200);
+    }
+    // Goes west to the upriver mark and returns east to the top mark.
+    const allLegs = courseLegs(RIVER_COURSE);
+    expect(allLegs[4].to.x).toBeLessThan(-200);
+    expect(allLegs[6].to.x).toBeGreaterThan(50);
   });
 
-  it("is about two and a half times the club course", () => {
+  it("is roughly twice the club course", () => {
     const ratio = courseLength(RIVER_COURSE) / courseLength(lapCourse(2));
-    expect(ratio).toBeGreaterThan(2.2);
-    expect(ratio).toBeLessThan(3);
+    expect(ratio).toBeGreaterThan(1.7);
+    expect(ratio).toBeLessThan(2.3);
   });
 
   it("is raced against the whole club fleet, waiting in rows inside the line, and every boat gets round", () => {

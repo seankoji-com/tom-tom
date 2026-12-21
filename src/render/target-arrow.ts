@@ -32,6 +32,7 @@ export function createTargetArrow(scene: Scene) {
     }
   }
   group.visible = false;
+  group.userData.noReflect = true;
   scene.add(group);
   return {
     group,

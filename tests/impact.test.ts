@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { mixRace, snapshot } from "../src/audio/mix";
-import { createRace, stepRace } from "../src/sim/race";
+import { createRace, stepRace, TICK } from "../src/sim/race";
+import { rowerContact, ROWING_LANES, rowingPose } from "../src/sim/rowers";
 import { buoyContact, capsuleContact } from "../src/sim/rules";
 import { loadBest, storeBest } from "../src/ghost/record";
 import { Playback } from "../src/replay/playback";
@@ -59,4 +60,38 @@ it("preserves the original path of ghosts recorded before turning marks deflecte
   expect(crossMark().speed).toBeGreaterThan(2.4);
   storeBest(null, { finishTime: 340, events: [], buoyContacts: true }, storage);
   expect(crossMark().speed).toBeLessThan(1.7);
+});
+
+it("bounces off a rowing quad like a Sabot collision and makes the rowers shout", () => {
+  const state = createRace({ physics: 5 });
+  const boat = state.boat;
+  const quad = rowingPose(TICK, ROWING_LANES[0]);
+  // Place Tom Tom hitting the quad abeam (not ahead of its bow), so the shout comes from the collision itself.
+  Object.assign(boat, { x: quad.x + 0.5, z: quad.z, heading: 270, speed: 2.5 });
+  const before = snapshot(state);
+  const rowers = ROWING_LANES.map((lane) => ({ ...rowingPose(TICK, lane), distance: 3, pan: -0.4 }));
+  stepRace(state);
+  expect(rowerContact(boat, rowingPose(state.tick * TICK, ROWING_LANES[0]))).toBeNull();
+  expect(boat.impact?.rower).toBe(0);
+  expect(boat.impact?.strength).toBeGreaterThan(0.35);
+  expect(boat.speed).toBeLessThan(2.35);
+  expect(state.announcement).toContain("Hey!");
+  expect(state.log.at(-1)).toMatchObject({ signal: "rower-hit", gybeBoat: 0, rower: 0 });
+  const mix = mixRace(state, before, state.rivals.map(() => ({ distance: 30, pan: 0 })), 0, 0, null, rowers);
+  expect(mix.cues.some((c) => c.name === "hull-impact")).toBe(true);
+  expect(mix.cues.some((c) => c.name === "rowers-shout")).toBe(true);
+});
+
+it("also collides with rowing quads in free sail, while keeping pre-physics-5 recordings unchanged", () => {
+  const free = createRace({ physics: 5, freeWind: 9, assistance: "fun" });
+  const quad = rowingPose(TICK, ROWING_LANES[0]);
+  Object.assign(free.boat, { x: quad.x + 0.4, z: quad.z, heading: 270, speed: 2.2 });
+  stepRace(free);
+  expect(free.boat.impact?.rower).toBe(0);
+  expect(rowerContact(free.boat, rowingPose(free.tick * TICK, ROWING_LANES[0]))).toBeNull();
+
+  const legacy = createRace({ physics: 4 });
+  Object.assign(legacy.boat, { x: quad.x + 0.4, z: quad.z, heading: 270, speed: 2.2 });
+  stepRace(legacy);
+  expect(legacy.boat.impact).toBeUndefined();
 });

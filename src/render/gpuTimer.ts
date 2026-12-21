@@ -11,6 +11,8 @@ export interface GpuTimer {
   measure(render: () => void): void;
   /** Rolling average in milliseconds, or null before the first result. */
   average(): number | null;
+  /** Most recent completed GPU frame time in ms since the last call, or null if no new sample finished. */
+  takeLast(): number | null;
   /**
    * Forgets earlier samples, e.g. after switching scenery on or off. A frame still being timed is
    * dropped too, so the next average holds only frames drawn after the reset.
@@ -25,12 +27,14 @@ export function createGpuTimer(renderer: WebGLRenderer): GpuTimer | null {
   let pending: WebGLQuery | null = null;
   let total = 0;
   let samples = 0;
+  let last: number | null = null;
   // A lost context takes its queries with it: forget the one in flight and the samples so far.
   // The extension has to be asked for again once the context is back.
   renderer.domElement.addEventListener("webglcontextlost", () => {
     pending = null;
     total = 0;
     samples = 0;
+    last = null;
   });
   renderer.domElement.addEventListener("webglcontextrestored", () => {
     gl.getExtension(extension);
@@ -45,8 +49,10 @@ export function createGpuTimer(renderer: WebGLRenderer): GpuTimer | null {
         // Still waiting on the last query: draw without timing this frame.
         if (gl.getQueryParameter(pending, gl.QUERY_RESULT_AVAILABLE)) {
           if (!gl.getParameter(GPU_DISJOINT)) {
-            total += gl.getQueryParameter(pending, gl.QUERY_RESULT) / 1e6;
+            const ms = gl.getQueryParameter(pending, gl.QUERY_RESULT) / 1e6;
+            total += ms;
             samples++;
+            last = ms;
           }
           gl.deleteQuery(pending);
           pending = null;
@@ -60,6 +66,11 @@ export function createGpuTimer(renderer: WebGLRenderer): GpuTimer | null {
       gl.endQuery(TIME_ELAPSED);
     },
     average: () => (samples ? total / samples : null),
+    takeLast() {
+      const value = last;
+      last = null;
+      return value;
+    },
     reset() {
       // The query in flight timed a frame from before the reset; its result must not be counted.
       if (pending) {
@@ -68,6 +79,7 @@ export function createGpuTimer(renderer: WebGLRenderer): GpuTimer | null {
       }
       total = 0;
       samples = 0;
+      last = null;
     },
   };
 }

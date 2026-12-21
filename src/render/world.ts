@@ -6,7 +6,7 @@ import {
   UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
-import { coursePoint, markPoint, RACE_MARKS, startLine } from "../sim/boat";
+import { coursePoint, markPoint, RACE_MARKS, RIVER_COURSE, startLine } from "../sim/boat";
 import { MeshBuilder } from "./environment/build";
 import { createEnvironment, type Environment } from "./environment";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
@@ -67,13 +67,17 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       .replace("direction.y * elevation", "(direction.y + 0.085) * elevation")
       .replace("texColor = mix( texColor, cloudAerial, alpha );", `
         float altitude = smoothstep(0.0, 0.52, direction.y);
-        vec3 blue = mix(vec3(0.78, 1.14, 1.65), vec3(0.06, 0.32, 0.92), sqrt(altitude));
+        vec3 blue = mix(vec3(0.84, 1.16, 1.66), vec3(0.05, 0.30, 0.90), sqrt(altitude));
+        float sunDot = max(0.0, dot(direction, vSunDirection));
+        // Warm golden solar aureole and sunlit atmospheric scatter toward the sun.
+        vec3 aureole = vec3(1.15, 0.88, 0.52) * (0.28 * pow(sunDot, 10.0) + 0.55 * pow(sunDot, 72.0)) * (1.0 - 0.55 * altitude);
         // Sample towards the sun for a bright windward rim and a slate underside.
         float occlusion = fbm(cloudUV * 1000.0 + vSunDirection.xz * 0.24, evolve);
         float shadeCloud = smoothstep(-0.2, 0.85, occlusion + depth * 0.4);
-        vec3 cumulus = mix(vec3(3.3, 3.45, 3.7), vec3(0.43, 0.57, 0.82), shadeCloud);
+        float silverLining = pow(sunDot, 5.0) * (1.0 - smoothstep(0.25, 0.85, depth)) * 0.95;
+        vec3 cumulus = mix(vec3(3.4, 3.5, 3.72), vec3(0.42, 0.56, 0.84), shadeCloud) + vec3(1.1, 0.95, 0.72) * silverLining;
         alpha *= smoothstep(0.02, 0.21, direction.y) * smoothstep(0.0, 0.16, depth);
-        texColor = mix(blue, cumulus, alpha) + sundiscColor * (1.0 - alpha);
+        texColor = mix(blue + aureole, cumulus, alpha) + sundiscColor * (1.0 - alpha);
       `);
   } else if (time === "afternoon") {
     // Deep blue overhead with a softer band of marine haze above the far bank.
@@ -96,7 +100,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     // sample a single texture instead of running 14 FBM octaves per sky pixel every frame.
     const halfFloat = renderer.extensions.has("EXT_color_buffer_half_float")
       || (renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float"));
-    const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 512 : 256, {
+    // Baked once at startup (zero ongoing per-frame cost): 1024px per face gives crisp clouds & reflections.
+    const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 1024 : 256, {
       type: halfFloat ? HalfFloatType : UnsignedByteType,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
@@ -118,8 +123,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
-  // 1024² over an 18 m radius keeps boat shadows crisp (~3.5 cm/texel) at 4× fewer shadow pixels.
-  const shadowSize = riverStudy ? 512 : 1024;
+  // 1024² soft PCF shadow map over an 18 m radius keeps boat, sail and sailor shadows crisp (~3.5 cm/texel).
+  const shadowSize = 1024;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   if (riverStudy && renderer.shadowMap.enabled) {
     renderer.shadowMap.autoUpdate = false;
@@ -127,7 +132,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   }
   const range = 18;
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 200 });
-  sun.shadow.bias = -0.0004;
+  sun.shadow.bias = -0.0003;
+  sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
 
   const environment = createEnvironment(scene, quality, lighting, riverStudy);
@@ -181,11 +187,12 @@ function addMarks(scene: Scene, quality: Quality, study: boolean) {
   const segments = quality === "high" ? 32 : 16;
   place(startBuoy(segments, undefined, study), pin.x, pin.z, 0);
   place(startBuoy(segments, undefined, study), boat.x, boat.z, 1.7);
-  // The orange turning marks the laps go round, laid round the river's bend (RACE_MARKS).
-  RACE_MARKS.forEach((course, i) => {
-    const mark = markPoint(course);
+  // Orange turning marks: enough buoys for the largest course (Full river's 6 marks); main.ts hides unused ones.
+  const markCount = Math.max(RACE_MARKS.length, RIVER_COURSE.marks.length);
+  for (let i = 0; i < markCount; i++) {
+    const mark = markPoint(RACE_MARKS[i] ?? RIVER_COURSE.marks[i]);
     place(turningMark(segments, i + 1, study), mark.x, mark.z, 3.1 + 2.3 * i);
-  });
+  }
   // The far end of a course's own finish line (finishPin), last: main.ts places and shows it for the course.
   place(startBuoy(segments, FINISH_FLAG, study), boat.x, boat.z, 5.3);
   return bobs;

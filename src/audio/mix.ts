@@ -104,6 +104,7 @@ export function mixRace(
   }
   // Announcements retain the exact tick even when a frame spans several steps.
   let heardGybe = false;
+  const hitRowerTicks = new Map<number, number>();
   for (let i = prev.log; i < race.log.length; i++) {
     const entry = race.log[i];
     const { signal, tick } = entry;
@@ -113,6 +114,12 @@ export function mixRace(
         heardGybe = true;
       }
     } else if (signal === "wreck") cue("wreck-crash", entry.gybeBoat === 0 ? 1 : 0.45, tick);
+    else if (signal === "rower-hit") {
+      const crew = entry.rower !== undefined ? rowers[entry.rower] : undefined;
+      const strength = entry.gybeBoat === 0 ? 1 : crew ? carry(crew.distance, 25) : 0.45;
+      cue("rowers-shout", strength, tick, crew?.pan);
+      if (entry.rower !== undefined) hitRowerTicks.set(entry.rower, tick);
+    }
     else if (signal && signal !== "start") cue(`${signal}-horn`, 1, tick);
     else if (signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, tick);
     else if (entry.text === "Finished!") {
@@ -152,8 +159,9 @@ export function mixRace(
   }
   // The rowers have no horn: they shout.
   next.shoutTicks = rowers.map((crew, i) => {
-    const last = prev.shoutTicks[i] ?? -Infinity;
-    if (race.mode !== "sailing" || race.tick - last < SHOUT_EVERY * TICK_RATE) return last;
+    const hitTick = hitRowerTicks.get(i);
+    const last = Math.max(prev.shoutTicks[i] ?? -Infinity, hitTick ?? -Infinity);
+    if (hitTick !== undefined || race.mode !== "sailing" || race.tick - last < SHOUT_EVERY * TICK_RATE) return last;
     const bow = unitHeading(crew.heading);
     const inTheWay = afloat.some((sabot) => {
       const dx = sabot.x - crew.x, dz = sabot.z - crew.z;
