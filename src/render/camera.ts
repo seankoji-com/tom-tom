@@ -17,7 +17,9 @@ const MAX_LIFT = 2.6;
 export class ChaseCamera {
   readonly camera: PerspectiveCamera;
   heading = 96;
+  /** Degrees the view is turned from ahead, in [−180, 180), easing toward where the held Q and E keys look. */
   viewOffset = 0;
+  private readonly glancing = new Set<"q" | "e">();
   private chaseHeading = 96;
   /** Current extra height used to see over a rival between the camera and Tom Tom. */
   lift = 0;
@@ -29,8 +31,21 @@ export class ChaseCamera {
     this.camera = new PerspectiveCamera(58, aspect, 0.1, 5000);
   }
 
+  /** Q looks to port and E to starboard while held; both together look astern. */
+  glance(key: "q" | "e", held: boolean) {
+    if (held) this.glancing.add(key);
+    else this.glancing.delete(key);
+  }
+
+  /** Where the held keys point the view, in degrees from ahead. */
+  get glanceTarget() {
+    const port = this.glancing.has("q"), starboard = this.glancing.has("e");
+    return port && starboard ? 180 : port ? -90 : starboard ? 90 : 0;
+  }
+
   reset(boat: Boat) {
     this.viewOffset = 0;
+    this.glancing.clear();
     this.chaseHeading = 96;
     this.lift = 0;
     this.update(boat, 10);
@@ -42,6 +57,8 @@ export class ChaseCamera {
     const viewHeading = wrap(boat.heading + bias * 0.66 + clamp(boat.boom * 10, -8, 8));
     this.chaseHeading = wrap(this.chaseHeading + difference(viewHeading, this.chaseHeading) * (1 - Math.exp(-2.6 * dt)));
     // Blend the two views by time left, without feeding the blend back into the next frame.
+    // Turn the head quickly, but never in one jump.
+    this.viewOffset = difference(this.viewOffset + difference(this.glanceTarget, this.viewOffset) * (1 - Math.exp(-9 * dt)), 0);
     const t = clamp(countdown / 6, 0, 1);
     const wide = t * t * (3 - 2 * t);
     this.heading = wrap(this.chaseHeading + difference(courseHeading, this.chaseHeading) * wide + this.viewOffset);

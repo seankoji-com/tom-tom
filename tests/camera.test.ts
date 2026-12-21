@@ -44,3 +44,43 @@ describe("chase camera sight line", () => {
     expect(nearLine).toBeLessThan(onLine);
   });
 });
+
+describe("glancing round with Q and E", () => {
+  const settle = (view: ChaseCamera, boat: Boat) => {
+    for (let i = 0; i < 120; i++) view.update(boat, 1 / 60);
+    return view.viewOffset;
+  };
+  const off = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+
+  it("looks over the side only while a key is held, and astern with both", () => {
+    const boat = makeBoat();
+    const view = new ChaseCamera(1);
+    view.reset(boat);
+    view.glance("q", true);
+    expect(off(settle(view, boat), -90)).toBeLessThan(1);
+    view.glance("e", true);
+    expect(off(settle(view, boat), 180)).toBeLessThan(1);
+    view.glance("q", false);
+    expect(off(settle(view, boat), 90)).toBeLessThan(1);
+    view.glance("e", false);
+    expect(off(settle(view, boat), 0)).toBeLessThan(1);
+  });
+
+  it("turns the head smoothly rather than jumping", () => {
+    const boat = makeBoat();
+    const view = new ChaseCamera(1);
+    view.reset(boat);
+    view.glance("e", true);
+    view.update(boat, 1 / 60);
+    expect(view.viewOffset).toBeGreaterThan(0);
+    expect(view.viewOffset).toBeLessThan(20);
+  });
+
+  it("forgets a held glance when the race restarts", () => {
+    const boat = makeBoat();
+    const view = new ChaseCamera(1);
+    view.glance("q", true);
+    view.reset(boat);
+    expect(settle(view, boat)).toBe(0);
+  });
+});

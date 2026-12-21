@@ -324,7 +324,7 @@ test("wind clock tracks the point of sail; feel mode hides instruments; wind is 
   expect(errors).toEqual([]);
 });
 
-test("Q and E turn the view while the wind clock stays bow-up", async ({ page }, info) => {
+test("Holding Q and E glances round while the wind clock stays bow-up", async ({ page }, info) => {
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
   await expect(page.locator("#wind-card")).toHaveCount(0);
@@ -353,8 +353,13 @@ test("Q and E turn the view while the wind clock stays bow-up", async ({ page },
   await page.keyboard.up("ArrowUp");
   const angle = () => page.evaluate(() => window.__tomtom.cameraHeading());
   const start = await angle();
-  await page.keyboard.press("q");
+  // Held, Q glances to port and E to starboard; together they look astern. Letting go looks ahead again.
+  await page.keyboard.down("q");
   await expect.poll(async () => off(await angle(), start - 90)).toBeLessThan(10);
-  await page.keyboard.press("e");
+  await page.keyboard.down("e");
+  await expect.poll(async () => off(await angle(), start + 180)).toBeLessThan(10);
+  await page.keyboard.up("q");
+  await expect.poll(async () => off(await angle(), start + 90)).toBeLessThan(10);
+  await page.keyboard.up("e");
   await expect.poll(async () => off(await angle(), start)).toBeLessThan(10);
 });

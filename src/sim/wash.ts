@@ -40,6 +40,25 @@ export const RESCUE_SECONDS = 11;
 export const wreckDuration = (boat: Pick<Boat, "wreck">) =>
   boat.wreck?.kind === "RiverCat" ? RESCUE_SECONDS : WRECK_SECONDS;
 
+/** Seconds after a wreck that a thrown sailor lands in the water: the helm is thrown up at 8.5 m/s, the crew at 10. */
+export const splashdown = (crew: boolean) => 2 * (crew ? 10 : 8.5) / 9.8;
+
+/**
+ * A sailor thrown clear by a speedboat or cruiser swims back to the upturned hull and climbs onto it, there to sit
+ * until rescued. `swim` (how far) and `climb` each run 0 to 1; `stroke` is how hard she is swimming, 0 while she
+ * treads water at either end. The helm is up within the wreck's 4.5 seconds, the crew just after.
+ */
+export function climbing(age: number, crew: boolean) {
+  const t = age - splashdown(crew);
+  const along = clamp((t - 0.3) / 1.5, 0, 1);
+  const up = clamp((t - 1.8) / 0.9, 0, 1);
+  return {
+    swim: along * along * (3 - 2 * along),
+    climb: up * up * (3 - 2 * up),
+    stroke: Math.min(1, 2.2 * Math.sin(Math.PI * along)),
+  };
+}
+
 export function boarding(age: number, crew: boolean) {
   const t = clamp((age - (crew ? 6.3 : 5.5)) / 1.6, 0, 1);
   return t * t * (3 - 2 * t);
@@ -162,6 +181,20 @@ function passFrame(pass: Pass, x: number, z: number) {
 /** Half a Sabot's length, and the half-beam a powerboat's hull is widened by to meet her topsides. */
 const SABOT_HALF = 1.1;
 const SABOT_BEAM = 0.5;
+
+/** Seconds of her run ahead of the bow that a powerboat's skipper watches for Sabots, and never less than 12 m. */
+export const LOOKOUT_SECONDS = 4;
+
+/**
+ * True when a Sabot is in a powerboat's path ahead of her bow: close enough, and near enough her track, that the
+ * skipper sounds the horn. A Sabot abeam or astern is no concern of hers.
+ */
+export function inPathAhead(pass: Pass, boat: Point) {
+  const { stern, beam } = traffic[pass.kind];
+  const { along, across } = passFrame(pass, boat.x, boat.z);
+  const ahead = along - stern;
+  return ahead > 0 && ahead < Math.max(12, pass.speed * LOOKOUT_SECONDS) && Math.abs(across) < beam + 3;
+}
 
 /** True when any part of the Sabot's hull is inside the powerboat's. */
 export function runDown(pass: Pass, boat: Pick<Boat, "x" | "z" | "heading">) {
@@ -287,7 +320,7 @@ export function stepTraffic(state: RaceState, dt: number) {
   pass.x += f.x * pass.speed * dt;
   pass.z += f.z * pass.speed * dt;
   for (const b of [boat, ...state.rivals]) {
-    if (state.wrecks && (b === boat || state.physics === 2) && !b.finished && runDown(pass, b)) wreck(state, b, pass);
+    if (state.wrecks && (b === boat || (state.physics ?? 0) >= 2) && !b.finished && runDown(pass, b)) wreck(state, b, pass);
     b.trimPitch = 0;
     if (b.finished || b.recover > 0) continue;
     const hit = washAt(pass, b);

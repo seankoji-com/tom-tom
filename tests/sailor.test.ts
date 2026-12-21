@@ -1,13 +1,13 @@
 // The rigged sailor without a browser: the limb solver, which pose a sailing state selects,
 // the shipped model's budgets, and the full rig driven on the real skeleton from public/sailor.glb.
 import { readFileSync } from "node:fs";
-import { Bone, Object3D, Quaternion, Vector3 } from "three";
+import { Bone, Box3, Mesh, MeshStandardMaterial, Object3D, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
   BOOM_LEN, BOOM_Y, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, TILLER_LEN, TILLER_Y,
 } from "../src/render/sabot/dims";
 import { CENTRE_SHEET } from "../src/render/sabot/hull";
-import { cockpitAt, TOBY_KIT } from "../src/render/sabot/sailor";
+import { cockpitAt, HAIR, ponytail, TOBY_KIT } from "../src/render/sabot/sailor";
 import { aimRotation, solveTwoBone } from "../src/render/sabot/sailor-ik";
 import {
   boomSideSoon, boomSweepThreat, boomThreat, capsizeRoll, inWater, rightHandSteers, seatPose, SEATED_WEIGHT, type Cockpit,
@@ -15,6 +15,7 @@ import {
 import { SailorRig, type RigMeasures } from "../src/render/sabot/sailor-rig";
 import { PROTOTYPE_COURSE, makeBoat, type Boat } from "../src/sim/boat";
 import { applyEvent, createRace, stepRace, TICK, type InputEvent, type Key } from "../src/sim/race";
+import { splashdown } from "../src/sim/wash";
 
 // Cockpit measures at the sailor's station, as src/render/sabot/sailor.ts derives them from the hull lines.
 const cockpit: Cockpit = {
@@ -471,6 +472,59 @@ describe("rig on the real skeleton", () => {
           expect(Math.abs(q.length() - 1)).toBeLessThan(1e-6);
         }
       }
+    }
+  });
+});
+
+describe("a girl's ponytail", () => {
+  it("hangs down from the gap at the back of the cap and never reaches up over it", () => {
+    const tail = ponytail(new MeshStandardMaterial());
+    const box = new Box3().setFromObject(tail);
+    // The root sits just inside the gap at the origin; the rest falls below it.
+    expect(box.max.y).toBeLessThan(0.025);
+    expect(box.min.y).toBeLessThan(-0.18);
+    (tail.children[0] as Mesh).geometry.dispose();
+  });
+
+  it("is the colour of the hair painted under the cap", () => {
+    const painted = Number(/^HAIR = (0x[0-9a-f]+)/m.exec(readFileSync("art/sailor/atlas.py", "utf8"))![1]);
+    const channels = (hex: number) => [hex >> 16, (hex >> 8) & 255, hex & 255];
+    // The painted strands are lifted up to 15%, so allow a few levels either way.
+    channels(HAIR).forEach((level, i) => expect(Math.abs(level - channels(painted)[i])).toBeLessThan(8));
+  });
+});
+
+describe("a sailor thrown clear of a wreck", () => {
+  const wrecked = { wreck: { tick: 0, kind: "Cruiser", push: { x: 1, z: 0 }, spin: 220 }, finished: true } as Partial<Boat>;
+  /** Head, knees and feet relative to the hips, `seconds` after the hit. The sailor faces +Z. */
+  const shape = (seconds: number) => {
+    const { at } = rigFor(wrecked, seconds);
+    const pelvis = at("pelvis");
+    return {
+      head: at("head").sub(pelvis),
+      knees: ["shin_l", "shin_r"].map((name) => at(name).sub(pelvis)),
+      feet: ["foot_l", "foot_r"].map((name) => at(name).sub(pelvis)),
+    };
+  };
+
+  it("treads water with the legs hanging and kicking in turn, not sitting", () => {
+    const tread = shape(splashdown(false) + 0.2);
+    for (const knee of tread.knees) expect(knee.y).toBeLessThan(-0.2);
+    for (const foot of tread.feet) expect(foot.y).toBeLessThan(-0.55);
+    expect(Math.abs(tread.feet[0].z - tread.feet[1].z)).toBeGreaterThan(0.1);
+  });
+
+  it("leans into the stroke with the head forward and the legs trailing while swimming to the hull", () => {
+    const swim = shape(splashdown(false) + 1.05);
+    expect(swim.head.z).toBeGreaterThan(0.3);
+    for (const foot of swim.feet) expect(foot.z).toBeLessThan(-0.35);
+  });
+
+  it("sits on the hull with the knees bent over its side once aboard", () => {
+    const seated = shape(6);
+    for (const knee of seated.knees) {
+      expect(knee.y).toBeGreaterThan(-0.1);
+      expect(knee.z).toBeGreaterThan(0.25);
     }
   });
 });

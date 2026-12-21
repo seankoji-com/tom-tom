@@ -3,7 +3,7 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, Mesh,
-  NotEqualStencilFunc, Quaternion, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
+  NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
   type ColorRepresentation, type Object3D, type Scene,
 } from "three";
 import type { Boat } from "../sim/boat";
@@ -132,10 +132,6 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
     textureWidth: 256, textureHeight: 144, multisample: 0,
   }) : null;
-  let forceReflect = true;
-  let reflectFrame = 0;
-  const lastReflectPos = new Vector3(Infinity, Infinity, Infinity);
-  const lastReflectQuat = new Quaternion();
   const REFLECT_SKIP = ["shore-boulders", "house-trim", "far-water", "riverside-scrub"];
   if (mirror) {
     mirror.rotation.x = -Math.PI / 2;
@@ -143,15 +139,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     material.defines.RIVER_MIRROR = 1;
     material.uniforms.riverMap = { value: mirror.getRenderTarget().texture };
     material.uniforms.riverMatrix = (mirror.material as ShaderMaterial).uniforms.textureMatrix;
+    // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
+    // reflections jump each time it catches up, several times a second while the boat moves.
     mesh.onBeforeRender = (renderer, renderScene, camera, ...rest) => {
-      const jumped = camera.position.distanceToSquared(lastReflectPos) > 4 ||
-        camera.quaternion.angleTo(lastReflectQuat) > 0.12;
-      const shouldUpdate = forceReflect || jumped || reflectFrame % 6 === 0;
-      reflectFrame++;
-      if (!shouldUpdate) return;
-      forceReflect = false;
-      lastReflectPos.copy(camera.position);
-      lastReflectQuat.copy(camera.quaternion);
       const hidden: [Object3D, boolean][] = [];
       for (const name of REFLECT_SKIP) {
         const obj = renderScene.getObjectByName(name);
@@ -199,7 +189,6 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       uniforms.shoreMap.value = shore;
       uniforms.shoreRect.value.set(mask.west, mask.south, 1 / (mask.width * mask.cell), 1 / (mask.height * mask.cell));
       uniforms.shoreRange.value = mask.distanceRange;
-      forceReflect = true;
     },
     dispose() {
       scene.remove(mesh);

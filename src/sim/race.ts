@@ -9,7 +9,7 @@ import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet"
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
 import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
-import { checkBuoy, hullImpact } from "./impact";
+import { checkBuoy, hullImpact, wreckImpact } from "./impact";
 import { difference, unit } from "./math";
 import { fleetInput } from "./pilot";
 import {
@@ -37,6 +37,8 @@ export const CLUB_LAPS = 2;
 
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
+/** Simulation version of a race; see RaceOptions.physics. */
+export type Physics = 2 | 3;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
@@ -85,8 +87,11 @@ export interface RaceOptions {
    * replay unchanged without it.
    */
   wrecks?: boolean;
-  /** Version 2 adds momentum through a tack and powerboat collisions for the fleet. */
-  physics?: 2;
+  /**
+   * Version 2 adds momentum through a tack and powerboat collisions for the fleet. Version 3 also makes a wrecked
+   * hull solid and has the fleet steer round it; recordings sailed at 2 replay unchanged.
+   */
+  physics?: Physics;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
@@ -107,7 +112,7 @@ interface Encounter extends MarkRoomLatch {
 export interface RaceState {
   assistance?: Assistance;
   freeSail?: boolean;
-  physics?: 2;
+  physics?: Physics;
   /** See RaceOptions.runOut and RaceOptions.wrecks. */
   runOut?: boolean;
   wrecks?: boolean;
@@ -215,7 +220,7 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   const selected = fleetBoat(player);
   const entries = freeWind ? [null] : [null, ...raceEntries(startMode, series?.seed, selected, series?.fleetVersion === 1, course.fullFleet)];
   const boats: RaceBoat[] = entries.map((entry) => makeBoat(entry, course)).map(boat => ({
-    ...boat, carrySpeed: physics === 2, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
+    ...boat, carrySpeed: (physics ?? 0) >= 2, wind: wind.speed, from: wind.from, windShadow: 0, shadowedBy: null,
     gybeRoll: 0, boomSide: Math.sign(boat.boom),
   }));
   if (course !== PROTOTYPE_COURSE) {
@@ -594,6 +599,24 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
     let separated = false;
     for (const pair of state.encounters) {
       const a = boats[pair.a], b = boats[pair.b];
+      // A wrecked hull is still in the way of a boat that is sailing; boats that have finished are not.
+      if (state.physics === 3 && (a.wreck || b.wreck)) {
+        const sailing = a.wreck ? b : a;
+        if (sailing.finished) continue;
+        const contact = capsuleContact(a, b);
+        if (!contact) continue;
+        const sign = sailing === a ? 1 : -1;
+        const toWreck = { x: contact.normal.x * sign, z: contact.normal.z * sign };
+        if (!pair.contacting) {
+          wreckImpact(sailing, toWreck, state.tick);
+          if (sailing === boats[0]) announce(state, "Bump! Steer around the wreck.", 2);
+          pair.contacting = true;
+        }
+        sailing.x -= toWreck.x * (contact.depth + 0.0001);
+        sailing.z -= toWreck.z * (contact.depth + 0.0001);
+        separated = true;
+        continue;
+      }
       if (a.finished || b.finished) continue;
       const contact = capsuleContact(a, b);
       if (!contact) continue;

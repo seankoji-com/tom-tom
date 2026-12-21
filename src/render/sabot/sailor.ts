@@ -127,30 +127,32 @@ export interface SailorOptions {
 /** How a sailor looks under the cap: a girl wears her hair in a ponytail out of the back of it. */
 export interface SailorLook {
   ponytail: boolean;
-  /** Hair colour, sRGB hex. */
-  hair: number;
 }
 
-/** Hair colours a sailor can have. */
-export const HAIR = [0x2a1a10, 0x4a2c17, 0x7a4a24, 0xb98a4e, 0xd8b56f, 0x8c3b1c] as const;
+/**
+ * The hair painted on the model (art/sailor/atlas.py HAIR, a little lighter, as its strands are painted), so a
+ * ponytail is the same colour as the hair showing under the cap.
+ */
+export const HAIR = 0x221a15;
 
 /**
- * A ponytail as it hangs out of the back of a cap: a band, then a tapering tail falling down and back. Built
- * along its own −Y from the band at the origin, so it swings by turning about the origin.
+ * A ponytail as it comes out of the gap at the back of a cap: the root just inside the gap, a tie round it just
+ * outside, then a tapering tail. Built hanging down its own −Y from the gap at the origin, so it swings by
+ * turning about the origin and never reaches up over the cap.
  */
-function ponytail(material: MeshStandardMaterial) {
+export function ponytail(material: MeshStandardMaterial) {
   const tail = new Group();
   tail.name = "ponytail";
   const bucket = new Bucket();
-  bucket.add(new CylinderGeometry(0.03, 0.03, 0.03, 10), 0x1b1b1b, move(0, 0, 0).multiply(new Matrix4().makeRotationX(Math.PI / 2)));
+  bucket.add(new CylinderGeometry(0.031, 0.031, 0.016, 12), 0x1b1b1b, move(0, -0.024, 0));
   const strand = new CapsuleGeometry(1, 1, 4, 10);
   const position = strand.attributes.position;
   for (let i = 0; i < position.count; i++) {
-    // Thick at the band, thin at the tip; a little flatter side to side.
-    const y = position.getY(i);
-    const t = Math.min(1, Math.max(0, (0.5 - y) / 1.9));
-    const r = 0.036 - 0.024 * t;
-    position.setXYZ(i, position.getX(i) * r * 0.85, (y - 0.5) * 0.105 - 0.012, position.getZ(i) * r);
+    // From the root (the capsule's top, t = 0) to the tip (t = 1): thick at the tie, thin at the tip, a little
+    // flatter side to side.
+    const t = (1.5 - position.getY(i)) / 3;
+    const r = 0.029 - 0.019 * t;
+    position.setXYZ(i, position.getX(i) * r * 0.85, 0.02 - 0.23 * t, position.getZ(i) * r);
   }
   strand.computeVertexNormals();
   bucket.add(strand, 0xffffff);
@@ -168,7 +170,7 @@ export class Sailor {
   private standIn: ProceduralSailor | null;
   private rigged: RiggedSailor | null = null;
   private disposed = false;
-  private look: SailorLook = { ponytail: false, hair: HAIR[0] };
+  private look: SailorLook = { ponytail: false };
   private tail: Group | null = null;
   private tailMaterial: MeshStandardMaterial | null = null;
   private readonly dress?: (mesh: Mesh) => void;
@@ -216,27 +218,28 @@ export class Sailor {
     return !!this.tail?.parent && this.tail.visible;
   }
 
-  /** Puts the ponytail on whichever head is shown, behind and below the top of the cap. */
+  /** Puts the ponytail on whichever head is shown, out of the gap at the back of the cap. */
   private wearLook() {
     if (!this.look.ponytail) {
       if (this.tail) this.tail.visible = false;
       return;
     }
     if (!this.tail) {
-      this.tailMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+      this.tailMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, color: HAIR });
       this.tail = ponytail(this.tailMaterial);
       const mesh = this.tail.children[0] as Mesh;
       mesh.renderOrder = -2;
       this.dress?.(mesh);
     }
-    this.tailMaterial!.color.setHex(this.look.hair);
     this.tail.visible = true;
     const head = this.rigged?.group.getObjectByName("head") ?? this.standIn?.headMesh ?? null;
     if (!head) return;
     if (this.tail.parent !== head) head.add(this.tail);
     if (this.rigged) {
+      // The gap sits just above the cap's back rim, 9.5 cm under the button. There the back of the cap is 10.7 cm
+      // behind the button (measured from public/sailor.glb), and the tail comes out at its surface.
       const top = this.rigged.rig.capTopOnHead;
-      this.tail.position.set(top.x, top.y - 0.085, top.z - 0.095);
+      this.tail.position.set(top.x, top.y - 0.095, top.z - 0.107);
     } else this.tail.position.set(0, 0.01, -0.095);
     // Turned about +X, the tail's −Y falls down and back (−Z).
     this.tail.rotation.set(0.5, 0, 0);

@@ -109,6 +109,49 @@ test("a learn race's sounds follow the boat and the race clock", async ({ page }
   expect(errors).toEqual([]);
 });
 
+test("the ferry sounds her horn at a Sabot ahead, and rowers shout at one in their way", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("/?quality=" + info.project.name);
+  await startRiver(page);
+  await page.keyboard.press("Shift");
+  await page.waitForFunction(() => window.__tomtom.audio().state === "running");
+  await page.waitForFunction(() => window.__tomtom.state().countdown <= 0, undefined, { timeout: 60_000 });
+  // A warning heard since cue number `from`: set up by this test, not left over from earlier in the race.
+  const heard = (name: string, from: number) => page.waitForFunction(([cue, start]) =>
+    window.__tomtom.audio().cues.slice(start as number).some(c => c.name === cue), [name, from] as const);
+  // The rivals sent well away, so only Tom Tom can be in the way.
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.rivals.forEach((rival, i) => { rival.x = state.boat.x + 400 + 10 * i; rival.z = state.boat.z + 400; });
+  });
+  // No warnings yet: nothing has been in anyone's way.
+  expect(await page.evaluate(() => window.__tomtom.audio().cues.filter(c => /^(speedboat|cruiser|rivercat)-horn$|^rowers-shout$/.test(c.name))))
+    .toEqual([]);
+  // The RiverCat bearing down on the Sabot, her bow 12 m off.
+  const ferry = await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    const { boat } = state;
+    const h = boat.heading * Math.PI / 180;
+    state.pass = { kind: "RiverCat", x: boat.x + Math.sin(h) * 21.5, z: boat.z + Math.cos(h) * 21.5,
+      heading: (boat.heading + 180) % 360, speed: 8, leg: boat.leg, age: 3, stern: 9.5, seen: false, clean: false };
+    return window.__tomtom.audio().cues.length;
+  });
+  await heard("rivercat-horn", ferry);
+  // Then a rowing quad coming up astern of her, 4 m off its bow.
+  const quad = await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    state.pass = null;
+    const [crew] = window.__tomtom.rowers();
+    const h = crew.heading * Math.PI / 180;
+    Object.assign(state.boat, { x: crew.x + Math.sin(h) * 10, z: crew.z + Math.cos(h) * 10, heading: crew.heading });
+    return window.__tomtom.audio().cues.length;
+  });
+  await heard("rowers-shout", quad);
+  expect(errors).toEqual([]);
+});
+
 test("mute, volume and tab visibility control the running mix", async ({ page }) => {
   await page.goto("/");
   await page.waitForFunction(() => window.__tomtom?.frames() > 0);

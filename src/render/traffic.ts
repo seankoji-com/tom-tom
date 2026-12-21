@@ -103,6 +103,9 @@ function riverCat() {
   return new Mesh(b.build(), sceneryMaterial({ doubleSided: true }));
 }
 
+/** The two rowing quads' lanes: opposite halves of the same circuit. */
+export const ROWING_LANES = [1, -1] as const;
+
 // Follow opposite halves of one continuous circuit outside the race marks.
 export function rowingPose(time: number, lane: number) {
   const angle = time * .04 + lane * Math.PI / 2;
@@ -198,8 +201,8 @@ export function createTraffic(scene: Scene) {
   scene.add(...fleet);
   const first = quad(scene,0x117cb8), second = quad(scene,0xe44228), drift = jellyfish(scene);
   return (pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }) => {
-    first(time,1,visible);
-    second(time,-1,visible);
+    first(time,ROWING_LANES[0],visible);
+    second(time,ROWING_LANES[1],visible);
     drift(time,height,visible,boat);
     const hull = pass && boats[pass.kind];
     for (const mesh of fleet) mesh.visible = mesh === hull;

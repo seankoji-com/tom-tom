@@ -17,6 +17,17 @@ export function hullImpact(a: Boat, b: Boat, normal: Point, tick: number, player
   b.speed *= 0.88;
 }
 
+/**
+ * A sailing boat runs into a wrecked hull. The wreck stays where it was thrown, so its crew, rig and splinters stay
+ * put around it; only the sailing boat is knocked back, and it loses speed as it would hitting a mark.
+ * `toWreck` points from the boat to the wreck.
+ */
+export function wreckImpact(boat: Boat, toWreck: Point, tick: number) {
+  const strength = force(dot(velocity(boat), toWreck));
+  boat.impact = { tick, normal: toWreck, strength };
+  boat.speed *= 1 - 0.42 * strength;
+}
+
 /** Only strike once until the hull clears the buoy. Let the hull slide along the collar. */
 export function checkBuoy(boat: Boat, at: Point, radius: number, index: number, tick: number, soft = false) {
   if (boat.finished || boat.recover > 0) return;
