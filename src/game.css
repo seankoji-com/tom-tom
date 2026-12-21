@@ -389,6 +389,9 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .coached #top .card:nth-child(3){display:none}
 #view-toggle,#lab,#balance,#pads-wind{display:none}
 .coached #view-toggle{display:block;top:290px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;font-size:14px}
+/* On touch screens it stands clear of the rope hanging down the right-hand side. */
+.touch.coached #view-toggle{right:calc(var(--rope-w) + 22px)}
+.touch.coached:where(.crew-trim,:has(#predict:not([hidden]))) #view-toggle{right:16px}
 .coached #view-toggle[aria-pressed=true]{background:#ffcf2c;color:var(--ink)}
 .feel.coached #view-toggle{top:127px}
 .coached #bearing:empty{display:none}
@@ -426,7 +429,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
    goes under the bearing cue. The middle stays clear for the boat and the bottom for the instruction and pads. */
 @media(max-width:640px) and (orientation:portrait){
   #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
-  .coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  .coached #view-toggle,.touch.coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
   /* A prediction goes under the readouts it asks about. */
   .coached #predict{top:298px}
 }
@@ -456,7 +459,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .coached .predict-row button{padding:5px 8px;font-size:12px}
   .lab-row .label,#balance-text{font-size:10px}
   .lab-row strong{font-size:12px}
-  .coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  .coached #view-toggle,.touch.coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
   /* Coach lines run long: keep them between the two sets of pads. */
   .touch.coached #message{max-width:calc(100% - 300px)}
 }
@@ -538,13 +541,13 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   .windclock-name{top:100%;right:0;font-size:13px}
   body:not(.docked,.feel) #tools,body:not(.feel) #skills{top:136px}
   #top{max-width:calc(100% - 116px)}
-  .coached #view-toggle{right:110px}
+  .coached #view-toggle,.touch.coached #view-toggle{right:110px}
   body:not(.coached) #bearing{max-width:calc(100% - 224px)}
 }
 @media(max-height:550px) and (orientation:landscape){
   :root{--dial:90px}
   .coached .windclock-name{top:64%;right:100%;white-space:normal;text-align:center;font-size:12px;padding:2px 4px}
-  .coached #view-toggle{right:106px}
+  .coached #view-toggle,.touch.coached #view-toggle{right:106px}
   body:not(.docked,.feel) #tools{top:103px}
   body:not(.feel) #skills{top:103px}
 }

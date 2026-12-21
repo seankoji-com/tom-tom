@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { firstSail } from "../src/challenges/first";
+import { ChallengeRun } from "../src/challenges/runner";
 import { Keys } from "../src/gamepad";
 import type { InputSink } from "../src/input";
 import { flickRun, ropeTarget, SheetLoop, tillerTarget, TouchHelm } from "../src/touch-helm";
@@ -72,6 +74,45 @@ describe("touch tiller", () => {
     expect(r.keys.held.size).toBe(0);
   });
 
+  it("centres a small leftover angle the steering loop would leave alone", () => {
+    const r = rig("expert");
+    r.race.boat.steer = 0.05;
+    r.helm.grabTiller(1, 300, r.race);
+    r.helm.releaseTiller(1);
+    r.run(6);
+    expect(r.race.boat.steer).toBe(0);
+    expect(r.keys.held.size).toBe(0);
+  });
+
+  it("lands on centre when frames run several ticks at a time", () => {
+    for (const ticks of [2, 3, 4]) {
+      const r = rig("expert");
+      r.helm.grabTiller(1, 300, r.race);
+      r.helm.moveTiller(1, 0);
+      r.run(40);
+      r.helm.releaseTiller(1);
+      for (let i = 0; i < 20; i++) r.frame(ticks);
+      expect(r.race.boat.steer).toBe(0);
+      expect(r.keys.held.size).toBe(0);
+    }
+  });
+
+  it("after a pause or a switch to another app, a tiller left at full lock still springs back", () => {
+    const r = rig("club");
+    r.helm.grabTiller(1, 300, r.race);
+    r.helm.moveTiller(1, 0);
+    r.run(40);
+    expect(r.race.boat.steer).toBe(1);
+    // What the page does on blur or pause: let go of every key and drop the fingers.
+    r.keys.releaseAll();
+    r.helm.drop();
+    expect(r.helm.holdingTiller).toBe(false);
+    r.helm.releaseTiller(1); // the lost finger's late pointerup changes nothing
+    r.run(40);
+    expect(r.race.boat.steer).toBe(0);
+    expect(r.keys.held.size).toBe(0);
+  });
+
   it("takes a fresh grab from where the rudder is, so it never jumps", () => {
     const r = rig("expert");
     r.helm.grabTiller(1, 300, r.race);
@@ -135,6 +176,21 @@ describe("touch mainsheet", () => {
     expect(r.race.boat.sheet).toBeGreaterThan(0.6);
   });
 
+  it("a quick reversal before the next frame still reaches the new goal", () => {
+    const r = rig("expert");
+    r.race.boat.sheet = 0.5;
+    r.helm.grabRope(1, 100, 0, r.race);
+    r.helm.moveRope(1, 160, 200); // haul towards 0.2
+    r.run(5);
+    expect(r.keys.held.has("ArrowUp")).toBe(true);
+    r.helm.moveRope(1, 40, 900); // then ease towards 0.8, slowly, and let go before the next frame
+    r.helm.releaseRope(1, 1500);
+    r.run(200);
+    expect(r.race.boat.sheet).toBeGreaterThan(0.77);
+    expect(r.race.boat.sheet).toBeLessThan(0.83);
+    expect(r.helm.ropeGoal).toBeNull();
+  });
+
   it("leaves the sheet to the crew on Easy", () => {
     const r = rig("fun");
     r.helm.grabRope(1, 100, 0, r.race);
@@ -154,6 +210,49 @@ describe("touch mainsheet", () => {
     expect(loop.update(1, 0.99)).toBe(1);
     expect(loop.update(null, 0.5)).toBe(0);
   });
+});
+
+describe("First Sail by touch", () => {
+  /** The lesson's coach, fed by the touch helm as the page does: a display frame, then one sim step per tick. */
+  function lesson() {
+    const run = new ChallengeRun(firstSail);
+    const sink: InputSink = {
+      tick: () => run.state.tick,
+      push: (e) => run.input(e.type === "up" ? { ...e, analogue: true } : e),
+      restart: () => {},
+    };
+    const helm = new TouchHelm();
+    const keys = new Keys(sink);
+    let last = run.state.tick;
+    const frame = () => {
+      const tick = run.state.tick;
+      keys.set(helm.frame(run.state, tick, Math.max(0, tick - last), false, true));
+      last = tick;
+      run.step();
+    };
+    const until = (done: () => boolean, frames = 3000) => {
+      for (let i = 0; i < frames && !done(); i++) frame();
+      return done();
+    };
+    return { run, helm, until };
+  }
+
+  for (const push of [30, 200]) {
+    it(`is completed with the tiller pushed ${push < 100 ? "part" : "all"} of the way and the rope`, () => {
+      const { run, helm, until } = lesson();
+      helm.grabTiller(1, 300, run.state);
+      helm.moveTiller(1, 300 - push); // tiller left: turn to starboard
+      expect(until(() => run.index === 1)).toBe(true);
+      helm.releaseTiller(1);
+      expect(until(() => run.index === 2, 60)).toBe(true);
+      expect(run.state.boat.steer).toBe(0);
+      helm.grabRope(2, 100, 0, run.state);
+      helm.moveRope(2, -60, 2000); // push the rope up to ease
+      helm.releaseRope(2, 3000);
+      expect(until(() => run.stars !== null)).toBe(true);
+      expect(run.stars).toBe(1);
+    });
+  }
 });
 
 it("touch helm races replay exactly from their recorded key events", () => {

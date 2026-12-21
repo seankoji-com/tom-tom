@@ -462,7 +462,7 @@ const helmActive = () =>
   !docked && !optionsPanel.open && !ladder.menu && !review.state &&
   (ladder.run ? ladder.run.stars === null : !replaying && race.mode === "sailing" && !race.boat.finished);
 bindGamepad(analogueSink, displayedRace, pause, helmActive);
-if (touch) bindTouchHelm(analogueSink, displayedRace, helmActive);
+if (touch) bindTouchHelm(analogueSink, displayedRace, helmActive, () => ladder?.run?.lesson === true);
 
 /**
  * Coach lessons can be watched from above (heading and wind) or close behind (boom and sailor). Each step

@@ -38,6 +38,9 @@ export function trimBand(state: Pick<RaceState, "boat">) {
   return { start: Math.max(0, ideal - 0.08 - 0.24 * 0.33), end: Math.min(1, ideal + 0.035 + 0.28 * 0.34) };
 }
 
+/** How far the sheet may sit from the rope's goal before the loop hauls or eases again. */
+const SHEET_MARGIN = 0.02;
+
 /**
  * Holds the sheet at a target using only the sim's ↑ (in) and ↓ (ease) keys. Presses toward the target, lets go on
  * reaching or crossing it, and only presses again past a wider margin, so a thumb held still does not chatter.
@@ -52,10 +55,12 @@ export class SheetLoop {
     if (target >= 1) return this.dir = sheet < 1 ? 1 : 0;
     const error = target - sheet;
     const side = Math.sign(error) as -1 | 0 | 1;
+    const far = Math.abs(error) > SHEET_MARGIN;
     if (this.dir === 0) {
-      if (Math.abs(error) > 0.02) this.dir = side;
+      if (far) this.dir = side;
     } else if (side !== this.dir || Math.abs(error) < 0.004) {
-      this.dir = 0;
+      // Crossed the target, or the thumb reversed: turn straight round if it is now well the other side.
+      this.dir = far ? side : 0;
     }
     return this.dir;
   }
@@ -81,6 +86,9 @@ export class TouchHelm {
   ropeGoal: number | null = null;
   /** The tiller was let go: steer back to the middle, then centre exactly. */
   private springing = false;
+  /** Side of the middle the spring started from, and the rudder it last pushed (to notice a rudder that won't move). */
+  private springSide = 0;
+  private springPushed: number | null = null;
   private centreTick = -1;
   private trail: { y: number; t: number }[] = [];
 
@@ -96,8 +104,14 @@ export class TouchHelm {
   releaseTiller(id: number) {
     if (!this.tiller || this.tiller.id !== id) return;
     this.tiller = null;
+    this.spring();
+  }
+  private spring() {
     this.tillerGoal = null;
+    this.steer.reset();
     this.springing = true;
+    this.springSide = 0;
+    this.springPushed = null;
   }
   grabRope(id: number, y: number, t: number, state: RaceState) {
     this.rope = { id, from: this.ropeGoal ?? state.boat.sheet, at: y, valid: true };
@@ -135,23 +149,51 @@ export class TouchHelm {
     this.sheet.reset();
   }
 
-  /** Keys to hold this frame. `ticks` is how many sim ticks passed since the last frame. */
-  frame(state: RaceState, tick: number, ticks: number, crewTrims: boolean): Set<Key> {
+  /**
+   * The game stopped listening (pause, menu, another app): fingers have to grab again. The sheet stays where it is,
+   * but a tiller that was held or swinging back still springs to the middle once sailing resumes, so the boat
+   * never comes back from a pause stuck turning.
+   */
+  drop() {
+    const centre = this.tiller !== null || this.tillerGoal !== null || this.springing;
+    this.tiller = this.rope = null;
+    this.trail = [];
+    this.ropeGoal = null;
+    this.sheet.reset();
+    this.steer.reset();
+    this.tillerGoal = null;
+    if (centre) this.spring();
+  }
+
+  /**
+   * Keys to hold this frame. `ticks` is how many sim ticks passed since the last frame. `coachHolds` is First Sail,
+   * whose coach only moves the boat while a steering key is held and waits for a centre press: there the tiller
+   * holds its key for as long as it is pushed over, and centres the moment it is let go.
+   */
+  frame(state: RaceState, tick: number, ticks: number, crewTrims: boolean, coachHolds = false): Set<Key> {
     const want = new Set<Key>();
     const { boat } = state;
     if (this.tillerGoal !== null) {
-      const helm = this.steer.update(this.tillerGoal, boat.steer, ticks, false);
-      if (helm.dir) want.add(helm.dir < 0 ? "ArrowLeft" : "ArrowRight");
-    } else if (this.springing) {
-      // Swing back at the rudder's own rate, then a centre press lands it exactly in the middle.
-      const step = STEER_RATE * TICK * clamp(ticks, 1, 4);
-      if (Math.abs(boat.steer) > step) {
-        const helm = this.steer.update(0, boat.steer, ticks, false);
-        if (helm.dir) want.add(helm.dir < 0 ? "ArrowLeft" : "ArrowRight");
+      if (coachHolds) {
+        if (Math.abs(this.tillerGoal) > 0.15) want.add(this.tillerGoal < 0 ? "ArrowLeft" : "ArrowRight");
       } else {
-        this.steer.reset();
+        const helm = this.steer.update(this.tillerGoal, boat.steer, ticks, false);
+        if (helm.dir) want.add(helm.dir < 0 ? "ArrowLeft" : "ArrowRight");
+      }
+    } else if (this.springing) {
+      // Swing back at the rudder's own rate, then a centre press lands it exactly in the middle: once within a
+      // step of it, once past it, or if the rudder stopped answering.
+      const step = STEER_RATE * TICK * clamp(ticks, 1, 4);
+      const side = Math.sign(boat.steer);
+      if (!this.springSide) this.springSide = side;
+      const stuck = this.springPushed !== null && ticks > 0 && boat.steer === this.springPushed;
+      if (coachHolds || !side || side !== this.springSide || Math.abs(boat.steer) <= step || stuck) {
         this.springing = false;
+        this.springPushed = null;
         this.centreTick = tick;
+      } else {
+        want.add(side > 0 ? "ArrowLeft" : "ArrowRight");
+        this.springPushed = boat.steer;
       }
     }
     if (tick <= this.centreTick && !want.size) want.add("c");
@@ -163,7 +205,8 @@ export class TouchHelm {
       if (dir < 0) want.add("ArrowUp");
       else if (dir > 0) want.add("ArrowDown");
       // Reached and let go: the sheet is cleated, and the rope shows the sim's sheet from here on.
-      else if (!this.rope && this.ropeGoal !== null) this.ropeGoal = null;
+      else if (!this.rope && this.ropeGoal !== null && (Math.abs(this.ropeGoal - boat.sheet) <= SHEET_MARGIN ||
+        this.ropeGoal <= 0 || this.ropeGoal >= 1)) this.ropeGoal = null;
     }
     return want;
   }
@@ -173,8 +216,11 @@ export class TouchHelm {
 
 const px = (value: number) => Math.round(value * 10) / 10 + "px";
 
-/** Wires the tiller (#tiller) and rope (#rope) into the game. `active` is true while a race or lesson is being sailed. */
-export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: () => boolean) {
+/**
+ * Wires the tiller (#tiller) and rope (#rope) into the game. `active` is true while a race or lesson is being sailed;
+ * `coachHolds` while sailing First Sail (see TouchHelm.frame).
+ */
+export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: () => boolean, coachHolds: () => boolean) {
   const tillerEl = document.querySelector<HTMLElement>("#tiller");
   const ropeEl = document.querySelector<HTMLElement>("#rope");
   if (!tillerEl || !ropeEl) return;
@@ -233,7 +279,9 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
 
   const letGo = () => {
     keys.releaseAll();
-    helm.restart();
+    helm.drop();
+    tillerEl.classList.remove("active");
+    ropeEl.classList.remove("active");
   };
   window.addEventListener("blur", letGo);
   document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
@@ -283,7 +331,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     if (lastTick !== null && tick < lastTick) keys.forget();
     lastTick = tick;
     const sailing = active() && st.mode === "sailing" && !st.boat.finished;
-    if (sailing) keys.set(helm.frame(st, tick, ticks, st.assistance === "fun"));
+    if (sailing) keys.set(helm.frame(st, tick, ticks, st.assistance === "fun", coachHolds()));
     else if (keys.held.size || helm.tillerGoal !== null || helm.ropeGoal !== null) letGo();
     draw(st);
   }

@@ -165,6 +165,30 @@ test("a guided checkpoint keeps its instruction on screen while it waits, even w
   expect(errors).toEqual([]);
 });
 
+for (const viewport of [{ width: 800, height: 600 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+  test.describe("on a tablet, " + viewport.width + "x" + viewport.height, () => {
+    test.use({ hasTouch: true, viewport });
+
+    test("the lesson's camera button stands clear of the tiller and rope", async ({ page }, info) => {
+      await page.goto("/?quality=" + info.project.name + "&touch=1");
+      await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+      await openLessons(page);
+      await page.locator('[data-lesson="tack-lesson"]').click();
+      await page.getByRole("button", { name: "Guided" }).click();
+      await expect(page.locator("#race-stage")).toHaveText("Into the wind");
+      const box = async (id: string) => (await page.locator(id).boundingBox())!;
+      const button = await box("#view-toggle");
+      for (const id of ["#rope", "#tiller"]) {
+        const b = await box(id);
+        const overlaps = button.x < b.x + b.width && b.x < button.x + button.width && button.y < b.y + b.height && b.y < button.y + button.height;
+        expect(overlaps, "#view-toggle overlaps " + id).toBe(false);
+      }
+      await page.locator("#view-toggle").tap();
+      await expect(page.locator("#view-toggle")).toHaveAttribute("aria-pressed", "true");
+    });
+  });
+}
+
 for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 568, height: 320 }, { width: 844, height: 390 }]) {
   const size = viewport.width + "x" + viewport.height;
   test.describe("on a phone, " + size, () => {
