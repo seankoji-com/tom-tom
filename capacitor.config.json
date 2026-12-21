@@ -8,5 +8,10 @@
     "preferredContentMode": "mobile",
     "scrollEnabled": false,
     "backgroundColor": "#087eaf"
+  },
+  "plugins": {
+    "SystemBars": {
+      "hidden": true
+    }
   }
 }

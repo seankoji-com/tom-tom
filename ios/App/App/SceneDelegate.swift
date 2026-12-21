@@ -23,10 +23,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-/// Full-screen game view: hides the status bar and home indicator, and makes a swipe
-/// from any edge need a second swipe, so steering near the bezel doesn't leave the race.
+/// Makes a swipe from any edge need a second swipe, so steering near the bezel doesn't
+/// leave the race. Capacitor hides the status bar (UIStatusBarHidden in Info.plist) and
+/// the home indicator (SystemBars "hidden" in capacitor.config.json).
 class GameViewController: CAPBridgeViewController {
-    override var prefersStatusBarHidden: Bool { true }
-    override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
 }
