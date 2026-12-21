@@ -51,6 +51,7 @@ import { placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
+import { adaptForNativeApp } from "./native-app";
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -1093,6 +1094,7 @@ for (const control of document.querySelectorAll("#review, #voice, #ghost, #resul
 for (const link of document.querySelectorAll<HTMLAnchorElement>("#credit a")) {
   link.addEventListener("click", () => link.blur());
 }
+adaptForNativeApp();
 
 // Test and replay hook for Playwright. Not part of gameplay.
 declare global {

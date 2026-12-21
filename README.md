@@ -16,6 +16,10 @@ GitHub Actions deploys [Tom Tom](https://tomtom.seankoji.com) after the build an
 
 Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-tom` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
 
+## iPad app
+
+The same game also ships as an iPad app through TestFlight. Push a tag such as `ipad-v1.0.0` on a commit in `main` to build and upload it. [docs/ipad.md](docs/ipad.md) covers the one-time Apple setup, releases and local builds.
+
 ## Tom Tom Studio
 
 Open [Tom Tom Studio](https://tomtom.seankoji.com/?studio) or try the [side view](https://tomtom.seankoji.com/?studio&debugCam=abeam). Anyone with the URL can use the controls. Changes stay in your browser. Press backquote to hide or reopen Studio. In development the shortcut also works without `?studio`.

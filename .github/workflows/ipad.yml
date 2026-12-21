@@ -1,0 +1,370 @@
+name: iPad app
+
+# Pull requests that touch the native project compile it unsigned. A pushed `ipad-v*` tag,
+# or a manual run, builds the game, signs it with the App Store Connect API key and uploads
+# it to TestFlight, then records the build in a GitHub prerelease. See docs/ipad.md.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/native-app.ts'
+      - '.github/workflows/ipad.yml'
+  push:
+    tags:
+      - 'ipad-v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub prerelease that records the build'
+        type: boolean
+        default: true
+      what_to_test:
+        description: 'Release notes for the GitHub prerelease. Leave empty to list the commits since the previous iPad release'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ipad-pr-{0}', github.ref) || 'ipad-release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compile:
+    name: Compile for iPad (unsigned)
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Build the Xcode project
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+  plan:
+    name: Plan release
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build_number: ${{ steps.plan.outputs.build_number }}
+      should_release: ${{ steps.plan.outputs.should_release }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      release_notes: ${{ steps.notes.outputs.release_notes }}
+    steps:
+      # Full history and tags, to check the commit is on main and list changes since the last release.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check settings and choose the version
+        id: plan
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_CREATE_RELEASE: ${{ inputs.create_release }}
+        run: |
+          set -euo pipefail
+
+          missing=""
+          [ -n "$ASC_KEY_ID" ] || missing="${missing} secret ASC_KEY_ID,"
+          [ -n "$ASC_ISSUER_ID" ] || missing="${missing} secret ASC_ISSUER_ID,"
+          [ -n "$ASC_KEY_P8" ] || missing="${missing} secret ASC_KEY_P8,"
+          [ -n "$APPLE_TEAM_ID" ] || missing="${missing} variable APPLE_TEAM_ID,"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing${missing%,}. Add them under Settings → Secrets and variables → Actions (see docs/ipad.md)."
+            exit 1
+          fi
+
+          # Only reviewed code ships: the commit must already be on main.
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" origin/main; then
+            echo "::error::Commit ${COMMIT_SHA} is not on main. Merge it first, then tag or run from main."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="${REF_NAME#ipad-v}"
+            should_release='true'
+            release_tag="$REF_NAME"
+          else
+            version="$(sed -n 's/.*MARKETING_VERSION = \([^;]*\);.*/\1/p' ios/App/App.xcodeproj/project.pbxproj | sort -u)"
+            should_release="${INPUT_CREATE_RELEASE:-true}"
+            release_tag="ipad-run-${GITHUB_RUN_NUMBER}-${COMMIT_SHA:0:7}"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Version '${version}' is not like 1.2.3. Tag as ipad-v1.2.3, or set one MARKETING_VERSION in the Xcode project."
+            exit 1
+          fi
+          # Run number and attempt always increase, so a rerun never repeats a TestFlight build number.
+          build_number="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+
+          {
+            echo "version=${version}"
+            echo "build_number=${build_number}"
+            echo "should_release=${should_release}"
+            echo "release_tag=${release_tag}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release plan"
+            echo "- Version: \`${version} (${build_number})\`"
+            echo "- Release tag: \`${release_tag}\` (publish: ${should_release})"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The what_to_test input, else an annotated tag's message, else the commits since the
+      # previous iPad release.
+      - name: Compose release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ steps.plan.outputs.release_tag }}
+          INPUT_WHAT_TO_TEST: ${{ inputs.what_to_test }}
+        run: |
+          set -euo pipefail
+          notes_file="${RUNNER_TEMP}/release-notes.txt"
+          max_commits=40
+          max_bytes=8000
+
+          has_text() { printf '%s' "$1" | python3 -c 'import sys; sys.exit(0 if sys.stdin.read().strip() else 1)'; }
+
+          # actions/checkout can turn an annotated tag into a lightweight one, so read it from the API.
+          tag_message=""
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag_ref="$(gh api "repos/${GH_REPO}/git/ref/tags/${REF_NAME}" --jq '[.object.type, .object.sha] | join(" ")')" \
+              || { echo "::warning::Could not read tag ${REF_NAME}; listing commits instead."; tag_ref=""; }
+            if [ "${tag_ref%% *}" = "tag" ]; then
+              tag_message="$(gh api "repos/${GH_REPO}/git/tags/${tag_ref#* }" --jq '.message // ""')" \
+                || { echo "::warning::Could not read the ${REF_NAME} message; listing commits instead."; tag_message=""; }
+            fi
+          fi
+
+          if has_text "${INPUT_WHAT_TO_TEST:-}"; then
+            source="the what_to_test input"
+            printf '%s\n' "$INPUT_WHAT_TO_TEST" > "$notes_file"
+          elif has_text "$tag_message"; then
+            source="the ${REF_NAME} tag message"
+            printf '%s\n' "$tag_message" > "$notes_file"
+          else
+            # The previous release is the newest published ipad-* release whose commit is an
+            # ancestor of this one, so rebuilding an older commit still gets the right range.
+            releases_json="$(gh release list --limit 1000 --json tagName,publishedAt,isDraft)" \
+              || { echo "::warning::Could not list releases; listing recent commits instead."; releases_json='[]'; }
+            candidates="$(jq -r --arg current "$RELEASE_TAG" '
+              [.[] | select(type == "object" and (.tagName | type) == "string" and (.publishedAt | type) == "string"
+                and .isDraft != true and (.tagName | startswith("ipad-")) and .tagName != $current)]
+              | sort_by(.publishedAt) | reverse | .[].tagName
+            ' <<< "$releases_json")" \
+              || { echo "::warning::Could not read the release list; listing recent commits instead."; candidates=""; }
+            previous_tag=""
+            while IFS= read -r candidate; do
+              [ -n "$candidate" ] || continue
+              if git rev-parse -q --verify "refs/tags/${candidate}^{commit}" >/dev/null \
+                && git merge-base --is-ancestor "refs/tags/${candidate}" "$COMMIT_SHA"; then
+                previous_tag="$candidate"
+                break
+              fi
+            done <<< "$candidates"
+            if [ -n "$previous_tag" ]; then
+              range="${previous_tag}..${COMMIT_SHA}"
+              heading="Changes since ${previous_tag}:"
+              source="commits since ${previous_tag}"
+            else
+              range="$COMMIT_SHA"
+              heading="Recent changes:"
+              source="recent commits (no earlier iPad release found)"
+            fi
+            total="$(git rev-list --count --no-merges "$range")"
+            if [ "$total" -eq 0 ]; then
+              echo "No code changes since ${previous_tag}; this rebuilds ${COMMIT_SHA:0:7}." > "$notes_file"
+            else
+              {
+                echo "$heading"
+                git log --no-merges --format='- %s (%h)' -n "$max_commits" "$range"
+                if [ "$total" -gt "$max_commits" ]; then
+                  echo "- …and $((total - max_commits)) earlier commits."
+                fi
+              } > "$notes_file"
+            fi
+          fi
+
+          if [ "$(wc -c < "$notes_file")" -gt "$max_bytes" ]; then
+            echo "::warning::Release notes exceed ${max_bytes} bytes; truncating."
+            head -c "$((max_bytes - 200))" "$notes_file" | iconv -c -f UTF-8 -t UTF-8 > "${notes_file}.cut" || true
+            printf '\n\n…(release notes truncated to %s bytes)\n' "$max_bytes" >> "${notes_file}.cut"
+            mv "${notes_file}.cut" "$notes_file"
+          fi
+
+          delimiter="NOTES_$(openssl rand -hex 16)"
+          {
+            echo "release_notes<<${delimiter}"
+            cat "$notes_file"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release notes (from ${source})"
+            echo ""
+            cat "$notes_file"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  testflight:
+    name: Build and upload to TestFlight
+    needs: plan
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      xcode: ${{ steps.upload.outputs.xcode }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      # Game checks already passed on main; this build only packages the web game.
+      - run: npm run build
+      - run: npx cap sync ios
+
+      - name: Archive, sign and upload
+        id: upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          key_path="${RUNNER_TEMP}/AuthKey_${ASC_KEY_ID}.p8"
+          archive="${RUNNER_TEMP}/TomTom.xcarchive"
+          export_options="${RUNNER_TEMP}/ExportOptions.plist"
+          trap 'rm -f "$key_path"' EXIT
+          (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$key_path")
+
+          xcode="$(xcodebuild -version | head -n 1)"
+          echo "xcode=${xcode}" >> "$GITHUB_OUTPUT"
+          echo "Using ${xcode}"
+
+          # Automatic signing with the API key creates or reuses the App Store distribution
+          # certificate and profile in Apple's cloud, so no .p12 or profile is stored here.
+          auth=(
+            -allowProvisioningUpdates
+            -authenticationKeyPath "$key_path"
+            -authenticationKeyID "$ASC_KEY_ID"
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          )
+
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$archive" \
+            "${auth[@]}" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+
+          plist="${archive}/Products/Applications/App.app/Info.plist"
+          built_version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist")"
+          built_number="$(plutil -extract CFBundleVersion raw -o - "$plist")"
+          if [ "$built_version" != "$VERSION" ] || [ "$built_number" != "$BUILD_NUMBER" ]; then
+            echo "::error::Archive is ${built_version} (${built_number}); expected ${VERSION} (${BUILD_NUMBER})."
+            exit 1
+          fi
+
+          cp ios/ExportOptions.plist "$export_options"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$export_options"
+
+          # destination=upload sends the signed build straight to App Store Connect.
+          xcodebuild -exportArchive \
+            -archivePath "$archive" \
+            -exportOptionsPlist "$export_options" \
+            -exportPath "${RUNNER_TEMP}/export" \
+            "${auth[@]}"
+
+          {
+            echo "### Tom Tom for iPad"
+            echo "- Version: \`${VERSION} (${BUILD_NUMBER})\`"
+            echo "- Built with ${xcode} on \`${RUNNER_NAME}\`"
+            echo "- Uploaded to App Store Connect. TestFlight lists it once Apple finishes processing (usually 5 to 30 minutes)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish GitHub prerelease
+    needs: [plan, testflight]
+    if: needs.plan.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create or update the prerelease
+    steps:
+      - name: Create or update the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+          XCODE: ${{ needs.testflight.outputs.xcode }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_NOTES: ${{ needs.plan.outputs.release_notes }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          title="Tom Tom for iPad ${VERSION} (${BUILD_NUMBER})"
+          {
+            echo "## ${title}"
+            echo ""
+            echo "Built from commit \`${COMMIT_SHA}\` with ${XCODE} ([workflow run](${RUN_URL}))."
+            echo ""
+            echo "### Installing on an iPad"
+            echo ""
+            echo "Open the **TestFlight** app on an iPad signed in as an invited tester. The build appears once Apple finishes processing it. There is no file to download here: iPad apps install only through TestFlight or the App Store."
+            echo ""
+            echo "### Release notes"
+            echo ""
+            printf '%s\n' "$RELEASE_NOTES"
+          } > "$notes_file"
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "$title" --notes-file "$notes_file" --prerelease
+          else
+            gh release create "$RELEASE_TAG" --target "$COMMIT_SHA" --title "$title" --notes-file "$notes_file" --prerelease
+          fi
+          echo "- Release: $(gh release view "$RELEASE_TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"

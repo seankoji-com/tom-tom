@@ -1,0 +1,17 @@
+{
+  "appId": "com.seankoji.tomtom",
+  "appName": "Tom Tom",
+  "webDir": "dist",
+  "backgroundColor": "#087eaf",
+  "ios": {
+    "scheme": "App",
+    "preferredContentMode": "mobile",
+    "scrollEnabled": false,
+    "backgroundColor": "#087eaf"
+  },
+  "plugins": {
+    "SystemBars": {
+      "hidden": true
+    }
+  }
+}
