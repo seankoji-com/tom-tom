@@ -1,13 +1,13 @@
 // Sabot hull and fittings: static geometry, merged into as few meshes as possible.
 // The hull is lofted from section curves; everything is in the boat's local frame.
 import {
-  BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Float32BufferAttribute, Matrix4,
+  BoxGeometry, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, ExtrudeGeometry, Shape, Float32BufferAttribute, Matrix4,
   Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3,
 } from "three";
 import type { ClubRig } from "../../sim/fleet";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
-  BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, LOA, MAST_FOOT,
+  BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, EXTENSION_LEN, LOA, MAST_FOOT,
   MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y,
 } from "./dims";
 import { ATLAS, type UvRect } from "./textures";
@@ -245,18 +245,28 @@ export const MAST_RADIUS = 0.046;
 const solidBox = (solid: Solid) => new BoxGeometry(...solid.size);
 const solidAt = (solid: Solid) => at(...solid.centre);
 
-export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET, rig?: ClubRig, timber = !rig): HullParts {
+// Preserve the hard chine of the pram. The topside bows out slightly between
+// chine and rail, with less fullness at the narrow bow board.
+function topside(t: number, v: number): [number, number] {
+  const low = keel(t) + .05;
+  const fullness = (.009 + .011 * Math.sin(Math.PI * t)) * 4 * v * (1 - v);
+  return [chine(t) + (beam(t) - chine(t)) * v + fullness, low + (sheer(t) - low) * v];
+}
+
+export function buildHull(hullColour: Color, stations: number, sheet: SheetLayout = CENTRE_SHEET, rig?: ClubRig, timber = !rig, study = false, curved = study): HullParts {
   const painted = new Bucket();
   const soft = new Bucket();
   const metal = new Bucket();
 
   // Outer topsides carry the livery; one strip per side with its own lettering layout.
+  const strips = curved ? (stations > 20 ? 10 : 5) : 2;
   for (const side of [1, -1]) {
     painted.add(
-      grid(stations + 1, 3, (r, c) => {
+      grid(stations + 1, strips + 1, (r, c) => {
         const t = r / stations;
-        const [x, y] = section(t)[3 + c];
-        return [side * x, y, zAt(t, y), side > 0 ? 1 - t : t, c / 2];
+        const v = c / strips;
+        const [x, y] = curved ? topside(t, v) : section(t)[3 + c];
+        return [side * x, y, zAt(t, y), side > 0 ? 1 - t : t, v];
       }),
       hullColour, undefined, side > 0 ? ATLAS.starboard : ATLAS.port,
     );
@@ -274,11 +284,13 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   // Bow board and transom close the ends.
   for (const t of [0, 1]) {
     painted.add(
-      grid(6, 2, (r, c) => {
-        const [x, y] = section(t)[r];
-        return [(c ? 1 : -1) * x, y, zAt(t, y)];
+      grid(4 + strips, 2, (r, c) => {
+        const [x, y] = curved && r >= 3 ? topside(t, (r - 3) / strips) : section(t)[r];
+        const across = (c ? 1 : -1) * x;
+        if (!study || t === 0) return [across, y, zAt(t, y)];
+        return [across, y, zAt(t, y), .5 + across / (2 * beam(t)), (y - keel(t)) / (sheer(t) - keel(t))];
       }),
-      hullColour,
+      hullColour, undefined, study && t === 1 ? ATLAS.stern : ATLAS.white,
     );
   }
 
@@ -316,6 +328,21 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   // Stern buoyancy tank: the seat across the back of the boat.
   const tankTop = TANK_TOP;
   face(TANK_T, tankTop, GRP);
+  if (curved) {
+    // Line the exposed sides above the buoyancy tank. Otherwise the
+    // double-sided exterior paint is visible from inside the cockpit.
+    for (const side of [-1, 1]) {
+      painted.add(grid(9, 3, (r, c) => {
+        const t = TANK_T + (1 - TANK_T) * r / 8;
+        const y = tankTop + (sheer(t) - tankTop) * c / 2;
+        return [side * halfWidthAt(section(t, SHELL), y), y, zAt(t, y)];
+      }), GRP_INSIDE);
+    }
+    painted.add(grid(3, 2, (r, c) => {
+      const y = tankTop + (sheer(1) - tankTop) * r / 2;
+      return [(c ? 1 : -1) * halfWidthAt(section(1), y), y, zAt(1, y) - SHELL];
+    }), GRP_INSIDE);
+  }
   painted.add(
     grid(5, 3, (r, c) => {
       const t = TANK_T + ((1 - TANK_T) * r) / 4;
@@ -331,15 +358,18 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   painted.add(new TorusGeometry(0.055, 0.008, 6, 20), 0xd9d9d6, at(0.2, tankTop - 0.1, zAt(TANK_T, tankTop - 0.1) - 0.008));
 
   // White moulded gunwales on the photographed boats. Tom Tom has timber strips.
-  const railColour = timber ? TIMBER : GRP;
-  const railMap = timber ? ATLAS.timber : ATLAS.white;
-  const rail = [[-0.02, 0.01], [0.017, 0.01], [0.017, -0.028], [-0.02, -0.028], [-0.02, 0.01]];
+  const railColour = timber && !study ? TIMBER : GRP;
+  const railMap = timber && !study ? ATLAS.timber : ATLAS.white;
+  const rail = curved ? [
+    [-.02, -.018], [-.02, .003], [-.016, .009], [-.009, .011], [.01, .011],
+    [.017, .008], [.021, .001], [.021, -.013], [.018, -.02], [.012, -.024], [-.02, -.024], [-.02, -.018],
+  ] : [[-0.02, 0.01], [0.017, 0.01], [0.017, -0.028], [-0.02, -0.028], [-0.02, 0.01]];
   for (const side of [1, -1]) {
     painted.add(
-      grid(stations + 1, 5, (r, c) => {
+      grid(stations + 1, rail.length, (r, c) => {
         const t = r / stations;
         const S = sheer(t);
-        return [side * (beam(t) + rail[c][0]), S + rail[c][1], zAt(t, S), t * 6, c / 4];
+        return [side * (beam(t) + rail[c][0]), S + rail[c][1], zAt(t, S), t * 6, c / (rail.length - 1)];
       }),
       railColour, undefined, railMap,
     );
@@ -358,8 +388,28 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   metal.add(new CylinderGeometry(0.02, 0.022, 0.03, 12), DARK, at(0, MAST_TOP + 0.01, MAST_Z));
   metal.add(new CylinderGeometry(0.04, 0.046, 0.03, 12), DARK, at(0, sheer(stationAt(MAST_Z)) + 0.02, MAST_Z));
   metal.add(new CylinderGeometry(0.03, 0.03, 0.05, 10), DARK, at(0, BOOM_Y, MAST_Z));
+  if (study) {
+    // Countersunk fasteners around the rubbing strip and two transom lifting eyes.
+    for (const side of [-1, 1]) {
+      for (let k = 0; k <= 10; k++) {
+        const t = .035 + .093 * k;
+        metal.add(new CylinderGeometry(.005,.005,.003,8), ALLOY,
+          at(side * beam(t), sheer(t) + .011, zAt(t, sheer(t))));
+      }
+      const x = side * .39;
+      metal.add(new TorusGeometry(.023,.004,6,14), ALLOY, at(x,sheer(1)+.014,zAt(1,sheer(1))));
+      metal.add(new BoxGeometry(.068,.006,.038), DARK, at(x,sheer(1)+.012,zAt(1,sheer(1))));
+    }
+    // Drain plug below the port side of the stern tank.
+    painted.add(new CylinderGeometry(.025,.026,.017,14).rotateX(Math.PI/2), 0x22292f,
+      at(-.18,.088,zAt(1,.088)));
+    metal.add(new TorusGeometry(.026,.0035,6,16), ALLOY, at(-.18,.088,zAt(1,.088)+.009));
+  }
   // Rudder gudgeons.
-  for (const y of [0.05, 0.24]) metal.add(new BoxGeometry(0.03, 0.02, 0.05), ALLOY, at(0, y, RUDDER_Z - 0.02));
+  for (const y of HINGES) {
+    const depth = timber ? RUDDER_Z - zAt(1,y) + .016 : .05;
+    metal.add(new BoxGeometry(.03,.02,depth), ALLOY, at(0,y,RUDDER_Z + .005 - depth/2));
+  }
   // The mainsheet's boat blocks: a plain block on a deck eye, and the black ratchet block on its swivel.
   // Both sheaves turn about the athwartships axis, the sheet running fore and aft over them.
   {
@@ -436,16 +486,89 @@ export function buildWaterMask(stations: number) {
 /** Where the loose end of the mainsheet rests on the cockpit floor. */
 export const SHEET_TAIL: [number, number, number] = [0.04, floorAt(0.56) + 0.012, 0.56];
 
+// Tom Tom's varnished steering gear. Profiles are drawn in side elevation
+// (aft, up), then extruded across the boat. The hinge stays on the Z origin.
+function hardwood(profile: number[][], width: number, along: boolean) {
+  const shape = new Shape();
+  profile.forEach(([z, y], i) => i ? shape.lineTo(z, y) : shape.moveTo(z, y));
+  shape.closePath();
+  const part = new ExtrudeGeometry(shape, {
+    depth: width - .004, bevelThickness: .002, bevelSize: .002, bevelSegments: 2,
+  }).translate(0, 0, -.5 * (width - .004)).rotateY(-Math.PI / 2);
+  const { position, uv } = part.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    // Long grain down the cheeks, fore-and-aft on the handle.
+    uv.setXY(i, along ? (z + .89) / 1.24 : (y + .12) * 1.6,
+      along ? .45 + (y - .375 + x) * 4 : .08 + z * 2.65);
+  }
+  return part;
+}
+
+const HINGES = [.05, .24];
+
+function steeringHead(paint: Bucket, hardware: Bucket) {
+  const honey = new Color(1.23, 1.13, 1.02);
+  const edge = 0xc39474;
+  const end = -TILLER_LEN - .125;
+  paint.add(hardwood([[.021,.355],[.021,-.035],[.036,-.048],[.195,-.052],
+    [.298,.334],[.298,.355]], .047, false), honey, undefined, ATLAS.timber);
+  // The squared tiller caps the rudder head and projects beyond the universal joint.
+  paint.add(hardwood([[.302,.354],[.302,.397],[end+.012,.389],[end,.382],
+    [end,.361],[end+.009,.354]], .042, true), honey, undefined, ATLAS.timber);
+  for (const side of [-1, 1]) {
+    paint.add(hardwood([[.175,-.05],[.195,-.05],[.298,.351],[.278,.351]], .008, false),
+      edge, at(side*.026,0,0), ATLAS.timber);
+    for (const y of HINGES) {
+      const x = side * .025;
+      hardware.add(new BoxGeometry(.004,.022,.084), 0xc6b69a, at(x,y+.022,.042));
+      for (const z of [.035,.075]) {
+        hardware.add(new CylinderGeometry(.006,.006,.004,12).rotateZ(Math.PI/2),
+          0xe4d5af, at(side*.028,y+.022,z));
+        hardware.add(new BoxGeometry(.001,.0016,.008), DARK, at(side*.0302,y+.022,z));
+      }
+    }
+  }
+  for (const y of HINGES) {
+    hardware.add(new BoxGeometry(.05,.022,.006), ALLOY, at(0,y+.022,0));
+    hardware.add(new CylinderGeometry(.007,.007,.064,12), ALLOY, at(0,y+.006,0));
+  }
+  paint.add(new BoxGeometry(.03,.011,.066), 0x191919, at(0,.395,-TILLER_LEN));
+  paint.add(rod([0,.399,-TILLER_LEN], [0,TILLER_Y,-TILLER_LEN], .009), DARK);
+  paint.add(new SphereGeometry(.012,12,8), DARK, at(0,TILLER_Y,-TILLER_LEN));
+  for (const z of [-TILLER_LEN-.023,-TILLER_LEN+.023,.034]) {
+    hardware.add(new CylinderGeometry(.004,.004,.003,8), ALLOY, at(0,z>0 ? .397 : .401,z));
+  }
+}
+
+/** Local +Y runs from the pivot to the hand. All bands follow the existing reach animation. */
+export function buildExtension() {
+  const parts = new Bucket();
+  const band = (start: number, end: number, radius: number, colour: number) =>
+    parts.add(new CylinderGeometry(radius,radius,end-start,12),colour,at(0,(end+start)/2,0));
+  band(0,.058,.009,0x29282b);
+  band(.058,.19,.0095,0xb4b6b8);
+  band(.19,.32,.009,0x343843);
+  band(.32,EXTENSION_LEN-.022,.014,0x141417);
+  band(EXTENSION_LEN-.022,EXTENSION_LEN,.016,0x212124);
+  // Red oval on the worn silver sleeve, repeated around the shaft.
+  for (const angle of [0,Math.PI]) {
+    parts.add(new SphereGeometry(1,10,6).scale(.006,.018,.002).translate(0,.091,.009).rotateY(angle),0xd01227);
+  }
+  return parts.build();
+}
+
 /** Rudder blade, stock and tiller, built around the pintle axis at the origin. */
 export function buildRudder(timber = true) {
   const painted = new Bucket();
+  const hardware = new Bucket();
   const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
-  // Stock (timber cheeks) and the blade below it.
-  painted.add(new BoxGeometry(0.028, 0.46, 0.095), colour, at(0, 0.21, 0.06), map);
+  if (timber) steeringHead(painted, hardware);
+  else painted.add(new BoxGeometry(.028,.46,.095), colour, at(0,.21,.06), map);
   const blade = grid(7, 5, (r, c) => {
     const down = r / 6;
     const y = 0.02 - 0.6 * down;
-    const chord = 0.2 - 0.05 * down ** 2;
+    const chord = (timber ? .166 : .2) - .05 * down ** 2;
     const lead = 0.02 + 0.07 * down;
     const s = c / 4;
     const thick = 0.011 * Math.sin(Math.PI * Math.min(1, s * 1.15)) + 0.002;
@@ -454,11 +577,11 @@ export function buildRudder(timber = true) {
   painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), colour, undefined, map);
   painted.add(blade, colour, undefined, map);
   // Tiller: runs forward over the transom from the head of the stock.
-  painted.add(
+  if (!timber) painted.add(
     rod([0, TILLER_Y - 0.02, 0.06], [0, TILLER_Y, -TILLER_LEN], 0.019, 8, 0.014),
-    timber ? TIMBER : ALLOY, undefined, map,
+    ALLOY, undefined, map,
   );
-  return painted.build();
+  return { painted: painted.build(), hardware: timber ? hardware.build() : null };
 }
 
 /** Centreboard, with its top at the lowered position; lifted by moving the mesh up. */
@@ -491,11 +614,20 @@ export interface BoomParts {
  * the outhaul; in the boom pivot's frame.
  * @param sleeve colour of the sail's sleeve round the mast: the sail's own cloth
  */
-export function buildBoom(sleeve: string | number = 0xf3f4f5, sheet: SheetLayout = CENTRE_SHEET): BoomParts {
+export function buildBoom(sleeve: string | number = 0xf3f4f5, sheet: SheetLayout = CENTRE_SHEET, study = false): BoomParts {
   const metal = new Bucket();
   const soft = new Bucket();
   const spar = BOOM_LEN - 0.03;
-  metal.add(new CylinderGeometry(BOOM_RADIUS, BOOM_RADIUS, spar, 10).rotateX(Math.PI / 2), DARK, at(0, 0, 0.03 + spar / 2));
+  metal.add(new CylinderGeometry(BOOM_RADIUS, BOOM_RADIUS, spar, 10).rotateX(Math.PI / 2), study ? ALLOY : DARK, at(0, 0, 0.03 + spar / 2));
+  if (study) {
+    for (const z of [.06, .42, ...sheet.boom, spar - .04]) {
+      metal.add(new CylinderGeometry(.024,.024,.023,12).rotateX(Math.PI/2), DARK, at(0,0,z));
+    }
+    for (let i = 0; i < 5; i++) {
+      soft.add(new TorusGeometry(.035,.005,6,16).rotateX(Math.PI/2), YELLOW, at(0,.031+i*.009,0));
+    }
+    soft.add(tube([[.027,.06,0],[.051,.03,.02],[.046,-.075,.03],[.022,-.18,.012]],.0045,12,5), YELLOW);
+  }
   metal.add(new SphereGeometry(0.024, 8, 6), 0x15161a, at(0, 0, BOOM_LEN));
   // The groove along the top of the boom that takes the bolt rope in the sail's foot: the cloth leaves the
   // boom straight out of it, with no gap underneath for the wind to slip through.

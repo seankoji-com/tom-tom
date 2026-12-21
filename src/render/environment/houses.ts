@@ -2,10 +2,11 @@
 // from the baked footprints. Windows are drawn in the wall shader on a storey grid, so two draw
 // calls cover every building however many there are.
 import {
-  BoxGeometry, Color, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3,
+  BoxGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3,
+  SRGBColorSpace, type Texture,
 } from "three";
 import type { Quality } from "../frame";
-import { MeshBuilder, sceneryMaterial, sceneryShader } from "./build";
+import { MeshBuilder, sceneryMaterial, sceneryShader, tintPatch } from "./build";
 import { hash, type EnvironmentData } from "./data";
 import type { Lighting } from "./sun";
 
@@ -33,8 +34,9 @@ function hipRoof() {
   return builder.build();
 }
 
-function wallMaterial(lighting: Lighting) {
-  return sceneryShader(new MeshLambertMaterial(), "house-walls", (shader) => {
+function wallMaterial(lighting: Lighting, study: boolean) {
+  return sceneryShader(new MeshLambertMaterial(), study ? "river-walls" : "house-walls", (shader) => {
+    if (study) shader.defines = { ...shader.defines, RIVER_WALLS: 1 };
     shader.uniforms.windowGlow = { value: lighting.windowGlow };
     shader.vertexShader = "varying vec3 vWall;\nvarying float vHouse;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>",
@@ -56,7 +58,26 @@ function wallMaterial(lighting: Lighting) {
          * smoothstep(0.3 - edge.y, 0.3 + edge.y, inBay.y) * smoothstep(0.8 + edge.y, 0.8 - edge.y, inBay.y);
        pane *= (1.0 - vWall.z) * (1.0 - smoothstep(0.25, 0.5, max(edge.x, edge.y)));
        float lit = step(0.62, fract(sin(dot(floor(bay) + vHouse * 31.0, vec2(12.9898, 78.233))) * 43758.5453));
-       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.10, 0.13), pane * 0.86);
+       #ifdef RIVER_WALLS
+         // Recessed glazing, white joinery and alternating strips of weatherboard.
+         bay.x *= .76 + .47 * vHouse;
+         inBay = fract(bay);
+         vec2 border = abs(inBay - vec2(.5, .52));
+         vec2 aa = max(fwidth(bay) * .52, vec2(.001));
+         vec2 size = vec2(.28 + .11 * vHouse, .31);
+         vec2 outer = 1.0 - smoothstep(size - aa, size + aa, border);
+         vec2 inner = 1.0 - smoothstep(size - .038 - aa, size - .038 + aa, border);
+         float detail = (1.0 - vWall.z) * (1.0 - smoothstep(.2, .5, max(aa.x, aa.y)));
+         float mullion = smoothstep(.012 - aa.x, .012 + aa.x, border.x);
+         float boards = .92 + .08 * sin(vWall.y * 36.0) * (1.0 - smoothstep(.025, .10, aa.y));
+         diffuseColor.rgb *= mix(1.0, boards * (.72 + .28 * smoothstep(.0,.2,1.0-inBay.y)), detail);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83,.8,.72), outer.x * outer.y * detail);
+         pane = inner.x * inner.y * detail * mullion;
+         vec3 glass = mix(vec3(.017,.028,.035), vec3(.14,.21,.27), inBay.y * (.36 + lit * .64));
+         diffuseColor.rgb = mix(diffuseColor.rgb, glass, pane);
+       #else
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.10, 0.13), pane * 0.86);
+       #endif
        float glow = pane * lit * windowGlow;`,
     ).replace(
       "#include <emissivemap_fragment>",
@@ -66,13 +87,57 @@ function wallMaterial(lighting: Lighting) {
   });
 }
 
-export function createHouses(data: EnvironmentData, quality: Quality, lighting: Lighting) {
+function facadeMaterial(atlas: Texture, lighting: Lighting) {
+  atlas.colorSpace = SRGBColorSpace;
+  atlas.anisotropy = 1;
+  const material = sceneryShader(new MeshLambertMaterial({ map: atlas }), "river-elevations", shader => {
+    shader.uniforms.windowGlow = { value: lighting.windowGlow };
+    shader.vertexShader = "varying vec2 facadeTile; varying vec2 bays;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", `#include <begin_vertex>
+      vec3 origin = instanceMatrix[3].xyz;
+      float style = floor(4.0 * fract(dot(origin.xz, vec2(.137, .291))));
+      facadeTile = vec2(mod(style, 2.0), floor(style * .5));
+      float span = length(abs(normal.x) > .5 ? instanceMatrix[2].xyz : instanceMatrix[0].xyz);
+      bays = uv * vec2(max(1.0, floor(span / 10.0 + .5)), max(1.0, floor(length(instanceMatrix[1].xyz) / 7.0 + .5)));
+    `);
+    shader.fragmentShader = "uniform float windowGlow; varying vec2 facadeTile; varying vec2 bays;\n" + shader.fragmentShader.replace(
+      "#include <map_fragment>", `
+      vec2 cell = fract(bays);
+      vec2 sampleUv = (facadeTile + .012 + cell * .976) * .5;
+      vec3 wall = textureGrad(map, sampleUv, .488 * dFdx(bays), .488 * dFdy(bays)).rgb;
+      float shade = 1.0 - .44 * smoothstep(.91, 1.0, cell.y);
+      diffuseColor.rgb *= wall * shade;
+      totalEmissiveRadiance += vec3(.54,.32,.13) * windowGlow * (1.0 - smoothstep(.04,.13,wall.b));
+    `);
+  });
+  material.addEventListener("dispose", () => atlas.dispose());
+  return material;
+}
+
+function tiledRoof() {
+  return sceneryShader(new MeshLambertMaterial({ vertexColors: true }), "river-tiles", shader => {
+    tintPatch(shader);
+    shader.vertexShader = "varying vec2 tileGrid;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      vec2 scale = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));
+      tileGrid = (abs(normal.z) > .5 ? position.xz * scale : position.zx * scale.yx) / vec2(.26,.34);
+    `);
+    shader.fragmentShader = "varying vec2 tileGrid;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+      #include <color_fragment>
+      vec2 aa = 1.0 - smoothstep(vec2(.22), vec2(.65), fwidth(tileGrid));
+      float overlap = smoothstep(.74,1.0,fract(tileGrid.y));
+      diffuseColor.rgb *= .9 + .14 * aa.x * cos(6.283 * tileGrid.x) - .28 * aa.y * overlap;
+    `);
+  });
+}
+
+export function createHouses(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false, facades?: Texture) {
   const group = new Group();
   group.name = "houses";
   const { count, stride } = data.manifest.sections.buildings;
   const view = data.buildings;
   // Sorted nearest first; low quality drops the far ones, which are a few pixels each.
-  const limit = quality === "high" ? 1700 : 950;
+  const limit = quality === "high" ? (study ? 1050 : 1700) : 950;
   const chosen: number[] = [];
   for (let k = 0; k < count; k++) {
     const x = view.getInt16(k * stride, true) * 0.1;
@@ -80,10 +145,14 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
     if (Math.hypot(x, z) <= limit) chosen.push(k);
   }
 
-  const walls = new InstancedMesh(new BoxGeometry(1, 1, 1), wallMaterial(lighting), chosen.length);
-  const roofs = new InstancedMesh(hipRoof(), sceneryMaterial({ tinted: true }), chosen.length);
-  walls.name = "house-walls";
-  roofs.name = "house-roofs";
+  const trimContainer = new Group();
+  trimContainer.name = "house-trim";
+  const trimMat = sceneryMaterial();
+  const wallGeom = new BoxGeometry(1, 1, 1);
+  const roofGeom = hipRoof();
+  const wallMat = facades ? facadeMaterial(facades, lighting) : wallMaterial(lighting, study);
+  const roofMat = study ? tiledRoof() : sceneryMaterial({ tinted: true });
+  const sectors = [chosen];
 
   const matrix = new Matrix4();
   const position = new Vector3();
@@ -91,37 +160,93 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const colour = new Color();
-  chosen.forEach((k, index) => {
-    const o = k * stride;
-    const x = view.getInt16(o, true) * 0.1;
-    const z = view.getInt16(o + 2, true) * 0.1;
-    const base = view.getInt16(o + 4, true) * 0.05 - 0.4;
-    const w = Math.max(3, view.getUint8(o + 6) * 0.25);
-    const d = Math.max(3, view.getUint8(o + 7) * 0.25);
-    const angle = (view.getUint8(o + 8) / 256) * Math.PI;
-    const height = view.getUint8(o + 9) * 0.1 + 0.4;
-    const wall = view.getUint8(o + 10);
-    const roof = view.getUint8(o + 11);
-    const tone = view.getUint8(o + 12) / 255;
-    // The footprint's long side lies along `angle`, measured from east toward north; Three's
-    // rotation.y of the same value points local +X that way.
-    turn.setFromAxisAngle(up, angle);
-    matrix.compose(position.set(x, base + height / 2, -z), turn, scale.set(w, height, d));
-    walls.setMatrixAt(index, matrix);
-    walls.setColorAt(index, colour.setHex(WALLS[wall] ?? WALLS[0]).multiplyScalar(0.86 + 0.24 * tone));
+  sectors.forEach((sector, sIdx) => {
+    const trim = new MeshBuilder();
+    const walls = new InstancedMesh(wallGeom, wallMat, sector.length);
+    const roofs = new InstancedMesh(roofGeom, roofMat, sector.length);
+    walls.name = sIdx === 0 ? "house-walls" : `house-walls-${sIdx}`;
+    roofs.name = sIdx === 0 ? "house-roofs" : `house-roofs-${sIdx}`;
+    sector.forEach((k, index) => {
+      const o = k * stride;
+      const x = view.getInt16(o, true) * 0.1;
+      const z = view.getInt16(o + 2, true) * 0.1;
+      const base = view.getInt16(o + 4, true) * 0.05 - 0.4;
+      const w = Math.max(3, view.getUint8(o + 6) * 0.25);
+      const d = Math.max(3, view.getUint8(o + 7) * 0.25);
+      const angle = (view.getUint8(o + 8) / 256) * Math.PI;
+      const height = view.getUint8(o + 9) * 0.1 + 0.4;
+      const wall = view.getUint8(o + 10);
+      const roof = view.getUint8(o + 11);
+      const tone = view.getUint8(o + 12) / 255;
+      // The footprint's long side lies along `angle`, measured from east toward north; Three's
+      // rotation.y of the same value points local +X that way.
+      turn.setFromAxisAngle(up, angle);
+      matrix.compose(position.set(x, base + height / 2, -z), turn, scale.set(w, height, d));
+      walls.setMatrixAt(index, matrix);
+      colour.setHex(WALLS[wall] ?? WALLS[0]);
+      if (facades) colour.lerp(new Color(0xffffff), .71);
+      walls.setColorAt(index, colour.multiplyScalar(0.86 + 0.24 * tone));
 
-    const flat = roof === FLAT;
-    const pitch = flat ? 0.3 : Math.min(w, d) * (roof === METAL ? 0.16 : 0.27);
-    const eaves = flat ? 0.15 : 0.5;
-    matrix.compose(position.set(x, base + height, -z), turn, scale.set(w + 2 * eaves, pitch, d + 2 * eaves));
-    roofs.setMatrixAt(index, matrix);
-    roofs.setColorAt(index, colour.setHex(ROOFS[roof] ?? ROOFS[0]).multiplyScalar(0.84 + 0.3 * hash(k, 3)));
+      const flat = roof === FLAT;
+      const pitch = flat ? 0.3 : Math.min(w, d) * (roof === METAL ? 0.16 : 0.27);
+      const eaves = flat ? 0.15 : 0.5;
+      matrix.compose(position.set(x, base + height, -z), turn, scale.set(w + 2 * eaves, pitch, d + 2 * eaves));
+      roofs.setMatrixAt(index, matrix);
+      roofs.setColorAt(index, colour.setHex(ROOFS[roof] ?? ROOFS[0]).multiplyScalar(0.84 + 0.3 * hash(k, 3)));
+      if (study && Math.hypot(x, z) < 420) {
+        const part = (u: number, y: number, v: number, a: number, b: number, c: number, tint: number) =>
+          trim.box(new Vector3(u, y, v).applyQuaternion(turn).add(new Vector3(x, base, -z)),
+            new Vector3(a, b, c), angle, tint);
+        part(0, height - .095, 0, w + eaves * 2, .19, d + eaves * 2, 0x49443c);
+        if (!flat && tone > .52) part(-w * .21, height + pitch * .55, d * .16, .82, pitch + .82, .65, 0x955944);
+        if (height < 5.7 || w < 6) return;
+        // Select the facade whose outward normal points most directly at the course.
+        const localX = -x * Math.cos(angle) - z * Math.sin(angle);
+        const localZ = z * Math.cos(angle) - x * Math.sin(angle);
+        const end = Math.abs(localX) > Math.abs(localZ);
+        const side = Math.sign(end ? localX : localZ);
+        const depth = (end ? w : d) * .5;
+        const span = Math.min((end ? d : w) * (.62 + tone * .34), 16);
+        const veranda = (u: number, y: number, v: number, a: number, b: number, c: number, tint: number) => {
+          if (end) part(side * (depth + v), y, u, c, b, a, tint);
+          else part(u, y, side * (depth + v), a, b, c, tint);
+        };
+        const floor = facades ? height / (2 * Math.max(1, Math.round(height / 7))) : height > 8.7 && tone < .48 ? 6 : 3;
+        const frame = tone < .5 ? 0xf6f3e9 : 0x434441;
+        veranda(0, floor, .84, span, .25, 1.84, 0xd2cbbb);
+        veranda(0, floor + 2.58, .84, span + .24, .18, 1.94, frame);
+        if (!facades) veranda(0, floor + 1.35, .04, span - .25, 2.36, .1, 0x243038);
+        for (const y of [.52, 1.08]) veranda(0, floor + y, 1.68, span, .065, .075, frame);
+        for (let i = 0; i <= 6; i++) {
+          const u = span * (i / 6 - .5);
+          veranda(u, floor + 1.3, .12, .1, 2.6, .1, frame);
+          veranda(u, floor + .55, 1.68, .085, 1.1, .085, frame);
+          if (i % 3 === 0) veranda(u, (floor + 2.58) / 2, 1.52, .17, floor + 2.58, .17, frame);
+        }
+      }
+    });
+    for (const mesh of [walls, roofs]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.matrixAutoUpdate = false;
+      if (sectors.length > 1) {
+        mesh.computeBoundingSphere();
+        mesh.frustumCulled = true;
+      } else {
+        mesh.frustumCulled = false;
+      }
+      group.add(mesh);
+    }
+    if (trim.triangles) {
+      const geom = trim.build();
+      geom.computeBoundingSphere();
+      const trimMesh = new Mesh(geom, trimMat);
+      trimMesh.name = `house-trim-${sIdx}`;
+      trimMesh.frustumCulled = sectors.length > 1;
+      trimMesh.matrixAutoUpdate = false;
+      trimContainer.add(trimMesh);
+    }
   });
-  for (const mesh of [walls, roofs]) {
-    mesh.frustumCulled = false;
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-  }
+  if (trimContainer.children.length) group.add(trimContainer);
   group.userData = { houses: chosen.length };
   return group;
 }

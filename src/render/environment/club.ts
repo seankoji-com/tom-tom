@@ -24,7 +24,7 @@ const PONTOON = 0xc9ccc6;
 /** Height of the clubhouse floor and decks above the water. */
 const FLOOR = 1.6;
 
-export function addClub(builder: MeshBuilder, data: EnvironmentData) {
+export function addClub(builder: MeshBuilder, data: EnvironmentData, study = false) {
   const { club, wharf } = data.manifest;
 
   // Local frame: u runs along the long side of the footprint, f toward the water.
@@ -107,6 +107,45 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
   for (let u = -w / 2 + 3.4; u < w / 2 - 0.4; u += 2.2) box(u + deckSide * 1.6 - 1.4, upper + 1.45, upperCentre + upperDepth / 2 + 0.1, 0.09, 2.5, 0.06, DARK_TIMBER);
   box(-deckSide * (w / 2 - 1.6), upper + 1.5, upperCentre + 0.05, 3.3, 3.02, upperDepth + 0.1, BRICK);
   box(0, upper + 3.45, upperCentre, w + 0.7, 0.9, upperDepth + 0.7, FASCIA, ROOF);
+  if (study) {
+    // Deep fascia boards, downpipes and glazed sliding doors behind the balcony.
+    for (let i = 0; i < 6; i++) {
+      box(0, upper + 3.07 + .14 * i, upperCentre + upperDepth / 2 + .36, w + .69, .019, .025, DARK_TIMBER);
+    }
+    for (let i = 0; i < 8; i++) {
+      const bay = (w - 3.6) / 8;
+      const u = deckSide * 1.6 + (i - 3.5) * bay;
+      const f = upperCentre + upperDepth / 2 + .16;
+      box(u, upper + 1.47, f, bay - .06, 2.4, .06, i % 3 ? 0x3c515b : 0x24333c);
+      box(u, upper + 2.25, f + .041, bay - .06, .73, .05, i % 3 ? 0x607885 : 0x46545c);
+      box(u - bay / 2, upper + 1.47, f + .08, .07, 2.55, .08, WHITE);
+      box(u, upper + 1.89, f + .08, bay, .055, .08, WHITE);
+    }
+    for (const side of [-1,1]) {
+      builder.cylinder(at(side * (w / 2 - .12), FLOOR, frontFace + .15), .064, 3.15, STEEL, 8);
+      box(side * (w / 2 - .12), upper + 1.55, railFront, .095, 2.81, .095, WHITE);
+    }
+    // The storage bays wrap around the end walls facing the moorings.
+    for (const side of [-1, 1]) {
+      const endWall = side * (w / 2 + .015);
+      for (let i = 0; i < 15; i++) {
+        box(endWall, FLOOR + .12 + i * .19, 0, .045, .032, d, 0x616962);
+      }
+      for (let i = 0; i < 4; i++) {
+        const f = (i - 1.5) * d * .22;
+        box(endWall + side * .04, FLOOR + 1.75, f, .09, 1.5, d * .18, WHITE);
+        box(endWall + side * .08, FLOOR + 1.75, f, .055, 1.32, d * .18 - .16, 0x2a404a);
+        box(endWall + side * .12, FLOOR + 1.75, f, .04, .06, d * .18, WHITE);
+      }
+      box(endWall + side * .05, upper + 2.92, upperCentre, .25, .15, upperDepth + .6, DARK_TIMBER);
+      box(endWall + side * .11, upper + 3.84, upperCentre, .55, .13, upperDepth + .84, WHITE);
+      for (let i = 0; i < 5; i++) {
+        const f = upperCentre + (i - 2) * upperDepth * .17;
+        box(endWall + side * .09, upper + 1.48, f, .08, 1.96, upperDepth * .17, CREAM);
+        box(endWall + side * .14, upper + 1.48, f, .065, 1.78, upperDepth * .17 - .14, i % 2 ? 0x40555d : 0x32424f);
+      }
+    }
+  }
 
   // The curved awning over the middle of the balcony: a shallow white vault on slim posts.
   const awningFrom = -w * 0.2;
@@ -151,6 +190,13 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData) {
     for (let f = deckF + deckDepth / 2 - 0.4; f > deckF - deckDepth / 2; f -= 3.4) pile(deckFrom + deckSide * u, f, FLOOR - 0.2, 0.3, DARK_TIMBER);
   }
   const deckFront = deckF + deckDepth / 2 - 0.08;
+  if (study) {
+    const n = Math.floor(deckLength / .21);
+    for (let i = 0; i < n; i++) {
+      const u = deckFrom + deckSide * (i + .5) * deckLength / n;
+      box(u, FLOOR + .005, deckF, deckLength / n - .012, .02, deckDepth, i % 3 ? 0x8c8271 : 0x827a70);
+    }
+  }
   const deckEnd = deckFrom + deckSide * (deckLength - 0.08);
   // A gap in the front rail leads to the launching ramp.
   const gapFrom = deckCentre - 1.6;

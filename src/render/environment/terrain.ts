@@ -32,14 +32,14 @@ const CANOPY = new Color(0x3f5a36);
 const FAR_LAND = new Color(0x4a6146);
 
 /** Tiling grain so large triangles are not flat colour. */
-function grainTexture() {
+export function grainTexture(study = false) {
   const size = 128;
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const coarse = hash(Math.floor(x / 8), Math.floor(y / 8));
       const fine = hash(x + 31, y + 17);
-      const value = Math.round(255 * (0.74 + 0.16 * coarse + 0.1 * fine));
+      const value = Math.round(255 * (study ? .32 + .24 * coarse + .44 * fine : 0.74 + 0.16 * coarse + 0.1 * fine));
       data.set([value, value, value, 255], (y * size + x) * 4);
     }
   }
@@ -55,10 +55,17 @@ function grainTexture() {
 function gridMesh(
   grid: HeightGrid, step: number, colourAt: (i: number, j: number, height: number, out: Color) => void,
   skip: (x: number, z: number) => boolean, lower: (x: number, z: number) => number,
+  colStart = 0, colEnd?: number, rowStart = 0, rowEnd?: number,
 ) {
   const { nx, nz, west, south, cell } = grid.section;
-  const columns = Math.floor((nx - 1) / step) + 1;
-  const rows = Math.floor((nz - 1) / step) + 1;
+  const totalCols = Math.floor((nx - 1) / step) + 1;
+  const totalRows = Math.floor((nz - 1) / step) + 1;
+  const c0 = colStart;
+  const c1 = Math.min(totalCols - 1, colEnd ?? totalCols - 1);
+  const r0 = rowStart;
+  const r1 = Math.min(totalRows - 1, rowEnd ?? totalRows - 1);
+  const columns = c1 - c0 + 1;
+  const rows = r1 - r0 + 1;
   const positions = new Float32Array(columns * rows * 3);
   const normals = new Float32Array(columns * rows * 3);
   const colours = new Float32Array(columns * rows * 3);
@@ -67,8 +74,8 @@ function gridMesh(
   const heightAt = (i: number, j: number) => grid.vertex(Math.min(nx - 1, Math.max(0, i)), Math.min(nz - 1, Math.max(0, j)));
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < columns; c++) {
-      const i = c * step;
-      const j = r * step;
+      const i = (c0 + c) * step;
+      const j = (r0 + r) * step;
       const x = west + i * cell;
       const z = south + j * cell;
       const h = grid.vertex(i, j);
@@ -98,6 +105,7 @@ function gridMesh(
       indices.push(a, b, d, b, e, d);
     }
   }
+  if (!indices.length) return null;
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
@@ -107,47 +115,103 @@ function gridMesh(
   return geometry;
 }
 
-export function createTerrain(data: EnvironmentData, quality: Quality, lighting: Lighting) {
+// Bake soft shade under the mapped crowns into the terrain vertices once at load.
+function canopyShade(data: EnvironmentData, lighting: Lighting) {
+  const { nx, nz, west, south, cell } = data.near.section;
+  const shade = new Float32Array(nx * nz);
+  const { count, stride } = data.manifest.sections.trees;
+  const sun = lighting.direction;
+  for (let k = 0; k < count; k++) {
+    const o = k * stride;
+    const h = data.trees.getUint8(o + 4) * .2;
+    const x = (data.trees.getInt16(o, true) * .1 - west - sun.x * h * .25) / cell;
+    const z = (data.trees.getInt16(o + 2, true) * .1 - south + sun.z * h * .25) / cell;
+    const r = Math.max(1, h * .64 / cell);
+    for (let j = Math.max(0, Math.ceil(z - r)); j <= Math.min(nz - 1, z + r); j++) {
+      for (let i = Math.max(0, Math.ceil(x - r)); i <= Math.min(nx - 1, x + r); i++) {
+        const falloff = 1 - ((x - i) ** 2 + (z - j) ** 2) / (r * r);
+        shade[j * nx + i] = Math.max(shade[j * nx + i], falloff * .42);
+      }
+    }
+  }
+  return shade;
+}
+
+export function createTerrain(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false) {
   const group = new Group();
   group.name = "terrain";
-  const grain = grainTexture();
+  const grain = grainTexture(study);
+  if (study) grain.repeat.setScalar(3.8);
   const material = sceneryShader(new MeshLambertMaterial({ vertexColors: true, map: grain }), "terrain");
   const base = new Color();
   const { nx } = data.near.section;
+  const shadows = study ? canopyShade(data, lighting) : null;
   const { west, south, cell } = data.near.section;
 
-  const near = gridMesh(
-    data.near,
-    quality === "high" ? 1 : 2,
-    (i, j, height, out) => {
-      const packed = data.cover[j * nx + i];
-      const built = (packed >> 4) / 15;
-      const range = Math.hypot(west + i * cell, south + j * cell);
-      base.setHex(GROUND[packed & 15] ?? GROUND[1]);
-      const kind = packed & 15;
-      if (kind === 1 || kind === 8 || kind === 6) base.lerp(BUILT, built * 0.55);
-      // Past the range where every tree is drawn, wooded ground takes the colour of its canopy.
-      if (kind === 1 || kind === 2) base.lerp(CANOPY, 0.75 * Math.min(1, Math.max(0, (range - 900) / 900)));
-      const shade = 0.95 + 0.08 * hash(i, j) + Math.min(0.1, height / 600);
-      out.copy(base).multiplyScalar(shade);
-    },
-    () => false,
-    () => 0,
-  );
-  // Far hills: only outside the near grid, and sunk slightly where the two overlap.
+  const nearColour = (i: number, j: number, height: number, out: Color) => {
+    const packed = data.cover[j * nx + i];
+    const built = (packed >> 4) / 15;
+    const range = Math.hypot(west + i * cell, south + j * cell);
+    base.setHex(GROUND[packed & 15] ?? GROUND[1]);
+    const kind = packed & 15;
+    if (kind === 1 || kind === 8 || kind === 6) base.lerp(BUILT, built * 0.55);
+    // Past the range where every tree is drawn, wooded ground takes the colour of its canopy.
+    if (kind === 1 || kind === 2) base.lerp(CANOPY, 0.75 * Math.min(1, Math.max(0, (range - 900) / 900)));
+    const shade = 0.95 + 0.08 * hash(i, j) + Math.min(0.1, height / 600);
+    out.copy(base).multiplyScalar(shade * (1 - (shadows?.[j * nx + i] ?? 0)));
+  };
   const farCell = data.far.section.cell;
-  const far = gridMesh(
-    data.far,
-    1,
-    (i, j, _height, out) => out.copy(FAR_LAND).multiplyScalar(0.86 + 0.22 * hash(i * 3.1, j * 1.7)),
-    (x, z) => data.near.contains(x, z, farCell),
-    (x, z) => (data.near.contains(x, z, -farCell) ? 5 : 0),
-  );
-  const land = new Mesh(mergeGeometries([near, far]), material);
-  land.name = "terrain";
-  near.dispose();
-  far.dispose();
-  group.add(land);
+  const farColour = (i: number, j: number, _height: number, out: Color) =>
+    out.copy(FAR_LAND).multiplyScalar(0.86 + 0.22 * hash(i * 3.1, j * 1.7));
+  const farSkip = (x: number, z: number) => data.near.contains(x, z, farCell);
+  const farLower = (x: number, z: number) => (data.near.contains(x, z, -farCell) ? 5 : 0);
+  if (study) {
+    // Partition near and far terrain into 2x2 frustum-culled quadrants so off-screen banks
+    // are skipped without inflating draw calls on overview cameras.
+    const addTiled = (
+      grid: HeightGrid, step: number, tiles: number, prefix: string,
+      colourAt: (i: number, j: number, height: number, out: Color) => void,
+      skip: (x: number, z: number) => boolean, lower: (x: number, z: number) => number,
+    ) => {
+      const totalCols = Math.floor((grid.section.nx - 1) / step) + 1;
+      const totalRows = Math.floor((grid.section.nz - 1) / step) + 1;
+      for (let tr = 0; tr < tiles; tr++) {
+        const r0 = Math.floor((tr * (totalRows - 1)) / tiles);
+        const r1 = Math.floor(((tr + 1) * (totalRows - 1)) / tiles);
+        for (let tc = 0; tc < tiles; tc++) {
+          const c0 = Math.floor((tc * (totalCols - 1)) / tiles);
+          const c1 = Math.floor(((tc + 1) * (totalCols - 1)) / tiles);
+          const chunk = gridMesh(grid, step, colourAt, skip, lower, c0, c1, r0, r1);
+          if (!chunk) continue;
+          chunk.computeBoundingSphere();
+          const mesh = new Mesh(chunk, material);
+          mesh.name = `${prefix}-${tr}-${tc}`;
+          mesh.matrixAutoUpdate = false;
+          mesh.updateMatrix();
+          group.add(mesh);
+        }
+      }
+    };
+    addTiled(data.near, 2, 2, "terrain", nearColour, () => false, () => 0);
+    const far = gridMesh(data.far, 2, farColour, farSkip, farLower)!;
+    const farMesh = new Mesh(far, material);
+    farMesh.name = "terrain-far";
+    farMesh.matrixAutoUpdate = false;
+    farMesh.updateMatrix();
+    farMesh.frustumCulled = false;
+    group.add(farMesh);
+  } else {
+    const near = gridMesh(data.near, quality === "high" ? 1 : 2, nearColour, () => false, () => 0)!;
+    const far = gridMesh(data.far, 1, farColour, farSkip, farLower)!;
+    const land = new Mesh(mergeGeometries([near, far]), material);
+    land.name = "terrain";
+    near.dispose();
+    far.dispose();
+    land.matrixAutoUpdate = false;
+    land.updateMatrix();
+    land.frustumCulled = false;
+    group.add(land);
+  }
 
   // The animated water grid reaches about 1.2 km and has already faded to this colour by then.
   // It lies under every boat, so like the animated water it skips pixels marked by a cockpit lid.
@@ -164,12 +228,9 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
   sheet.rotation.x = -Math.PI / 2;
   sheet.position.y = -0.2;
   sheet.name = "far-water";
+  sheet.matrixAutoUpdate = false;
+  sheet.updateMatrix();
+  sheet.frustumCulled = false;
   group.add(sheet);
-
-  for (const mesh of [land, sheet]) {
-    mesh.matrixAutoUpdate = false;
-    mesh.updateMatrix();
-    mesh.frustumCulled = false;
-  }
   return group;
 }

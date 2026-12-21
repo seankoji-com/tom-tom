@@ -2,9 +2,10 @@
 // Each mark's origin is at its waterline so main.ts can bob it by moving the group.
 import {
   CanvasTexture, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
-  RepeatWrapping, SRGBColorSpace, Vector2,
+  CatmullRomCurve3, RepeatWrapping, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from "three";
 import { seeded } from "./sabot/dims";
+import { Bucket } from "./sabot/hull";
 import { dimSkyLight } from "./sabot/skylight";
 import { courseHeading, coursePoint, startLine, type RaceLine } from "../sim/boat";
 import { toWorld, yawFor } from "./frame";
@@ -49,7 +50,7 @@ const PROFILE: [number, number][] = [
   [0.41, 0.64], [0.31, 0.84], [0.21, 1.03], [0.15, 1.13], [0.08, 1.188], [0, 1.2],
 ];
 
-function fabric(base: string, shade: string, letter: string | null) {
+function fabric(base: string, shade: string, letter: string | null, study: boolean) {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 512;
@@ -81,24 +82,45 @@ function fabric(base: string, shade: string, letter: string | null) {
     ctx.fillStyle = random() < 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
     ctx.fillRect(random() * 1024, random() * 512, 20 + random() * 90, 4 + random() * 14);
   }
+  if (study) {
+    // Folds in the PVC catch light on one edge and darken on the other.
+    for (let i = 0; i < 190; i++) {
+      const x = random() * 1024, y = random() * 512;
+      const dy = (random() - .5) * 76;
+      for (const offset of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(x + offset, y);
+        ctx.quadraticCurveTo(x + offset + dy * .16, y + dy * .45, x - offset, y + dy);
+        ctx.strokeStyle = offset > 0 ? "rgba(255,228,197,.15)" : "rgba(75,35,14,.13)";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+    }
+    for (let i = 0; i < 4200; i++) {
+      ctx.fillStyle = "rgba(52,46,25,.23)";
+      ctx.fillRect(random() * 1024, 374 + random() * 96, random() * 3, random() * 2);
+    }
+  }
   for (const x of [40, 381, 722]) {
-    // Grab line looping down the side.
-    ctx.strokeStyle = "rgba(245,245,240,0.95)";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(x + 150, 130);
-    ctx.bezierCurveTo(x + 130, 250, x + 175, 320, x + 150, 400);
-    ctx.stroke();
-    // Inflation valves.
-    for (const y of [150, 185]) {
-      ctx.fillStyle = "#f1f1ec";
+    if (!study) {
+      // Grab line looping down the side.
+      ctx.strokeStyle = "rgba(245,245,240,0.95)";
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(x + 60, y, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#33312e";
-      ctx.beginPath();
-      ctx.arc(x + 60, y, 6, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(x + 150, 130);
+      ctx.bezierCurveTo(x + 130, 250, x + 175, 320, x + 150, 400);
+      ctx.stroke();
+      // Inflation valves.
+      for (const y of [150, 185]) {
+        ctx.fillStyle = "#f1f1ec";
+        ctx.beginPath();
+        ctx.arc(x + 60, y, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#33312e";
+        ctx.beginPath();
+        ctx.arc(x + 60, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     if (letter) {
       ctx.fillStyle = "#1c1a18";
@@ -107,8 +129,8 @@ function fabric(base: string, shade: string, letter: string | null) {
       // The club's marks carry a black "LC" (Lane Cove), here above the buoy's number in the course.
       ctx.font = '900 64px "Helvetica Neue", Arial, sans-serif';
       ctx.fillText("LC", x + 250, 190);
-      ctx.font = '900 120px "Helvetica Neue", Arial, sans-serif';
-      ctx.fillText(letter, x + 250, 295);
+      ctx.font = `900 ${study ? 98 : 120}px "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillText(letter, x + 250, study ? 288 : 295);
     }
   }
   const texture = new CanvasTexture(canvas);
@@ -118,10 +140,71 @@ function fabric(base: string, shade: string, letter: string | null) {
   return texture;
 }
 
-function inflatable(texture: CanvasTexture, height: number, segments: number) {
+// A shared height map for the puckered welds, independent of the printed numbers.
+let vinyl: CanvasTexture | undefined;
+function vinylRelief() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const random = seeded(817);
+  for (let i = 0; i < 650; i++) {
+    const x = random() * 1024, y = random() > .5 ? 158 : 320;
+    const length = (random() - .5) * 105;
+    ctx.strokeStyle = random() > .5 ? "rgba(255,255,255,.23)" : "rgba(0,0,0,.22)";
+    ctx.lineWidth = 1 + random() * 3;
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.quadraticCurveTo(x + length * .24,y + length * .6,x + length * .3,y + length);
+    ctx.stroke();
+  }
+  const map = new CanvasTexture(canvas);
+  map.wrapS = RepeatWrapping;
+  return map;
+}
+
+function inflatable(texture: CanvasTexture, height: number, segments: number, study: boolean) {
   const scale = height / 1.2;
   const geometry = new LatheGeometry(PROFILE.map(([r, y]) => new Vector2(r * scale, y * scale)), segments);
-  const body = new Mesh(geometry, new MeshStandardMaterial({ map: texture, roughness: 0.6 }));
+  const body = new Mesh(geometry, new MeshStandardMaterial({ map: texture, roughness: study ? .34 : .6 }));
+  if (study) {
+    body.material.bumpMap = vinyl ??= vinylRelief();
+    body.material.bumpScale = .004;
+    body.material.color.setHex(0xe4d6c9);
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const a = 2 * Math.PI * geometry.attributes.uv.getX(i);
+      const y = p.getY(i) / scale;
+      const bulge = 1 + .013 * Math.cos(4 * a) + .006 * Math.sin(11 * a + 19 * y);
+      p.setXYZ(i, p.getX(i) * bulge, p.getY(i), p.getZ(i) * bulge);
+    }
+    geometry.computeVertexNormals();
+    // Merge the small fittings so each reflected buoy adds only one hardware draw.
+    const fittings = new Bucket();
+    const rubber = 0x252725;
+    for (const [radius, y] of [[.456, .14], [.443, .54]]) {
+      fittings.add(new TorusGeometry(radius, .009, 5, segments).rotateX(Math.PI / 2).translate(0,y,0),
+        height > 1 ? 0xb93409 : 0xd89800);
+    }
+    for (let j = 0; j < 3; j++) {
+      const a = (j / 3 + .174) * 2 * Math.PI;
+      const point = (r: number, y: number, t = a) => new Vector3(r * Math.sin(t), y, r * Math.cos(t));
+      const rope = new CatmullRomCurve3([point(.32,.81), point(.43,.65), point(.478,.5),
+        point(.496,.28,a+.045), point(.49,.11,a+.02), point(.465,.04)]);
+      fittings.add(new TubeGeometry(rope, 18, .008, 6), 0xece4cd);
+      for (const [r, y] of [[.33,.81],[.476,.095]]) {
+        const eye = point(r, y);
+        fittings.add(new TorusGeometry(.026, .006, 5, 12).rotateY(a).translate(eye.x,y,eye.z), rubber);
+      }
+    }
+    fittings.add(new CylinderGeometry(.037,.046,.035,12).rotateX(Math.PI / 2).translate(0,.46,.453), rubber);
+    const gear = new Mesh(fittings.build(), new MeshStandardMaterial({vertexColors: true, roughness: .61}));
+    gear.scale.setScalar(scale);
+    dimSkyLight(gear);
+    body.add(gear);
+  }
   body.castShadow = true;
   dimSkyLight(body);
   return body;
@@ -144,20 +227,38 @@ function barFlag() {
 let markFlag: CanvasTexture | null = null;
 
 /** A flag on a staff above a buoy `top` metres tall, so the buoy reads from a distance. */
-function flagStaff(group: Group, top: number, flag: { color?: number; map?: CanvasTexture }, size: [number, number]) {
+function flagStaff(group: Group, top: number, flag: { color?: number; map?: CanvasTexture }, size: [number, number], study: boolean) {
   const staff = new Mesh(new CylinderGeometry(0.012, 0.012, 0.9, 6), new MeshStandardMaterial({ color: 0x2c2c2c, roughness: 0.6 }));
   staff.position.y = top + 0.4;
   group.add(staff);
-  const cloth = new Mesh(new PlaneGeometry(...size), new MeshStandardMaterial({ ...flag, roughness: 0.8, side: DoubleSide }));
+  const cloth = new Mesh(new PlaneGeometry(...size, study ? 16 : 1, study ? 5 : 1), new MeshStandardMaterial({ ...flag, roughness: 0.8, side: DoubleSide }));
+  if (study) {
+    dimSkyLight(cloth);
+    const { position, uv } = cloth.geometry.attributes;
+    group.userData.fly = (seconds: number, wind: number) => {
+      const angle = -(wind + 90) * Math.PI / 180;
+      cloth.rotation.y = angle;
+      cloth.position.x = (.01 + size[0] / 2) * Math.cos(angle);
+      cloth.position.z = -(.01 + size[0] / 2) * Math.sin(angle);
+      for (let i = 0; i < position.count; i++) {
+        const u = uv.getX(i), v = uv.getY(i);
+        const phase = 10 * u + v - seconds * 6;
+        position.setY(i, (v - .5) * size[1] + u * (.012 * Math.cos(phase) - .04));
+        position.setZ(i, u * .056 * Math.sin(phase));
+      }
+      position.needsUpdate = true;
+      cloth.geometry.computeVertexNormals();
+    };
+  }
   cloth.position.set(size[0] / 2 + 0.01, top + 0.85 - size[1] / 2, 0);
   group.add(cloth);
 }
 
 /** The orange turning mark, 1.2 m tall, flying the river course's white-black-white flag. */
-export function turningMark(segments = 32, number = 1) {
+export function turningMark(segments = 32, number = 1, study = false) {
   const group = new Group();
-  group.add(inflatable(fabric("#cf3d06", "#9c2c03", String(number)), 1.2, segments));
-  flagStaff(group, 1.16, { map: markFlag ??= barFlag() }, [0.42, 0.3]);
+  group.add(inflatable(fabric(study ? "#fc530c" : "#cf3d06", "#9c2c03", String(number), study), 1.2, segments, study));
+  flagStaff(group, 1.16, { map: markFlag ??= barFlag() }, [0.42, 0.3], study);
   return group;
 }
 
@@ -166,9 +267,9 @@ export const START_FLAG = 0xe8590c;
 export const FINISH_FLAG = 0x1f4fb4;
 
 /** A yellow line buoy with a flag on a staff so the line reads from a distance. */
-export function startBuoy(segments = 24, flag = START_FLAG) {
+export function startBuoy(segments = 24, flag = START_FLAG, study = false) {
   const group = new Group();
-  group.add(inflatable(fabric("#e0ae00", "#b08600", null), 0.8, segments));
-  flagStaff(group, 0.8, { color: flag }, [0.34, 0.22]);
+  group.add(inflatable(fabric(study ? "#ffca0e" : "#e0ae00", "#b08600", null, study), 0.8, segments, study));
+  flagStaff(group, 0.8, { color: flag }, [0.34, 0.22], study);
   return group;
 }

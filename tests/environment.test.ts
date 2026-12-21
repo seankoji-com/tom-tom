@@ -1,7 +1,10 @@
 // Checks on the baked Lane Cove River assets and the sun model: the course must sit in clear
 // water off the club with the sim's axes left true to the compass, and the assets must stay small.
 import { readFileSync, statSync } from "node:fs";
-import { KeepStencilOp, NotEqualStencilFunc, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
+import { InstancedMesh, KeepStencilOp, NotEqualStencilFunc, PerspectiveCamera, Texture, type BufferGeometry, type Mesh, type MeshBasicMaterial } from "three";
+import { createTrees } from "../src/render/environment/trees";
+import { createHouses } from "../src/render/environment/houses";
+import { createYachts } from "../src/render/environment/yachts";
 import { describe, expect, it, vi } from "vitest";
 import { loadEnvironment, parseEnvironment, validateEnvironment, type Manifest } from "../src/render/environment/data";
 import { lightingFor, parseTime, sunPosition } from "../src/render/environment/sun";
@@ -18,6 +21,61 @@ const file = readFileSync(binPath);
 const data = parseEnvironment(manifest, file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
 
 describe("baked river", () => {
+  it("keeps curved yachts instanced with outward normals on both sides of the hull", () => {
+    const fleet = createYachts(data, "high", true);
+    expect(fleet.group.children).toHaveLength(4);
+    for (const name of ["yachts-sloops", "yachts-cruisers"]) {
+      const boat = fleet.group.getObjectByName(name);
+      if (!(boat instanceof InstancedMesh)) throw Error(name);
+      const { position, normal, tint } = boat.geometry.attributes;
+      const sides = new Set<number>();
+      for (let i = 0; i < position.count; i++) {
+        // Only the painted topsides, excluding the fenders hanging alongside.
+        if (!tint.getX(i) || Math.abs(position.getZ(i)) > .1 || position.getY(i) < .02 || position.getY(i) > .08) continue;
+        const side = Math.sign(position.getX(i));
+        expect(side * normal.getX(i)).toBeGreaterThan(.8);
+        sides.add(side);
+      }
+      expect(sides.size).toBe(2);
+    }
+    // Distance LOD and frustum culling hide off-screen yachts and simplify distant ones.
+    const cam = new PerspectiveCamera(55, 16 / 9, 0.5, 2500);
+    cam.position.set(0, 5, 0);
+    cam.lookAt(0, 0, -500);
+    cam.updateMatrixWorld();
+    fleet.update(1, 30, cam);
+    const sloopsNear = fleet.group.getObjectByName("yachts-sloops") as InstancedMesh;
+    const sloopsFar = fleet.group.getObjectByName("yachts-sloops-far") as InstancedMesh;
+    expect(sloopsNear.count + sloopsFar.count).toBeLessThan(data.manifest.yachts.filter((y) => !y.motor).length);
+    expect(sloopsFar.count).toBeGreaterThan(0);
+  });
+
+  it("keeps the same houses and roof positions when the facade texture fails", () => {
+    const light = lightingFor("afternoon");
+    const textured = createHouses(data, "low", light, true, new Texture());
+    const fallback = createHouses(data, "low", light, true);
+    expect(textured.userData.houses).toBeGreaterThan(0);
+    expect(fallback.userData.houses).toBe(textured.userData.houses);
+    for (const name of ["house-walls", "house-roofs"]) {
+      const original = textured.getObjectByName(name);
+      const replacement = fallback.getObjectByName(name);
+      if (!(original instanceof InstancedMesh && replacement instanceof InstancedMesh)) throw Error(name);
+      expect(replacement.instanceMatrix.array).toEqual(original.instanceMatrix.array);
+    }
+  });
+
+  it("retains the mapped trees if either river study texture is unavailable", () => {
+    const original = createTrees(data, "low");
+    for (const [broad, narrow] of [[true, false], [false, true], [true, true], [false, false]]) {
+      const trees = createTrees(data, "low", true, broad ? new Texture() : undefined, narrow ? new Texture() : undefined);
+      expect(trees.userData.trees).toBe(original.userData.trees);
+      expect(!!trees.getObjectByName("trees-atlas-0")).toBe(broad);
+      expect(!!trees.getObjectByName("trees-atlas-5")).toBe(narrow);
+      expect(!!trees.getObjectByName("trees-near-gum")).toBe(!broad);
+      expect(!!trees.getObjectByName("trees-near-spire")).toBe(!narrow);
+    }
+  });
+
   it("keeps the rowing circuit on water and clear of the marks", () => {
     const marks = RACE_MARKS.map(markPoint);
     for (let t = 0; t < 158; t++) {

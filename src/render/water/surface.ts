@@ -23,12 +23,12 @@ export const RIVER_HORIZON = 0x8ca6ad;
 
 // A single mesh with closely spaced quads under the chase camera. The quads
 // widen continuously out to the photographic bank, with no joins between LODs.
-const gridHalf = (quality: Quality) => (quality === "high" ? 104 : 56);
+const gridHalf = (quality: Quality, study = false) => (quality === "high" ? (study ? 56 : 104) : 56);
 /** Vertex spacing at the grid centre. The grid follows the camera in steps of this size so waves don't swim. */
-export const gridStep = (quality: Quality) => NEAR_SPAN / gridHalf(quality);
+export const gridStep = (quality: Quality, study = false) => NEAR_SPAN / gridHalf(quality, study);
 
-export function createWaterGrid(quality: Quality) {
-  const half = gridHalf(quality);
+export function createWaterGrid(quality: Quality, study = false) {
+  const half = gridHalf(quality, study);
   const width = 2 * half + 1;
   const positions = new Float32Array(width * width * 3);
   const indices = new Uint16Array((width - 1) ** 2 * 6);
@@ -53,8 +53,8 @@ export function createWaterGrid(quality: Quality) {
   return geometry;
 }
 
-export function createChop(quality: Quality) {
-  const waves = CHOP.slice(0, quality === "high" ? 8 : 4);
+export function createChop(quality: Quality, study = false) {
+  const waves = CHOP.slice(0, quality === "high" ? (study ? 4 : 8) : 4);
   const vectors = waves.map(() => new Vector4());
   const phases = waves.map(([, , , phase]) => phase);
   const inverseNumbers = waves.map(([wavelength]) => wavelength / (2 * Math.PI));

@@ -109,6 +109,11 @@ export function frameSabot(camera: PerspectiveCamera, boat: Boat) {
 
 /** Fixed views of the player's boat for art checks: `?debugCam=abeam` and friends. Camera only. */
 const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; lookUp: number }> = {
+  river: { right: 5.6, up: 1.12, back: 2.65, lookUp: 1.37 },
+  transom: { right: 1.65, up: .84, back: 2.94, lookUp: .63 },
+  helm: { right: 1.14, up: .86, back: 1.96, lookUp: .32 },
+  tiller: { right: -1.15, up: 1.54, back: 1.56, lookUp: .36 },
+  regatta: { right: 18, up: 3.15, back: -2.8, lookUp: 1.45 },
   abeam: { right: 5.2, up: 1.5, back: -0.1, lookUp: 1.72 },
   port: { right: -5.2, up: 1.5, back: -0.1, lookUp: 1.72 },
   quarter: { right: 2.6, up: 1.5, back: 3.2, lookUp: 0.75 },
@@ -128,6 +133,12 @@ const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; loo
  * `?debugCam=club`, `aerial`, `across` and `maskedge`. Camera only.
  */
 const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [number, number, number] }> = {
+  yacht: { from: [-122, 2.1, -108], at: [-112, 3.6, -115] },
+  coachroof: { from: [-117, 2.6, -115], at: [-113, 1.24, -113.8] },
+  cruiser: { from: [164, 3.4, 22], at: [173, 1.9, 20] },
+  villas: { from: [115, 6, -92], at: [148, 12, -125] },
+  waterfront: { from: [91, 3.5, -79], at: [148, 9, -125] },
+  moorings: { from: [-91, 2.3, -120], at: [-105, 6, -160] },
   // Looking back at the clubhouse and Longueville Wharf from the water off the point.
   club: { from: [-128, 4.5, 122], at: [-82, 5, 146] },
   // High over Woolwich, looking north-west across the course to the Longueville point.
@@ -168,6 +179,7 @@ export function debugView(name: string | null, camera: PerspectiveCamera, boat: 
     view.up,
     centre.z - Math.sin(yaw) * view.right + Math.cos(yaw) * view.back,
   );
-  camera.lookAt(centre.x, view.lookUp, centre.z);
+  const aft = name === "helm" ? 1.18 : name === "tiller" ? .94 : 0;
+  camera.lookAt(centre.x + Math.sin(yaw)*aft, view.lookUp, centre.z + Math.cos(yaw)*aft);
   return true;
 }

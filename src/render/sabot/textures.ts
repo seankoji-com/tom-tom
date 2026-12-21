@@ -47,6 +47,8 @@ export const ATLAS = {
   starboard: rect(0, STRIP_H, 2),
   port: rect(STRIP_H, STRIP_H, 2),
   timber: rect(TIMBER_Y, TIMBER_H, 8),
+  // The registration occupies the otherwise unused right end of the white strip.
+  stern: { u0: 1600 / ATLAS_W, u1: 1780 / ATLAS_W, v0: 2 / ATLAS_H, v1: 62 / ATLAS_H },
   white: { u0: 0.02, u1: 0.03, v0: 0.01, v1: 0.02 } as UvRect,
 };
 
@@ -113,7 +115,7 @@ export function drawTomTomDecal(ctx: CanvasRenderingContext2D, seed = 7000, lett
   ctx.restore();
 }
 
-function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: boolean) {
+function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: boolean, study: boolean) {
   // Positions are fractions of the hull length from the bow. Seen from port the bow is on the
   // left; seen from starboard it is on the right, so the starboard strip is laid out mirrored
   // while the lettering itself still reads left to right.
@@ -130,6 +132,22 @@ function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: 
   ctx.beginPath();
   ctx.rect(0, top, ATLAS_W, STRIP_H);
   ctx.clip();
+  if (study) {
+    // Clear ivory gelcoat with a lip shadow and reflected green light along the chine.
+    const shade = ctx.createLinearGradient(0, top, 0, top + STRIP_H);
+    shade.addColorStop(0, "#9a9586");
+    shade.addColorStop(.14, "#fffdf5");
+    shade.addColorStop(.68, "#fffef9");
+    shade.addColorStop(1, "#b7c1b1");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, top, ATLAS_W, STRIP_H);
+    place(.74, .45, () => {
+      ctx.scale(.95, 1.16);
+      drawTomTomDecal(ctx, 7000, .94);
+    });
+    ctx.restore();
+    return;
+  }
   place(0.125, 0.57, () => {
     ctx.font = '900 180px "Arial Black", "Helvetica Neue", Arial, sans-serif';
     ctx.textAlign = "center";
@@ -148,7 +166,7 @@ function drawLiveryStrip(ctx: CanvasRenderingContext2D, top: number, starboard: 
   ctx.restore();
 }
 
-export function drawTimber(ctx: CanvasRenderingContext2D) {
+export function drawTimber(ctx: CanvasRenderingContext2D, varnished = false) {
   const random = seeded(41);
   const base = ctx.createLinearGradient(0, TIMBER_Y, 0, TIMBER_Y + TIMBER_H);
   base.addColorStop(0, "#a8692f");
@@ -156,6 +174,37 @@ export function drawTimber(ctx: CanvasRenderingContext2D) {
   base.addColorStop(1, "#a3652c");
   ctx.fillStyle = base;
   ctx.fillRect(0, TIMBER_Y, ATLAS_W, TIMBER_H);
+  if (varnished) {
+    // Short overlapping fibres and rubbed patches in the varnish. Avoid
+    // stripes running the entire length of the tiller and rudder cheeks.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, TIMBER_Y, ATLAS_W, TIMBER_H);
+    ctx.clip();
+    ctx.fillStyle = "#b77443";
+    ctx.fillRect(0, TIMBER_Y, ATLAS_W, TIMBER_H);
+    for (let i = 0; i < 5200; i++) {
+      const x = random() * (ATLAS_W + 260) - 260;
+      const y = TIMBER_Y + random() * TIMBER_H;
+      const length = 3 + random() ** 3 * 330;
+      const drift = Math.sin(y * .14 + x * .005) * length * .018;
+      ctx.strokeStyle = random() < .48 ? "rgba(68,30,16,.13)" : "rgba(255,199,129,.12)";
+      ctx.lineWidth = .3 + 1.2 * random();
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+      ctx.quadraticCurveTo(x + length * .5,y + drift,x + length,y + drift * .6);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 100; i++) {
+      const x = random() * ATLAS_W, y = TIMBER_Y + random() * TIMBER_H;
+      ctx.fillStyle = i % 3 ? "rgba(66,38,29,.15)" : "rgba(255,226,184,.19)";
+      for (let j = 0; j < 12; j++) {
+        ctx.fillRect(x + random()*26, y + random()*5, random()*11, random()*1.3);
+      }
+    }
+    ctx.restore();
+    return;
+  }
   for (let i = 0; i < 170; i++) {
     const y = TIMBER_Y + random() * TIMBER_H;
     const drift = (random() - 0.5) * 14;
@@ -172,14 +221,35 @@ export function drawTimber(ctx: CanvasRenderingContext2D) {
  * Atlas for the hull material: Tom Tom's with its decals, or a plain one. A rival painted as a club boat has
  * its own atlas of the same layout (./livery.ts).
  */
-export function hullAtlas(tomtom: boolean): Texture {
+export function hullAtlas(tomtom: boolean, study = false): Texture {
   const [canvas, ctx] = makeCanvas(ATLAS_W, ATLAS_H);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, ATLAS_W, ATLAS_H);
-  drawTimber(ctx);
+  drawTimber(ctx, tomtom);
   if (tomtom) {
-    drawLiveryStrip(ctx, 0, true);
-    drawLiveryStrip(ctx, STRIP_H, false);
+    drawLiveryStrip(ctx, 0, true, study);
+    drawLiveryStrip(ctx, STRIP_H, false, study);
+    if (study) {
+      ctx.translate(1600, 962);
+      ctx.fillStyle = "#10233f";
+      ctx.beginPath();
+      ctx.moveTo(104, 9);
+      ctx.lineTo(147, 18);
+      ctx.lineTo(104, 26);
+      ctx.fill();
+      ctx.fillStyle = "#ffcb4b";
+      ctx.font = "bold 9px sans-serif";
+      ctx.fillText("GFS", 105, 21);
+      ctx.fillStyle = "#131e2c";
+      ctx.font = "900 13px sans-serif";
+      ctx.fillText("4044", 110, 39);
+      ctx.font = "900 20px sans-serif";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#10233f";
+      ctx.strokeText("9", 151, 27);
+      ctx.fillStyle = "#ffcf42";
+      ctx.fillText("9", 151, 27);
+    }
   }
   return finish(canvas);
 }
@@ -190,6 +260,7 @@ export function hullAtlas(tomtom: boolean): Texture {
 const BLUE = "#11279a";
 
 export interface SailArt {
+  study?: boolean;
   /** Sail number. */
   number: string;
   /** Tom Tom's full dress: class badge, NZ, MC Sails badge, blue tape, window. */
@@ -233,7 +304,7 @@ export function sailTexture(art: SailArt): Texture {
 
   // Coloured cloth keeps its own colour in the doubled and reinforced parts, a little paler; only the tape
   // down the leech stays white.
-  const cloth = art.cloth ?? LAMINATE;
+  const cloth = art.cloth ?? (art.study ? "#b7c6da" : LAMINATE);
   const tinted = art.cloth !== undefined;
   const pale = (toward: number, alpha: number, plain: string) => {
     if (!tinted) return plain;
@@ -293,11 +364,19 @@ export function sailTexture(art: SailArt): Texture {
   ctx.lineCap = "round";
   for (const height of [0.45, 0.95, 1.5, 2.1, 2.7]) {
     ctx.strokeStyle = tinted ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.6)";
-    ctx.lineWidth = 5 * scale;
+    ctx.lineWidth = (art.study ? 8 : 5) * scale;
     line([SAIL.foot, 0.02], [0.04, height]);
     ctx.strokeStyle = "rgba(120,132,145,0.22)";
     ctx.lineWidth = 1.5 * scale;
     line([SAIL.foot, 0.035], [0.04, height + 0.012]);
+    if (art.study) {
+      ctx.save();
+      ctx.setLineDash([3, 2]);
+      ctx.strokeStyle = "rgba(54,67,85,.55)";
+      ctx.lineWidth = 1.3;
+      line([SAIL.foot, .016], [.04, height - .006]);
+      ctx.restore();
+    }
   }
   ctx.strokeStyle = tinted ? "rgba(255,255,255,0.26)" : "rgba(255,255,255,0.5)";
   ctx.lineWidth = 4 * scale;
@@ -371,7 +450,7 @@ export function sailTexture(art: SailArt): Texture {
       ctx.font = '900 176px "Helvetica Neue", Arial, sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.scale(0.92, 1);
+      ctx.scale(art.study ? 1.02 : .92, art.study ? 1.08 : 1);
       if (tinted) {
         // A hairline of the other ink keeps the figures' edges crisp where the cloth is mid-toned.
         ctx.lineJoin = "round";
@@ -379,7 +458,7 @@ export function sailTexture(art: SailArt): Texture {
         ctx.strokeStyle = ink === INK_DARK ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)";
         ctx.strokeText(art.number, 0, 0);
       }
-      ctx.fillStyle = ink;
+      ctx.fillStyle = mirror && art.study ? "#656e78" : ink;
       ctx.fillText(art.number, 0, 0);
     }, mirror);
   numbers(0.47, 1.82, false);

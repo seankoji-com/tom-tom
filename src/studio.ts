@@ -89,7 +89,7 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
   }
 
   const { scene, sun } = world;
-  const sky = scene.children.find(o => o instanceof Sky)!;
+  const sky = scene.children.find(o => o instanceof Sky);
   const ambient = scene.children.find(o => o instanceof HemisphereLight)!;
   const water = scene.children.find(o => o instanceof Mesh && o.material instanceof ShaderMaterial && o.material.uniforms.wakeMap) as Mesh;
   const material = water.material as ShaderMaterial;
@@ -123,7 +123,7 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
   function moveSun() {
     const az = azimuth * Math.PI / 180, el = elevation * Math.PI / 180;
     world.lighting.direction.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
-    sky.material.uniforms.sunPosition.value.copy(world.lighting.direction);
+    if (sky) sky.material.uniforms.sunPosition.value.copy(world.lighting.direction);
   }
   field("Sun bearing", azimuth, n => { azimuth = n; moveSun(); }, 0, 360, .1);
   field("Sun elevation", elevation, n => { elevation = n; moveSun(); }, 0, 90, .1);
@@ -138,9 +138,11 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
     field("Haze colour", fog.color, () => {});
     field("Haze density", fog.density, n => fog.density = n, 0, .01, .00001);
   }
-  const skyU = sky.material.uniforms;
-  for (const [key, max] of [["turbidity", 20], ["rayleigh", 5], ["cloudCoverage", 1], ["cloudDensity", 1]] as const) {
-    field(key, skyU[key].value, n => skyU[key].value = n, 0, max);
+  if (sky) {
+    const skyU = sky.material.uniforms;
+    for (const [key, max] of [["turbidity", 20], ["rayleigh", 5], ["cloudCoverage", 1], ["cloudDensity", 1]] as const) {
+      field(key, skyU[key].value, n => skyU[key].value = n, 0, max);
+    }
   }
   group("Sabot");
   let hull = .5, sail = .62, previous: BoatView | undefined;

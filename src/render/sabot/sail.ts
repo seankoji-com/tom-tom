@@ -12,6 +12,7 @@ import { ease, SAIL, sailChord } from "./dims";
 export type TelltaleMode = "sim" | "rigid" | "none";
 
 export interface SailOptions {
+  study?: boolean;
   texture: Texture;
   opaqueNumbers?: boolean;
   /** Columns along the chord and rows up the luff. */
@@ -21,19 +22,36 @@ export interface SailOptions {
 }
 
 /** Laminate sail material: shiny film, see-through cloth and light glowing through from the sunny side. */
-export function sailMaterial(texture: Texture, opaqueNumbers = false) {
+export function sailMaterial(texture: Texture, opaqueNumbers = false, study = false) {
   const material = new MeshStandardMaterial({
     map: texture,
     side: DoubleSide,
     transparent: true,
     color: 0xe6e6e6,
-    roughness: 0.62,
+    roughness: study ? .4 : 0.62,
     metalness: 0,
   });
   // Keep front/back winding available to the shader. Three flips the winding
   // on its second transparent pass, making both sides appear front-facing.
   material.forceSinglePass = opaqueNumbers;
   material.onBeforeCompile = (shader) => {
+    if (study) {
+      // Tension creases run out from the clew. Fade them before they get subpixel.
+      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+        #include <normal_fragment_maps>
+        vec2 fromClew = (vMapUv - vec2(.046, .006)) * vec2(1.95, 3.1);
+        float radius = length(fromClew);
+        float fan = atan(fromClew.y, fromClew.x) * 112.0 + sin(radius * 19.0);
+        float wrinkle = sin(fan) * (1.0 - smoothstep(0.4, 2.8, fwidth(fan)));
+        float warp = dot(vMapUv, vec2(185.0, 73.0)) + 3.0 * sin(vMapUv.y * 32.0);
+        float weave = sin(warp) * (1.0 - smoothstep(.4, 2.8, fwidth(warp)));
+        vec3 across = cross(dFdy(-vViewPosition), normal);
+        vec3 along = cross(normal, dFdx(-vViewPosition));
+        vec3 tangent = across * dFdx(vMapUv.x) + along * dFdy(vMapUv.x);
+        tangent *= inversesqrt(max(dot(tangent,tangent), 1e-16));
+        normal = normalize(normal + .035 * weave * tangent + .13 * wrinkle * exp(-radius) * cross(normal,tangent));
+      `);
+    }
     if (opaqueNumbers) {
       // The port face looks at the back of the same panel. Reverse just the
       // number patch there so both sides read correctly with one texture.
@@ -57,7 +75,7 @@ export function sailMaterial(texture: Texture, opaqueNumbers = false) {
       #endif`,
     );
   };
-  material.customProgramCacheKey = () => opaqueNumbers ? "sabot-sail-opaque" : "sabot-sail";
+  material.customProgramCacheKey = () => (opaqueNumbers ? "sabot-sail-opaque" : "sabot-sail") + (study ? "-film" : "");
   return material;
 }
 
@@ -104,6 +122,7 @@ export class Sail {
   private flogging = 0;
   private readonly telltales: Telltale[] = [];
   private readonly mode: TelltaleMode;
+  private readonly yarnScale: number;
   private tellPosition: Float32Array | null = null;
 
   constructor(options: SailOptions) {
@@ -111,6 +130,7 @@ export class Sail {
     this.columns = columns;
     this.rows = rows;
     this.mode = options.telltales;
+    this.yarnScale = options.study ? .62 : 1;
     const count = (columns + 1) * (rows + 1);
     this.position = new Float32Array(count * 3);
     const uv = new Float32Array(count * 2);
@@ -159,14 +179,14 @@ export class Sail {
     this.geometry.setIndex(index);
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
-    this.mesh = new Mesh(this.geometry, sailMaterial(options.texture, options.opaqueNumbers));
+    this.mesh = new Mesh(this.geometry, sailMaterial(options.texture, options.opaqueNumbers, options.study));
     this.mesh.castShadow = true;
     this.mesh.renderOrder = 5;
 
     if (this.mode !== "none") {
       for (const [u, v] of TELL_SPOTS) {
         const column = Math.min(columns - 1, Math.round(u ** (1 / 1.15) * columns));
-        const row = Math.round(v * rows);
+        const row = Math.round((options.study && v > .5 ? .79 : v) * rows);
         for (const face of [-1, 1]) {
           this.telltales.push({ column, row, face, droop: 0.06, flutter: 0.1, phase: this.telltales.length * 1.7 });
         }
@@ -323,9 +343,10 @@ export class Sail {
         const dy = ty * cos - sin;
         const dz = tz * cos;
         // Ribbon width lies in the sail's surface, square to the yarn.
-        const wx = -sin * tx * TELL_HALF_WIDTH;
-        const wy = cos * TELL_HALF_WIDTH;
-        const wz = -sin * tz * TELL_HALF_WIDTH;
+        const width = TELL_HALF_WIDTH * this.yarnScale;
+        const wx = -sin * tx * width;
+        const wy = cos * width;
+        const wz = -sin * tz * width;
         const sway = wave * 0.012 * n;
         out[o] = px + wx + nx * sway;
         out[o + 1] = py + wy;
@@ -334,9 +355,9 @@ export class Sail {
         out[o + 4] = py - wy;
         out[o + 5] = pz - wz + nz * sway;
         o += 6;
-        px += dx * TELL_SEGMENT;
-        py += dy * TELL_SEGMENT;
-        pz += dz * TELL_SEGMENT;
+        px += dx * TELL_SEGMENT * this.yarnScale;
+        py += dy * TELL_SEGMENT * this.yarnScale;
+        pz += dz * TELL_SEGMENT * this.yarnScale;
       }
     });
     this.telltaleMesh!.geometry.attributes.position.needsUpdate = true;

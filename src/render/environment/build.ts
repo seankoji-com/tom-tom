@@ -14,6 +14,10 @@ const normal = new Vector3();
 const centre = new Vector3();
 
 export class MeshBuilder {
+  // Optional per-corner normals on curved panels, keyed by the original vertex
+  // so winding fixes and colour breaks don't introduce seams.
+  private readonly smooth = new Map<number, Vector3>();
+  readonly cornerNormals = new Map<Vector3, Vector3>();
   private readonly positions: number[] = [];
   private readonly colours: number[] = [];
   private readonly tints: number[] = [];
@@ -32,6 +36,8 @@ export class MeshBuilder {
     }
     colour.set(tone);
     for (const p of [a, b, c]) {
+      const n = this.cornerNormals.get(p);
+      if (n) this.smooth.set(this.tints.length, n);
       this.positions.push(p.x, p.y, p.z);
       this.colours.push(colour.r, colour.g, colour.b);
       this.tints.push(this.tint);
@@ -101,6 +107,7 @@ export class MeshBuilder {
     geometry.setAttribute("color", new Float32BufferAttribute(this.colours, 3));
     geometry.setAttribute("tint", new Float32BufferAttribute(this.tints, 1));
     geometry.computeVertexNormals();
+    for (const [index, n] of this.smooth) geometry.attributes.normal.setXYZ(index, n.x, n.y, n.z);
     return geometry;
   }
 }

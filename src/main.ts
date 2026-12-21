@@ -94,10 +94,11 @@ function showDock(show: boolean) {
   document.body.classList.toggle("docked", show);
 }
 showDock(docked);
+const riverStudy = params.get("river") !== "off";
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
 const renderer = new WebGLRenderer({
-  canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
+  canvas, antialias: quality === "high" && !riverStudy, powerPreference: "high-performance", stencil: true,
 });
 const scaler = new ResolutionScaler({
   quality,
@@ -105,11 +106,17 @@ const scaler = new ResolutionScaler({
   enabled: !debugCam && !params.has("fixedDpr"),
 });
 configureRenderer(renderer, quality, scaler.pixelRatio);
-const world = createWorld(renderer, quality, timeOfDay);
+const world = createWorld(renderer, quality, timeOfDay, riverStudy);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
 world.scene.add(startRibbon, finishRibbon);
 const chase = new ChaseCamera(1);
-const water = createWater(world.scene, quality, { horizon: world.lighting.waterHorizon, body: world.lighting.waterBody });
+if (debugCam === "regatta") {
+  chase.camera.zoom = 3.1;
+  chase.camera.updateProjectionMatrix();
+}
+const water = createWater(world.scene, quality, {
+  horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy,
+});
 const traffic = createTraffic(world.scene);
 const targetArrow = createTargetArrow(world.scene);
 const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
@@ -207,7 +214,7 @@ let moments = new MomentLog(race);
 const confetti = createConfetti(document.querySelector<HTMLCanvasElement>("#confetti")!);
 /** The most skill stars earned on the course just raced, this race included; undefined for a scripted replay. */
 let courseStars: number | undefined;
-views.push(createBoatModel(fleetLivery(selected), quality, { player: true }));
+views.push(createBoatModel(fleetLivery(selected), quality, { player: true, riverStudy }));
 world.scene.add(views[0].group);
 /** Sail numbers/names of the rival models currently in the scene. */
 let rivalKey = "";
@@ -234,7 +241,7 @@ function showBoat(boat: FleetBoat, twoUp = race.assistance === "fun") {
   if (boat === ownDressed && !!views[0].crew === twoUp) return;
   ownDressed = boat;
   labelBoat(boat);
-  const view = createBoatModel(fleetLivery(boat), quality, { player: true, twoUp });
+  const view = createBoatModel(fleetLivery(boat), quality, { player: true, twoUp, riverStudy });
   pickSailors(view, true);
   world.scene.remove(views[0].group);
   views[0].dispose();
@@ -257,7 +264,7 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   const old = views.splice(1);
   state.rivals.forEach((rival, i) => {
     const entry = rival.entry!;
-    const view = createBoatModel(boats[i] ? fleetLivery(boats[i]) : { kind: "rival", number: entry.number, colour: entry.colour }, quality, { twoUp });
+    const view = createBoatModel(boats[i] ? fleetLivery(boats[i]) : { kind: "rival", number: entry.number, colour: entry.colour }, quality, { twoUp, riverStudy });
     pickSailors(view, false);
     views.push(view);
     world.scene.add(view.group);
@@ -835,9 +842,13 @@ function frame(now: number) {
     // The race numbers its buoys the same way, with the finish buoy straight after the course's marks.
     const buoy = index < 2 ? index : mark ? index : finishBob && pin ? 2 + marks.length : -1;
     bob.mesh.visible = !preview && !ladder.run && buoy >= 0;
+    if (bob.mesh.visible) bob.mesh.userData.fly?.(reducedMotion.matches ? 0 : sceneTime + bob.phase, shown.wind.from);
     const at = mark ? markPoint(mark) : finishBob ? pin : null;
     if (at) toWorld(at.x, at.z, 0, bob.mesh.position);
     bob.mesh.position.y = Math.sin(sceneTime * 1.6 + bob.phase) * 0.06;
+    if (riverStudy && bob.mesh.visible) {
+      bob.mesh.position.y = water.heightAt(bob.mesh.position.x, -bob.mesh.position.z, sceneTime);
+    }
     bob.mesh.rotation.z = Math.sin(sceneTime * 1.3 + bob.phase) * 0.05;
     bob.mesh.rotation.x = 0;
     if (reducedMotion.matches) continue;
@@ -851,7 +862,8 @@ function frame(now: number) {
       bob.mesh.position.y -= Math.abs(lean) * (mark ? 0.2 : 0.5);
     }
   }
-  world.environment.update(sceneTime, shown.boat.from);
+  world.environment.update(sceneTime, shown.boat.from, chase.camera);
+  if (riverStudy && renderer.shadowMap.enabled && frames % 3 === 0) renderer.shadowMap.needsUpdate = true;
   const renderFrom = performance.now();
   if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
   else renderer.render(world.scene, chase.camera);
@@ -1193,6 +1205,10 @@ window.__tomtom = {
     showBoat(artBoat ?? fleetBoat(raceOptions.player));
   },
   look: (view, boat) => {
+    if (view === "regatta" || debugCam === "regatta") {
+      chase.camera.zoom = view === "regatta" ? 3.1 : 1;
+      chase.camera.updateProjectionMatrix();
+    }
     debugCam = view;
     debugBoat = boat === undefined ? null : String(boat);
   },
