@@ -268,10 +268,12 @@
         <button id="route-play" type="button"><span>Skip ⏭</span><span class="clock"></span></button>
       </div>
       <div id="result-bar">
-        <div id="result-tabs" role="tablist" aria-label="Race result">
-          <button id="tab-route" type="button" role="tab" aria-selected="true" aria-controls="route">Route</button>
-          <button id="tab-notes" type="button" role="tab" aria-selected="false" aria-controls="result-notes">Stats &amp; tips</button>
-          <button id="tab-series" type="button" role="tab" aria-selected="false" aria-controls="result-series" hidden>Series</button>
+        <div id="result-tabs">
+          <div role="tablist" aria-label="Race result">
+            <button id="tab-route" type="button" role="tab" aria-selected="true" aria-controls="route-map">Route</button>
+            <button id="tab-notes" type="button" role="tab" aria-selected="false" aria-controls="result-notes" tabindex="-1">Stats &amp; tips</button>
+            <button id="tab-series" type="button" role="tab" aria-selected="false" aria-controls="result-series" tabindex="-1" hidden>Series</button>
+          </div>
           <button id="sheet-open" type="button">Time sheet</button>
         </div>
         <div id="result-actions"><button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>

@@ -40,6 +40,7 @@ describe("the route log", () => {
     expect(race.boat.finished).toBe(true);
     const track = log.tracks[0];
     expect(track.done).toBe(true);
+    expect(track.home).toBe(true);
     const last = { x: track.xs.at(-1)!, z: track.zs.at(-1)! };
     expect(fromLine(line, last).past).toBeGreaterThanOrEqual(0);
     expect(fromLine(line, last).past).toBeLessThan(0.2);
@@ -54,6 +55,8 @@ describe("the route log", () => {
     log.observe(race);
     expect(log.tracks.every(track => track.done)).toBe(true);
     expect(log.tracks.every(track => track.ticks.at(-1) === race.tick)).toBe(true);
+    // Boats still out there when the race closed did not get home, so the map keeps them marked.
+    expect(log.tracks.every(track => !track.home)).toBe(true);
   });
 
   it("finds a boat between kept positions", () => {

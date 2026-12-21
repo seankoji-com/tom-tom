@@ -149,8 +149,9 @@ export class RouteMap {
       for (let i = tracks.length - 1; i >= 0; i--) {
         const track = tracks[i];
         const at = trackAt(track, tick);
-        // A boat that has finished leaves the water to the boats still racing; the sailor stays marked.
-        if (!at || (i > 0 && track.done && tick >= track.ticks[track.ticks.length - 1])) continue;
+        // A boat that has finished leaves the water to the boats still racing; the sailor, and a boat still out
+        // there when the race closed, stay marked.
+        if (!at || (i > 0 && track.home && tick >= track.ticks[track.ticks.length - 1])) continue;
         ctx.beginPath();
         ctx.arc(layout.x(at), layout.y(at), i === 0 ? (options.small ? 4 : 5.5) : (options.small ? 2.6 : 3.6), 0, Math.PI * 2);
         ctx.fillStyle = i === 0 ? PLAYER_COLOUR : rivalColour(i - 1);
@@ -167,11 +168,13 @@ export class RouteMap {
 function drawTrack(ctx: CanvasRenderingContext2D, track: RouteTrack, tick: number, layout: Layout, colour: string, width: number) {
   const { ticks, xs, zs } = track;
   if (ticks.length < 2 || tick <= ticks[0]) return;
+  const p = { x: xs[0], z: zs[0] };
   ctx.beginPath();
-  ctx.moveTo(layout.x({ x: xs[0], z: zs[0] }), layout.y({ x: xs[0], z: zs[0] }));
+  ctx.moveTo(layout.x(p), layout.y(p));
   let i = 1;
   for (; i < ticks.length && ticks[i] <= tick; i++) {
-    const p = { x: xs[i], z: zs[i] };
+    p.x = xs[i];
+    p.z = zs[i];
     ctx.lineTo(layout.x(p), layout.y(p));
   }
   if (i < ticks.length) {

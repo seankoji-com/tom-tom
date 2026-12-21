@@ -38,7 +38,8 @@
 #result:not([data-tab=route]) #route-play { display: none; }
 
 #result-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 3px solid var(--ink); }
-#result-tabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 14px; background: #dcefff; }
+#result-tabs, #result-tabs > [role=tablist] { display: flex; flex-wrap: wrap; gap: 3px; }
+#result-tabs { padding: 3px; border-radius: 14px; background: #dcefff; }
 #result #result-tabs button { margin: 0; min-height: 40px; padding: 6px 12px; border-radius: 11px; background: none; font-size: 14px; }
 #result #result-tabs [aria-selected=true] { background: var(--ink); color: #fffef7; }
 #result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
@@ -48,10 +49,12 @@
 @media (max-width: 640px) {
   /* Upright, the map takes the height the narrow card leaves free. */
   #route { height: clamp(240px, 100dvh - 330px, 520px); }
-  #route-ribbon { max-width: calc(100% - 86px); }
+  /* The ribbon stops short of the compass and the Skip button below it, however tall it wraps. */
+  #route-ribbon { max-width: calc(100% - 128px); }
   #result #route-play { right: 10px; top: 84px; }
   #result-actions { margin-left: 0; width: 100%; justify-content: center; }
-  #result-tabs { width: 100%; justify-content: center; }
+  #result-tabs, #result-tabs > [role=tablist] { justify-content: center; }
+  #result-tabs { width: 100%; }
   #result #route-ribbon .trophy { display: none; }
   #result #skill-stars { gap: 4px; }
   #result #skill-stars li { padding: 3px 8px 3px 5px; }
@@ -62,13 +65,13 @@
   #result > div.card { display: flex; width: min(880px, 98vw); }
   #route { flex: 1; height: calc(100dvh - 26px); }
   #result #route-ribbon .trophy { display: none; }
-  #route-ribbon { padding: 5px 10px; max-width: calc(100% - 86px); }
+  #route-ribbon { padding: 5px 10px; max-width: calc(100% - 128px); }
   #result #route-ribbon h1 { font-size: 20px; }
   #result #result-copy { font-size: 12px; }
   #result #route-play { right: 10px; top: 76px; }
   #result-bar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; width: 178px; padding: 8px; border-top: 0;
     border-left: 3px solid var(--ink); overflow: auto; }
-  #result-tabs, #result-actions { flex-direction: column; width: 100%; margin: 0; }
+  #result-tabs, #result-tabs > [role=tablist], #result-actions { flex-direction: column; flex-wrap: nowrap; width: 100%; margin: 0; }
   #result #result-tabs button, #result #result-actions button { min-height: 36px; padding: 4px 10px; font-size: 14px; }
   #result #result-actions #again { margin-bottom: 4px; }
 }
@@ -80,4 +83,5 @@
 #review #review-map.big { left: 50%; top: 45%; translate: -50% -50%; width: min(760px, 92vw, 140dvh); aspect-ratio: 16 / 10; z-index: 2; }
 #review-map canvas { display: block; width: 100%; height: 100%; }
 @media (max-width: 950px) { #review #review-map { left: 8px; top: 112px; width: 170px; } }
-@media (max-height: 550px) and (orientation: landscape) { #review #review-map { top: 99px; width: 140px; } }
+/* A phone on its side keeps the key moments on the left, so the map moves under the wind clock. */
+@media (max-height: 550px) and (orientation: landscape) { #review #review-map:not(.big) { left: auto; right: 8px; top: 108px; width: 150px; } }

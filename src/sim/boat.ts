@@ -852,6 +852,13 @@ const SAIL_ON_PACE = 1.8;
 export function sailOn(boat: Boat, dt: number) {
   const { centre } = finishLine(boat.course);
   boat.time += dt;
+  // Pushed over the line while capsized: she comes upright where she is before sailing on.
+  if (boat.recover > 0) {
+    boat.recover = Math.max(0, boat.recover - dt);
+    boat.speed = approach(boat.speed, 0, 3, dt);
+    if (boat.recover > 0) return;
+    boat.spill = 0;
+  }
   boat.steer = approach(boat.steer, 0, 3, dt);
   boat.heading = wrap(boat.heading + clamp(difference(SAIL_ON_HEADING, boat.heading), -6 * dt, 6 * dt));
   const clear = distance(boat.x, boat.z, centre) >= SAIL_ON_DISTANCE;

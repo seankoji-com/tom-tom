@@ -29,18 +29,39 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
   const map = new RouteMap(canvas);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let scene: RouteScene | null = null;
-  let shownFor: RaceState | null = null;
+  let shownFor: RouteLog | null = null;
   let started = 0;
   let playing = false;
   let request = 0;
 
+  /** The stats panel stops above the stars, which open out taller on a narrow screen. */
+  function fitPanels() {
+    if (result.dataset.tab !== "notes") return;
+    panels.notes.style.bottom = stars.hidden ? "" : Math.max(60, canvas.clientHeight - stars.offsetTop + 8) + "px";
+  }
   function select(tab: Tab) {
     result.dataset.tab = tab;
-    for (const [name, button] of Object.entries(tabs)) button.setAttribute("aria-selected", String(name === tab));
+    for (const [name, button] of Object.entries(tabs)) {
+      button.setAttribute("aria-selected", String(name === tab));
+      button.tabIndex = name === tab ? 0 : -1;
+    }
     panels.notes.hidden = tab !== "notes";
     panels.series.hidden = tab !== "series";
+    fitPanels();
   }
-  for (const [name, button] of Object.entries(tabs)) button.addEventListener("click", () => select(name as Tab));
+  for (const [name, button] of Object.entries(tabs)) {
+    button.addEventListener("click", () => select(name as Tab));
+    // Arrow keys move between the tabs, as in any tab list.
+    button.addEventListener("keydown", event => {
+      const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const open = (Object.keys(tabs) as Tab[]).filter(tab => !tabs[tab].hidden);
+      const next = open[(open.indexOf(name as Tab) + step + open.length) % open.length];
+      select(next);
+      tabs[next].focus();
+    });
+  }
 
   function insets() {
     const top = Math.max(ribbon.offsetTop + ribbon.offsetHeight, play.offsetTop + play.offsetHeight, 70) + 10;
@@ -52,6 +73,8 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
   }
   function draw(now: number) {
     if (!scene) return;
+    // The banks load after the race can finish; pick them up once they arrive.
+    if (!scene.ground) scene.ground = ground();
     const { from, to } = span(scene.log);
     const progress = playing ? Math.min(1, (now - started) / (ROUTE_REPLAY_SECONDS * 1000)) : 1;
     const tick = from + (to - from) * progress;
@@ -63,10 +86,18 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
   }
   function loop(now: number) {
     request = 0;
+    // Left for the menu or the replay: the map has finished sailing when the card comes back.
+    if (result.hidden) {
+      playing = false;
+      syncPlay();
+      return;
+    }
     draw(now);
     if (playing) request = requestAnimationFrame(loop);
   }
   function syncPlay() {
+    // With reduced motion the map is shown whole and there is nothing to sail again.
+    play.hidden = reduced.matches;
     play.firstChild!.textContent = playing ? "Skip ⏭" : "Replay ↻";
     if (!playing) play.lastChild!.textContent = "";
     play.setAttribute("aria-label", playing ? "Skip to the end of the map's replay" : "Sail the race again on the map");
@@ -87,7 +118,10 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
       draw(performance.now());
     } else start();
   });
-  new ResizeObserver(() => { if (scene && !playing) draw(performance.now()); }).observe(canvas);
+  new ResizeObserver(() => {
+    fitPanels();
+    if (scene && !playing) draw(performance.now());
+  }).observe(canvas);
 
   function key(state: RaceState) {
     // The sailor first, then the rivals home first, then those that did not finish.
@@ -111,8 +145,9 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
 
   return {
     show(state: RaceState, log: RouteLog) {
-      if (shownFor === state) return;
-      shownFor = state;
+      // Once per race: back from watching the replay, the card keeps its tab and its finished map.
+      if (shownFor === log) return;
+      shownFor = log;
       scene = { course: state.boat.course, wind: { from: state.wind.from, speed: state.wind.speed }, log, ground: ground() };
       tabs.series.hidden = !state.series;
       key(state);
@@ -120,11 +155,11 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
       start();
     },
     hide() {
-      if (!shownFor) return;
-      shownFor = null;
-      scene = null;
+      if (!playing) return;
       playing = false;
       cancelAnimationFrame(request);
+      request = 0;
+      syncPlay();
     },
   };
 }
@@ -135,6 +170,8 @@ export function bindReviewMap(ground: () => RouteScene["ground"]) {
   const canvas = byId<HTMLCanvasElement>("review-map-canvas");
   const map = new RouteMap(canvas);
   let scene: RouteScene | null = null;
+  // What the canvas last showed, so a paused replay is not redrawn every frame.
+  let drawn = "";
   toggle.addEventListener("click", () => {
     const big = toggle.classList.toggle("big");
     toggle.setAttribute("aria-pressed", String(big));
@@ -143,10 +180,15 @@ export function bindReviewMap(ground: () => RouteScene["ground"]) {
     open(state: RaceState, log: RouteLog) {
       scene = { course: state.boat.course, wind: { from: state.wind.from, speed: state.wind.speed }, log, ground: ground() };
       toggle.hidden = !log.tracks.length;
+      drawn = "";
     },
     draw(tick: number) {
       if (!scene || toggle.hidden) return;
+      if (!scene.ground) scene.ground = ground();
       const big = toggle.classList.contains("big");
+      const now = [tick, big, canvas.clientWidth, canvas.clientHeight, !!scene.ground].join();
+      if (now === drawn) return;
+      drawn = now;
       const inset = big ? 20 : 10;
       map.draw(scene, tick, { top: inset + (big ? 30 : 22), right: inset, bottom: inset, left: inset },
         { heads: true, small: !big, compass: { x: canvas.clientWidth - (big ? 34 : 22), z: big ? 34 : 22 } });

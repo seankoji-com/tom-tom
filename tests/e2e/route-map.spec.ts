@@ -17,6 +17,8 @@ const share = (page: import("@playwright/test").Page, id: string, rgb: [number, 
   return near / (data.length / 4);
 }, [id, rgb] as const);
 const GOLD: [number, number, number] = [0xff, 0xd2, 0x3f];
+type Box = { x: number; y: number; width: number; height: number } | null;
+const overlap = (a: Box, b: Box) => !!a && !!b && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 test("the finish card's map sails the race again, then the replay keeps a corner map", async ({ page }, info) => {
   test.setTimeout(240_000);
@@ -57,6 +59,7 @@ test("the finish card's map sails the race again, then the replay keeps a corner
       expect(box.y + box.height, id + " on a " + name + " phone").toBeLessThanOrEqual(height);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
+    expect(overlap(await page.locator("#route-ribbon").boundingBox(), await play.boundingBox()), "ribbon and Skip on a " + name + " phone").toBe(false);
     await page.screenshot({ path: shots + quality + "-route-" + name + ".png" });
   }
   await page.setViewportSize(desktop);
@@ -89,5 +92,14 @@ test("the finish card's map sails the race again, then the replay keeps a corner
   await corner.click();
   await expect(corner).toHaveAttribute("aria-pressed", "false");
   await page.screenshot({ path: shots + quality + "-route-replay.png" });
+  // On a phone the corner map stays clear of the key moments.
+  for (const [width, height, name] of [[390, 844, "portrait"], [844, 390, "landscape"]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: shots + quality + "-route-replay-" + name + ".png" });
+    const notes = page.locator("#review-notes");
+    if (await notes.isVisible()) expect(overlap(await corner.boundingBox(), await notes.boundingBox()), "corner map and key moments on a " + name + " phone").toBe(false);
+  }
+  await page.setViewportSize(desktop);
   expect(errors).toEqual([]);
 });

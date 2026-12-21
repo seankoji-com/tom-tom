@@ -11,6 +11,8 @@ export interface RouteTrack {
   zs: number[];
   /** True once the track is over: the boat finished, was wrecked, or the race closed. */
   done: boolean;
+  /** True when the track ended because the boat crossed her finish line. */
+  home?: boolean;
 }
 
 /**
@@ -43,7 +45,10 @@ export class RouteLog {
       track.xs.push(boat.x);
       track.zs.push(boat.z);
       this.endTick = Math.max(this.endTick, state.tick);
-      if (over) track.done = true;
+      if (over) {
+        track.done = true;
+        track.home = boat.finishTime !== null;
+      }
     });
   }
 }

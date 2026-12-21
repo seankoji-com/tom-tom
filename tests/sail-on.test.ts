@@ -38,6 +38,22 @@ describe("sailing on after the finish", () => {
     expect(boat.finishTime).toBe(finishTime);
   });
 
+  it("rights a boat pushed over the line while capsized before she sails on", () => {
+    const { race } = nearlyHome();
+    for (let i = 0; i < 120 && race.mode === "sailing"; i++) stepRace(race);
+    const { boat } = race;
+    Object.assign(boat, { recover: 1, spill: 0.6, speed: 0.5 });
+    const at = { x: boat.x, z: boat.z };
+    for (let i = 0; i < 0.5 / TICK; i++) sailOnAfterRace(race);
+    // Still on her side: she drifts no further.
+    expect(boat.recover).toBeGreaterThan(0);
+    expect(Math.hypot(boat.x - at.x, boat.z - at.z)).toBe(0);
+    for (let i = 0; i < 3 / TICK; i++) sailOnAfterRace(race);
+    expect(boat.recover).toBe(0);
+    expect(boat.spill).toBe(0);
+    expect(Math.hypot(boat.x - at.x, boat.z - at.z)).toBeGreaterThan(1);
+  });
+
   it("keeps a finished sailor moving while the fleet is still racing home", () => {
     const { race, line } = nearlyHome(true);
     for (let i = 0; i < 120 && !race.boat.finished; i++) stepRace(race);
