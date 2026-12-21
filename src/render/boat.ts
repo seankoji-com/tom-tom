@@ -139,6 +139,17 @@ const tail = new Vector3(...SHEET_TAIL);
 const wreckInverse = new Matrix4();
 const wreckTurn = new Quaternion();
 const aim = new Vector3();
+/** Seconds after the hit at which a wreck is drawn when it is shown still: long after everything has settled. */
+const STILL_WRECK_SECONDS = 60;
+let wrecksStill = false;
+/**
+ * Show wrecks still, as they end, rather than played out (for reduced motion): the crew are then posed sitting on
+ * the hull as well as drawn there.
+ */
+export function showWrecksStill(still: boolean) {
+  wrecksStill = still;
+}
+
 const probe = new Object3D();
 const probeAt = new Vector3();
 const beside = new Vector3();
@@ -548,8 +559,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     },
     step(boat, tick, stride = 1) {
       gear(boat);
-      sailor.step(boat, tick, tillerTip, ratchet, stride);
-      crew?.step(boat, tick, tillerTip, ratchet, stride);
+      // A wreck drawn still is drawn as it ends (see update), so its crew are posed as they are by then.
+      const posed = wrecksStill && boat.wreck ? boat.wreck.tick + Math.round(STILL_WRECK_SECONDS / TICK) : tick;
+      sailor.step(boat, posed, tillerTip, ratchet, stride);
+      crew?.step(boat, posed, tillerTip, ratchet, stride);
     },
     restart() {
       sailor.restart();
@@ -660,7 +673,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       sail.update(boat, time, frame.jump ? 10 : dt);
 
       // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
-      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? 60 : (frame.tick - boat.wreck.tick) * TICK, time);
+      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : (frame.tick - boat.wreck.tick) * TICK, time);
       else restore();
     },
     dispose() {

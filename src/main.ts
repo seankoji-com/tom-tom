@@ -21,7 +21,7 @@ import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
 import { bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
 import { bindFeelMode, spinHud, syncHud } from "./hud";
-import { createBoatModel, fleetLivery, type BoatView } from "./render/boat";
+import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
@@ -623,6 +623,9 @@ world.environment.ready.then((data) => {
   windArrows.setLand(onBank);
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// With reduced motion a wreck is shown as it ends, not thrown about; its crew are posed to match.
+showWrecksStill(reducedMotion.matches);
+reducedMotion.addEventListener("change", () => showWrecksStill(reducedMotion.matches));
 const projected = new Vector3();
 let studio: ReturnType<typeof import("./studio").mountStudio> | undefined;
 if (import.meta.env.DEV || params.has("studio")) {
