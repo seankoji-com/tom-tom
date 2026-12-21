@@ -11,6 +11,7 @@ import {
   type BufferGeometry, type Object3D, type Texture,
 } from "three";
 import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
+import { Rescue } from "./rescue";
 import type { Boat } from "../sim/boat";
 import { unit } from "../sim/math";
 import { TICK } from "../sim/race";
@@ -373,11 +374,14 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   }));
   const splashes = Array.from({ length: throws.length + 1 }, () => ({ at: new Vector3(), since: -1 }));
   let debris: WreckDebris | null = null;
+  let rescue: Rescue | undefined;
   let wrecked = false;
   const restore = () => {
     if (!wrecked) return;
     wrecked = false;
+    rescue?.group.removeFromParent();
     for (const thrown of throws) {
+      thrown.object.visible = true;
       thrown.home.add(thrown.object);
       thrown.object.position.copy(thrown.position);
       thrown.object.quaternion.copy(thrown.quaternion);
@@ -405,11 +409,30 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     const unturn = group.getWorldQuaternion(wreckTurn).invert();
     splashes[0].since = age - HULL_FLIGHT;
     splashes[0].at.copy(group.position);
+    const ferry = w.kind === "RiverCat";
+    if (ferry) {
+      rescue ??= new Rescue();
+      rescue.update(boat, age);
+      if (!rescue.group.parent) group.add(rescue.group);
+    } else rescue?.group.removeFromParent();
     throws.forEach((thrown, i) => {
-      splashes[i + 1].since = placeThrow(thrown.object, thrown.plan, boat, age, time, splashes[i + 1].at);
+      const swimmer = ferry && (thrown.object === sailor.group || thrown.object === crew?.group);
+      const flight = 2 * thrown.plan.up / 9.8;
+      const plan = swimmer ? { ...thrown.plan, push: 6.14 / flight, side: (i ? -1 : 1.1) / flight } : thrown.plan;
+      const splash = splashes[i + 1];
+      splash.since = placeThrow(thrown.object, plan, boat, age, time, splash.at);
+      thrown.object.visible = true;
+      if (swimmer && splash.since >= 0) {
+        rescue!.passenger(thrown.object, age, i === 1);
+        splash.at.copy(thrown.object.position).y = 0;
+      }
       thrown.object.position.applyMatrix4(toBoat);
       thrown.object.quaternion.premultiply(unturn);
     });
+    if (ferry && rescue) {
+      rescue.group.position.applyMatrix4(toBoat);
+      rescue.group.quaternion.premultiply(unturn);
+    }
     debris ??= new WreckDebris(hullColour);
     if (debris.group.parent !== group) {
       group.add(debris.group);
@@ -575,6 +598,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     dispose() {
       restore();
       debris?.dispose();
+      rescue?.dispose();
       for (const item of owned) item.dispose();
       sail.dispose();
       ropes.dispose();

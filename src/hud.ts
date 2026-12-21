@@ -5,7 +5,7 @@ import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
-import { CLEAN_ANGLE, washTurn, WRECK_SECONDS } from "./sim/wash";
+import { CLEAN_ANGLE, washTurn, wreckDuration } from "./sim/wash";
 import { boatName, localSpeedScale, playerSeats, racePlace, type RaceState } from "./sim/race";
 import { lineSides, velocity } from "./sim/rules";
 import { seriesStandings, SERIES_WINDS } from "./sim/series";
@@ -104,6 +104,12 @@ function startTip({ boat, countdown, assistance }: RaceState) {
 export function coachingTip(state: RaceState, coachLine = "") {
   const { boat } = state;
   if (state.mode !== "sailing") return "";
+  if (boat.wreck?.kind === "RiverCat") {
+    const age = (state.tick - boat.wreck.tick) / 60;
+    if (age >= 8) return "Everyone’s safely aboard the club RIB!";
+    if (age >= 5.5) return "Climbing aboard the club RIB…";
+    if (age >= 2.2) return "The club RIB is on its way!";
+  }
   if (boat.wreck) return state.announcementTime > 0 && state.announcement.startsWith("CRASH!") ? state.announcement
     : "Wrecked! The rest of the fleet sails on.";
   if (boat.finished) {
@@ -292,7 +298,7 @@ export function syncHud(
   windSector(boat, true);
   const bearing = byId("bearing");
   if (lesson || (coached && !coached.goal)) setText(bearing, "");
-  else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < WRECK_SECONDS) setText(bearing, "Race over");
+  else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) setText(bearing, "Race over");
   else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
   else if (challenge && !challenge.goal) setText(bearing, "Hold your reach");
   else if (prestart) {
@@ -380,7 +386,8 @@ export function syncHud(
     setText(byId("clock-label"), "Wash stars");
     setText(byId("clock"), "★ " + state.cleanCrossings);
     setText(bearing, "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length);
-    tip = state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
+    tip = boat.wreck?.kind === "RiverCat" ? coachingTip(state)
+      : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : "";
   } else if (practice) setText(byId("stage-label"), "Practice");

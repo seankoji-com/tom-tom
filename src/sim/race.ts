@@ -18,7 +18,7 @@ import {
   type Rule,
 } from "./rules";
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
-import { driftWreck, normaliseTrafficRoll, stepTraffic, trafficPlan, WRECK_SECONDS, type Pass, type PlannedPass } from "./wash";
+import { driftWreck, normaliseTrafficRoll, stepTraffic, trafficPlan, wreckDuration, type Pass, type PlannedPass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
 import { gustFactor, gustField, type GustField } from "./gusts";
 
@@ -415,7 +415,7 @@ export function stepRace(state: RaceState, dt = TICK) {
   if (state.outing) {
     const outing = state.outing;
     // Free sailing has no race to end: once the wreck has played out, the boatshed lends a new boat.
-    if (boat.wreck && state.tick - boat.wreck.tick >= WRECK_SECONDS * TICK_RATE) {
+    if (boat.wreck && state.tick - boat.wreck.tick >= wreckDuration(boat) * TICK_RATE) {
       boat.wreck = undefined;
       boat.finished = false;
       resetToCourse(boat);
@@ -504,7 +504,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     });
     // Once the sailor is home the rest of the fleet sails on, so the time sheet has their times, until every boat
     // is in or the finish window closes. A wrecked boat is shown flying apart for a few seconds first.
-    if (boat.finished && (!boat.wreck || state.tick - boat.wreck.tick >= WRECK_SECONDS * TICK_RATE)) {
+    if (boat.finished && (!boat.wreck || state.tick - boat.wreck.tick >= wreckDuration(boat) * TICK_RATE)) {
       const home = boat.wreck ? (boat.wreck.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK : boat.finishTime ?? 0;
       const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
       if (!state.runOut || boats.every((sailing) => sailing.finished) || elapsed - home >= FINISH_WINDOW) finishRace(state, boats);
@@ -524,7 +524,7 @@ export function stepRace(state: RaceState, dt = TICK) {
   state.highlights?.observe(state);
   const elapsed = (state.tick - COUNTDOWN_SECONDS * TICK_RATE) * TICK;
   // A wreck plays out before the race can close, even if she was the last boat out or the time limit comes.
-  if (boat.wreck && state.tick - boat.wreck.tick < WRECK_SECONDS * TICK_RATE) return;
+  if (boat.wreck && state.tick - boat.wreck.tick < wreckDuration(boat) * TICK_RATE) return;
   if (boats.every((sailing) => sailing.finished) || elapsed >= RACE_LIMIT ||
       (boat.finishTime !== null && elapsed - boat.finishTime >= FINISH_WINDOW)) finishRace(state, boats);
 }

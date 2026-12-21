@@ -46,7 +46,7 @@ test("river scenery from the chase and scenery cameras", async ({ page }, testIn
   expect(info.environment.sunElevation).toBeGreaterThan(45);
 
   // "maskedge" looks along the west edge of the water's shore mask, where shelter used to stop at a straight line.
-  for (const view of ["club", "aerial", "across", "mark", "maskedge"]) {
+  for (const view of ["club", "aerial", "across", "harbour", "mark", "maskedge"]) {
     await open(page, `quality=${quality}&debugCam=${view}`);
     await page.screenshot({ path: prefix + view + ".png" });
     const calls = await page.evaluate(() => window.__tomtom.renderInfo().calls);

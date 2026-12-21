@@ -133,6 +133,7 @@ const DEBUG_VIEWS: Record<string, { right: number; up: number; back: number; loo
  * `?debugCam=club`, `aerial`, `across` and `maskedge`. Camera only.
  */
 const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [number, number, number] }> = {
+  harbour: { from: [-470, 47, 238], at: [600, 4, -160] },
   yacht: { from: [-122, 2.1, -108], at: [-112, 3.6, -115] },
   coachroof: { from: [-117, 2.6, -115], at: [-113, 1.24, -113.8] },
   cruiser: { from: [164, 3.4, 22], at: [173, 1.9, 20] },
@@ -141,6 +142,8 @@ const SCENERY_VIEWS: Record<string, { from: [number, number, number]; at: [numbe
   moorings: { from: [-91, 2.3, -120], at: [-105, 6, -160] },
   // Looking back at the clubhouse and Longueville Wharf from the water off the point.
   club: { from: [-128, 4.5, 122], at: [-82, 5, 146] },
+  foreshore: { from: [-209, 45, 84], at: [-112, 1, 173] },
+  launch: { from: [-127, 1.4, 126], at: [-111, 2, 149] },
   // High over Woolwich, looking north-west across the course to the Longueville point.
   aerial: { from: [300, 430, -520], at: [-40, 0, 70] },
   // From the club's deck across the river to the Hunters Hill bank, as in the owner's photos.

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { RIVER_COURSE, SPRINT, type Course } from "../src/sim/boat";
 import { createRace, racePlace, stepRace, TICK, TICK_RATE, type RaceState } from "../src/sim/race";
 import { fleetInput } from "../src/sim/pilot";
-import { runDown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
+import { RESCUE_SECONDS, runDown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
 import { coachingTip, countdownText } from "../src/hud";
 import { ghostPlayback, loadBest, storeBest } from "../src/ghost/record";
@@ -184,6 +184,19 @@ describe("run down by a powerboat", () => {
     expect(state.mode).toBe("sailing");
     for (let i = 0; i < 0.5 * TICK_RATE; i++) stepRace(state);
     expect(state.mode).toBe("finished");
+  });
+
+  it("holds the free-sail reset until the club RIB has taken everyone away", () => {
+    const state = createRace({ assistance: "fun", freeWind: 9, wrecks: true });
+    state.pass = headOn(state, "RiverCat", 12);
+    for (let i = 0; i < 60 && !state.boat.wreck; i++) stepRace(state);
+    expect(state.boat.wreck?.kind).toBe("RiverCat");
+    for (let i = 0; i < RESCUE_SECONDS * TICK_RATE - 1; i++) stepRace(state);
+    expect(state.boat.finished).toBe(true);
+    expect(coachingTip(state)).toContain("safely aboard");
+    stepRace(state);
+    expect(state.boat.wreck).toBeUndefined();
+    expect(state.boat.finished).toBe(false);
   });
 
   it("gives a free sailor a new boat once the wreck has played out", () => {

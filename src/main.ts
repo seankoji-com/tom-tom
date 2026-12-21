@@ -33,7 +33,8 @@ import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
 import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
 import { createTraffic } from "./render/traffic";
 import { arrowTarget, createTargetArrow } from "./render/target-arrow";
-import { wreckView } from "./render/wreck";
+import { wreckOrigin, wreckView } from "./render/wreck";
+import { smoothstep } from "./render/sabot/dims";
 import { loadSeason, recordSeason, showTimeSheet } from "./timesheet";
 import { createSpray } from "./render/spray";
 import { createWindArrows } from "./render/wind-arrows";
@@ -45,7 +46,7 @@ import {
   applyEvent, CLUB_RIVALS, createRace, racePlace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
-import { wreckAge, WRECK_SECONDS } from "./sim/wash";
+import { wreckAge, wreckDuration } from "./sim/wash";
 import { placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
@@ -681,7 +682,7 @@ function frame(now: number) {
     // Club controls lock at the horn. Run out the fleet in a few seconds,
     // preserving every fixed step, placing and replay pose.
     // A wreck plays out in real time before the fleet is run out.
-    const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished && (wreckAge(race, race.boat) ?? Infinity) >= WRECK_SECONDS;
+    const waiting = !ladder.run && race.mode === "sailing" && race.boat.finished && (wreckAge(race, race.boat) ?? Infinity) >= wreckDuration(race.boat);
     accumulator += waiting ? Math.min(dt * 15, 0.25) : dt * timeScale;
   }
   // Even in fast-forward, cap work at 250 ms (15 ticks). Keep the fractional tick
@@ -749,6 +750,20 @@ function frame(now: number) {
       chase.camera.translateZ(6 * pull);
       chase.camera.translateY(2.2 * pull);
       chase.camera.rotateX(-0.06 * pull);
+      if (shown.boat.wreck?.kind === "RiverCat" && wreckAt > 1.9 && !reducedMotion.matches) {
+        // Close in once the sailors land. Pan with the first few metres of the getaway.
+        const camera = chase.camera;
+        const { x, z } = wreckOrigin(shown.boat, wreckAt);
+        const push = shown.boat.wreck.push;
+        const blend = smoothstep(1.9, 4.6, wreckAt);
+        // Let the RIB clear the edge before the rescue ends, even in landscape.
+        const pan = 2 * smoothstep(8, 9.5, wreckAt) * (1 - smoothstep(9.5, 10.8, wreckAt));
+        const back = Math.max(0, 4 / camera.aspect - 4);
+        const before = camera.quaternion.clone();
+        camera.position.lerp(new Vector3(x - push.x * back + push.z * 2, 2.45, -z + push.z * back + push.x * 2), blend);
+        camera.lookAt(x + push.x * 7 - push.z * pan, .56, -z - push.z * 7 - push.x * pan);
+        camera.quaternion.slerp(before, 1 - blend);
+      }
       if (!reducedMotion.matches && wreckAt < 1) {
         const shake = 0.22 * (1 - wreckAt);
         chase.camera.rotateZ(0.12 * shake * Math.sin(wreckAt * 71));

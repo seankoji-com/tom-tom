@@ -36,6 +36,14 @@ const traffic = {
 
 /** Seconds a wrecked Sabot is shown flying apart before her race is over. */
 export const WRECK_SECONDS = 4.5;
+export const RESCUE_SECONDS = 11;
+export const wreckDuration = (boat: Pick<Boat, "wreck">) =>
+  boat.wreck?.kind === "RiverCat" ? RESCUE_SECONDS : WRECK_SECONDS;
+
+export function boarding(age: number, crew: boolean) {
+  const t = clamp((age - (crew ? 6.3 : 5.5)) / 1.6, 0, 1);
+  return t * t * (3 - 2 * t);
+}
 /** How hard a powerboat throws a Sabot it runs down, metres per second, and how fast that dies away (per second). */
 const THROW_SPEED = 5.5;
 const THROW_DECAY = 1.4;

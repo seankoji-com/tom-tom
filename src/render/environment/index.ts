@@ -11,6 +11,7 @@ import { loadEnvironment, type EnvironmentData } from "./data";
 import { createHouses } from "./houses";
 import { addJetties } from "./jetties";
 import { createShore } from "./shore";
+import { harbourSkyline } from "./skyline";
 import type { Lighting } from "./sun";
 import { createTerrain } from "./terrain";
 import { createTrees } from "./trees";
@@ -104,6 +105,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
     waterfront.add(mesh);
   }
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
+  if (riverStudy) group.add(harbourSkyline(lighting));
   const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
   return { group, yachts, stats };
 }

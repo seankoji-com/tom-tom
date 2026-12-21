@@ -4,9 +4,10 @@ import { expect, test } from "@playwright/test";
 
 const shot = (name: string, project: string) => `.artifacts/screens/${project}-${name}.png`;
 
-async function race(page: import("@playwright/test").Page, project: string, course: "sprint" | "river" = "sprint") {
+async function race(page: import("@playwright/test").Page, project: string, course: "sprint" | "river" = "sprint", easy = false) {
   await page.goto("/?quality=" + project);
   await page.waitForFunction(() => window.__tomtom.environment().ready, undefined, { timeout: 60_000 });
+  if (easy) await page.locator('[data-level="fun"]').click();
   await page.locator("#sail").click();
   await page.locator("#" + course).click();
   await page.locator("#brief-start").click();
@@ -60,6 +61,39 @@ test("a rival wreck leaves the player sailing and a mark hit stays visible", asy
     const { boat, rivals } = window.__tomtom.state();
     return [boat.finished, rivals[0].wreck?.kind];
   })).toEqual([false, "Speedboat"]);
+});
+
+test("RiverCat rescue brings the swimmers aboard before speeding away", async ({ page }, info) => {
+  const easy = info.project.name === "low";
+  await race(page, info.project.name, "sprint", easy);
+  await page.waitForFunction(() => window.__tomtom.state().countdown <= 0);
+  await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    const b = state.boat;
+    const h = b.heading * Math.PI / 180;
+    state.pass = { kind: "RiverCat", x: b.x + Math.sin(h)*12, z: b.z + Math.cos(h)*12,
+      heading: (b.heading+180)%360, speed: 8, leg: b.leg, age: 3, stern: 9.5, seen: false, clean: false };
+  });
+  const sample = async (age: number, name: string) => {
+    await page.waitForFunction(at => {
+      const { boat, tick } = window.__tomtom.state();
+      return boat.wreck && (tick - boat.wreck.tick)/60 >= at;
+    }, age, { timeout: 45000 });
+    const people = await page.evaluate(() => window.__tomtom.thrown());
+    await page.screenshot({ path: shot(name, info.project.name) });
+    return people;
+  };
+  const afloat = await sample(3, "treading");
+  expect(afloat).toHaveLength(easy ? 2 : 1);
+  for (const p of afloat) expect(p.headY).toBeGreaterThan(.2);
+  const climbing = await sample(6.25, "climbing");
+  expect(climbing[0].y).toBeGreaterThan(afloat[0].y);
+  const aboard = await sample(8, "aboard");
+  for (const p of aboard) expect(p.y).toBeGreaterThan(.45);
+  const away = await sample(9.5, "departure");
+  away.forEach((p,i) => expect(Math.hypot(p.x-aboard[i].x,p.z-aboard[i].z)).toBeGreaterThan(4));
+  await expect(page.locator("#result")).toBeVisible({ timeout: 30000 });
+  await expect(page.locator("#race-place")).toHaveText("DNF");
 });
 
 test("a powerboat that runs the Sabot down wrecks her and ends the race", async ({ page }, info) => {
