@@ -113,7 +113,7 @@ describe("touch tiller", () => {
     expect(r.keys.held.size).toBe(0);
   });
 
-  it("while a guided checkpoint waits for a turn, letting go centres at once instead of steering back", () => {
+  it("in a coached lesson, letting go centres at once, so the swing back never counts as a checkpoint turn", () => {
     const r = rig("expert");
     r.helm.grabTiller(1, 300, r.race);
     r.helm.moveTiller(1, 240);
@@ -121,7 +121,7 @@ describe("touch tiller", () => {
     expect(r.race.boat.steer).toBeGreaterThan(0.5);
     r.helm.releaseTiller(1);
     const before = r.log.length;
-    // The lesson holds the clock while it waits: no ticks pass between these frames.
+    // Even while a checkpoint holds the clock (no ticks pass), only a centre press goes out.
     for (let i = 0; i < 3; i++) r.keys.set(r.helm.frame(r.race, r.race.tick, 0, false, false, true));
     const pressed = r.log.slice(before).filter((e) => e.type === "down").map((e) => e.key);
     expect(pressed).toEqual(["c"]);
@@ -217,6 +217,20 @@ describe("touch mainsheet", () => {
     expect(r.log.filter((e) => e.type === "down").length).toBe(1);
   });
 
+  it("at a slow frame rate a rope held still does not see-saw either", () => {
+    const r = rig("expert");
+    r.race.boat.sheet = 0;
+    r.helm.grabRope(1, 100, 0, r.race);
+    r.helm.moveRope(1, 95, 500);
+    for (let i = 0; i < 30; i++) r.frame(6);
+    expect(r.keys.held.size).toBe(0);
+    expect(r.log.filter((e) => e.type === "down").length).toBe(1);
+    // A deliberate pull still hauls.
+    r.helm.moveRope(1, 140, 900);
+    for (let i = 0; i < 30; i++) r.frame(6);
+    expect(r.race.boat.sheet).toBe(0);
+  });
+
   it("leaves the sheet to the crew on Easy", () => {
     const r = rig("fun");
     r.helm.grabRope(1, 100, 0, r.race);
@@ -225,13 +239,15 @@ describe("touch mainsheet", () => {
     expect(r.log.filter((e) => e.type === "down" && (e.key === "ArrowUp" || e.key === "ArrowDown"))).toEqual([]);
   });
 
-  it("is a closed loop that stops on reaching the target and only restarts past a margin", () => {
+  it("is a closed loop that stops on reaching the target and only restarts when the target moves", () => {
     const loop = new SheetLoop();
     expect(loop.update(0.4, 0.6)).toBe(-1);
     expect(loop.update(0.4, 0.41)).toBe(-1);
     expect(loop.update(0.4, 0.398)).toBe(0);
     expect(loop.update(0.4, 0.41)).toBe(0);
-    expect(loop.update(0.4, 0.43)).toBe(-1);
+    // Once stopped at a target it stays stopped until the thumb moves the target.
+    expect(loop.update(0.4, 0.43)).toBe(0);
+    expect(loop.update(0.41, 0.43)).toBe(-1);
     expect(loop.update(0, 0.01)).toBe(-1);
     expect(loop.update(1, 0.99)).toBe(1);
     expect(loop.update(null, 0.5)).toBe(0);
