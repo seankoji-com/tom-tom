@@ -857,7 +857,12 @@ export function sailOn(boat: Boat, dt: number) {
     boat.recover = Math.max(0, boat.recover - dt);
     boat.speed = approach(boat.speed, 0, 3, dt);
     if (boat.recover > 0) return;
+    // Upright and trimmed, as rightBoat leaves her, but on the heading she has.
     boat.spill = 0;
+    boat.heel = 0;
+    boat.sheet = sheetForWind(Math.abs(difference(boat.from, boat.heading)));
+    boat.boom = Math.sign(difference(boat.heading, boat.from)) * boomAngle(boat.sheet);
+    boat.trimState = "drawing";
   }
   boat.steer = approach(boat.steer, 0, 3, dt);
   boat.heading = wrap(boat.heading + clamp(difference(SAIL_ON_HEADING, boat.heading), -6 * dt, 6 * dt));
