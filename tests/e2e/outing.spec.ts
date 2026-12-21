@@ -20,6 +20,32 @@ test("Flash and the fleet sail two-up only on Easy", async ({ page }, info) => {
   }
 });
 
+test("free sailing warns before a gybe with the sheet out, except on Easy", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("/?quality=" + info.project.name);
+  await page.locator("#free-open").click();
+  await page.locator("[data-wind='9']").click();
+  await expect(page.locator("#stage-label")).toHaveText("Free sail");
+  const downwind = (sheet: number) => page.evaluate(out => {
+    const { boat } = window.__tomtom.state();
+    Object.assign(boat, { heading: (boat.from + 175) % 360, sheet: out, steer: 0 });
+  }, sheet);
+  for (const [assistance, warned] of [["club", true], ["expert", true], ["fun", false]] as const) {
+    await page.keyboard.press("Escape");
+    await page.locator("#paused-assist").selectOption(assistance);
+    await page.locator("#resume").click();
+    await page.waitForFunction(level => window.__tomtom.state().assistance === level, assistance);
+    await downwind(0.96);
+    if (warned) await expect(page.locator("#message")).toContainText("If you gybe, sheet in first");
+    else {
+      await page.waitForTimeout(500);
+      await expect(page.locator("#message")).not.toContainText("If you gybe");
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test("a free sail stays separate from races and responds to pause settings", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));

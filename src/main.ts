@@ -355,7 +355,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : 3, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : 4, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);

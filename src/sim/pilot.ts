@@ -186,7 +186,7 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
     if (pair.a !== index && pair.b !== index) continue;
     const a = fleet[pair.a], b = fleet[pair.b];
     const wreck = index === pair.a ? b : a;
-    if (state.physics === 3 && wreck.wreck && !boat.finished && Math.hypot(wreck.x - boat.x, wreck.z - boat.z) < 11) {
+    if ((state.physics ?? 0) >= 3 && wreck.wreck && !boat.finished && Math.hypot(wreck.x - boat.x, wreck.z - boat.z) < 11) {
       // A wrecked hull gives no way: steer round it like any boat we must keep clear of.
       const approach = closestApproach(boat, { ...wreck, speed: 0, leeway: 0 }, 4);
       // Clear of both hulls, whichever way the wreck lies: half of each length, and a little room. Only while still

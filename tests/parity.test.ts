@@ -109,7 +109,7 @@ describe("sim parity with the 2D prototype", () => {
     const reference = expected.boat.finishTime ?? 0;
     expect(Math.abs(finish - reference) / reference).toBeLessThanOrEqual(0.1);
     expect(actual.log.filter(({ gybeBoat, signal }) => gybeBoat === 0 && signal === "crash-gybe"))
-      .toEqual([{ tick: 1759, text: "Crash gybe! Duck and get your weight across.", signal: "crash-gybe", gybeBoat: 0 }]);
+      .toEqual([{ tick: 1759, text: "Crash gybe! Sheet in and get your weight across as the boom comes over.", signal: "crash-gybe", gybeBoat: 0 }]);
     expect(finish).toBeGreaterThan(reference);
     expect(finish).toBeCloseTo(39.496660, 6);
   });

@@ -43,7 +43,7 @@ Choose a difficulty on the home screen. You can change it in the race briefing o
 - **Normal** (1-up) gives you the tiller and mainsheet in steady wind.
 - **Hard** (1-up) adds small wind shifts and moving patches of stronger and lighter wind. Watch the white trails to spot gusts and lulls.
 
-In races and free sailing, the boat balances automatically and adjusts the centreboard. Release the steering keys to straighten the rudder.
+In races and free sailing, the boat balances automatically and adjusts the centreboard. Release the steering keys to straighten the rudder. On Normal and Hard, sheet in before you gybe. If the sheet is still out when the boom swings across, it is a crash gybe and knocks the boat. The coach warns you when you are running dead downwind with the sheet out. On Easy your crew handles the sheet, so you can't crash-gybe.
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
