@@ -257,13 +257,30 @@
     · Terrain: Mapzen · <a id="credits-link" href="credits.html" target="_blank" rel="noopener">Credits</a></div>
 
   <div id="result" class="hud" hidden>
-    <div class="card"><div class="trophy" aria-hidden="true">★</div><div id="podium" hidden aria-label="Race podium"></div><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
-      <ul id="skill-stars" hidden></ul><p id="stars-best" hidden></p>
-      <p id="logbook"></p><table id="series-table" hidden></table>
-      <button id="sheet-open" type="button">Time sheet</button><button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
+    <div class="card">
+      <div id="route">
+        <canvas id="route-map" role="img" aria-label="Map of the race from above"></canvas>
+        <div id="route-ribbon"><div class="trophy" aria-hidden="true">★</div><div><h1 id="result-title">Race won!</h1><div id="result-copy"></div>
+          <ul id="route-legend" aria-label="Tracks on the map"></ul></div></div>
+        <ul id="skill-stars" hidden></ul>
+        <section id="result-notes" class="route-panel" role="tabpanel" aria-labelledby="tab-notes" hidden><p id="stars-best" hidden></p><p id="logbook"></p></section>
+        <section id="result-series" class="route-panel" role="tabpanel" aria-labelledby="tab-series" hidden><div id="podium" hidden aria-label="Race podium"></div><table id="series-table" hidden></table></section>
+        <button id="route-play" type="button"><span>Skip ⏭</span><span class="clock"></span></button>
+      </div>
+      <div id="result-bar">
+        <div id="result-tabs" role="tablist" aria-label="Race result">
+          <button id="tab-route" type="button" role="tab" aria-selected="true" aria-controls="route">Route</button>
+          <button id="tab-notes" type="button" role="tab" aria-selected="false" aria-controls="result-notes">Stats &amp; tips</button>
+          <button id="tab-series" type="button" role="tab" aria-selected="false" aria-controls="result-series" hidden>Series</button>
+          <button id="sheet-open" type="button">Time sheet</button>
+        </div>
+        <div id="result-actions"><button id="watch" type="button">Watch replay</button><button id="again" type="button">Race again (R)</button><button id="finish-home">Main menu</button></div>
+      </div>
+    </div>
   </div>
 
   <section id="review" aria-label="Race replay" hidden>
+    <button id="review-map" type="button" aria-pressed="false" aria-label="Course map. Select to make it bigger" hidden><canvas id="review-map-canvas" aria-hidden="true"></canvas></button>
     <details open id="review-notes" class="card"><summary>Key moments</summary><ol id="moments"></ol></details>
     <div id="review-playback" class="card">
       <div class="review-row"><strong>Race replay</strong><output id="review-time"></output></div>

@@ -140,7 +140,10 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   await expect(page.locator("#p-flag")).toBeHidden({ timeout: 60_000 });
   await expect(page.locator("#x-flag")).toBeVisible({ timeout: 45_000 });
   await expect(page.locator("#x-flag")).toBeHidden({ timeout: 40_000 });
-  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible({ timeout: 240_000 });
+  // The finish card opens on the route map; the points table is under its Series tab.
+  await expect(page.locator("#result")).toBeVisible({ timeout: 240_000 });
+  await page.getByRole("tab", { name: "Series" }).click();
+  await expect(page.getByRole("table", { name: /Series points/ })).toBeVisible();
   const result = await page.evaluate(() => {
     const { boat, mode, log, series } = window.__tomtom.state();
     return {
@@ -161,6 +164,8 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   const names = await page.evaluate(() => window.__tomtom.state().rivals.map((rival) => rival.entry?.name));
   for (const name of names) await expect(page.getByRole("table").getByRole("rowheader", { name: name! })).toBeVisible();
   await expect(page.getByRole("button", { name: "Next club race (R)" })).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: shots + testInfo.project.name + "-club-series-tab.png" });
   expect(errors).toEqual([]);
 });
 
