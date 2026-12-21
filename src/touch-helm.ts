@@ -48,7 +48,13 @@ const SHEET_MARGIN = 0.02;
  */
 export class SheetLoop {
   dir: -1 | 0 | 1 = 0;
+  /** The last update got to the target it was working towards (or passed it): the sheet can be cleated there. */
+  reached = false;
+  private target: number | null = null;
   update(target: number | null, sheet: number): -1 | 0 | 1 {
+    const moved = target !== this.target;
+    this.target = target;
+    this.reached = false;
     if (target === null) return this.dir = 0;
     // Hard in or right out: keep pulling until the sim's own end stops the sheet.
     if (target <= 0) return this.dir = sheet > 0 ? -1 : 0;
@@ -59,12 +65,14 @@ export class SheetLoop {
     if (this.dir === 0) {
       if (far) this.dir = side;
     } else if (side !== this.dir || Math.abs(error) < 0.004) {
-      // Crossed the target, or the thumb reversed: turn straight round if it is now well the other side.
-      this.dir = far ? side : 0;
+      // The thumb reversed: turn straight round. Passing a target that stayed put (a long frame) stops there,
+      // or a slow frame rate would see-saw across it.
+      this.reached = !(moved && far);
+      this.dir = this.reached ? 0 : side;
     }
     return this.dir;
   }
-  reset() { this.dir = 0; }
+  reset() { this.dir = 0; this.target = null; this.reached = false; }
 }
 
 interface Drag { id: number; from: number; at: number; valid: boolean }
@@ -168,9 +176,11 @@ export class TouchHelm {
   /**
    * Keys to hold this frame. `ticks` is how many sim ticks passed since the last frame. `coachHolds` is First Sail,
    * whose coach only moves the boat while a steering key is held and waits for a centre press: there the tiller
-   * holds its key for as long as it is pushed over, and centres the moment it is let go.
+   * holds its key for as long as it is pushed over, and centres the moment it is let go. `coachWaits` is a guided
+   * lesson checkpoint holding the boat until the sailor steers: a tiller let go then centres at once, so its swing
+   * back can never count as the turn the coach is waiting for.
    */
-  frame(state: RaceState, tick: number, ticks: number, crewTrims: boolean, coachHolds = false): Set<Key> {
+  frame(state: RaceState, tick: number, ticks: number, crewTrims: boolean, coachHolds = false, coachWaits = false): Set<Key> {
     const want = new Set<Key>();
     const { boat } = state;
     if (this.tillerGoal !== null) {
@@ -187,7 +197,7 @@ export class TouchHelm {
       const side = Math.sign(boat.steer);
       if (!this.springSide) this.springSide = side;
       const stuck = this.springPushed !== null && ticks > 0 && boat.steer === this.springPushed;
-      if (coachHolds || !side || side !== this.springSide || Math.abs(boat.steer) <= step || stuck) {
+      if (coachHolds || coachWaits || !side || side !== this.springSide || Math.abs(boat.steer) <= step || stuck) {
         this.springing = false;
         this.springPushed = null;
         this.centreTick = tick;
@@ -205,7 +215,7 @@ export class TouchHelm {
       if (dir < 0) want.add("ArrowUp");
       else if (dir > 0) want.add("ArrowDown");
       // Reached and let go: the sheet is cleated, and the rope shows the sim's sheet from here on.
-      else if (!this.rope && this.ropeGoal !== null && (Math.abs(this.ropeGoal - boat.sheet) <= SHEET_MARGIN ||
+      else if (!this.rope && this.ropeGoal !== null && (this.sheet.reached || Math.abs(this.ropeGoal - boat.sheet) <= SHEET_MARGIN ||
         this.ropeGoal <= 0 || this.ropeGoal >= 1)) this.ropeGoal = null;
     }
     return want;
@@ -218,9 +228,10 @@ const px = (value: number) => Math.round(value * 10) / 10 + "px";
 
 /**
  * Wires the tiller (#tiller) and rope (#rope) into the game. `active` is true while a race or lesson is being sailed;
- * `coachHolds` while sailing First Sail (see TouchHelm.frame).
+ * `coachHolds` while sailing First Sail, `coachWaits` while a guided checkpoint holds the boat (see TouchHelm.frame).
  */
-export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: () => boolean, coachHolds: () => boolean) {
+export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: () => boolean, coachHolds: () => boolean,
+  coachWaits: () => boolean) {
   const tillerEl = document.querySelector<HTMLElement>("#tiller");
   const ropeEl = document.querySelector<HTMLElement>("#rope");
   if (!tillerEl || !ropeEl) return;
@@ -331,7 +342,7 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     if (lastTick !== null && tick < lastTick) keys.forget();
     lastTick = tick;
     const sailing = active() && st.mode === "sailing" && !st.boat.finished;
-    if (sailing) keys.set(helm.frame(st, tick, ticks, st.assistance === "fun", coachHolds()));
+    if (sailing) keys.set(helm.frame(st, tick, ticks, st.assistance === "fun", coachHolds(), coachWaits()));
     else if (keys.held.size || helm.tillerGoal !== null || helm.ropeGoal !== null) letGo();
     draw(st);
   }

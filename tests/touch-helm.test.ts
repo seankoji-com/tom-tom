@@ -113,6 +113,20 @@ describe("touch tiller", () => {
     expect(r.keys.held.size).toBe(0);
   });
 
+  it("while a guided checkpoint waits for a turn, letting go centres at once instead of steering back", () => {
+    const r = rig("expert");
+    r.helm.grabTiller(1, 300, r.race);
+    r.helm.moveTiller(1, 240);
+    r.run(30);
+    expect(r.race.boat.steer).toBeGreaterThan(0.5);
+    r.helm.releaseTiller(1);
+    const before = r.log.length;
+    // The lesson holds the clock while it waits: no ticks pass between these frames.
+    for (let i = 0; i < 3; i++) r.keys.set(r.helm.frame(r.race, r.race.tick, 0, false, false, true));
+    const pressed = r.log.slice(before).filter((e) => e.type === "down").map((e) => e.key);
+    expect(pressed).toEqual(["c"]);
+  });
+
   it("takes a fresh grab from where the rudder is, so it never jumps", () => {
     const r = rig("expert");
     r.helm.grabTiller(1, 300, r.race);
@@ -189,6 +203,18 @@ describe("touch mainsheet", () => {
     expect(r.race.boat.sheet).toBeGreaterThan(0.77);
     expect(r.race.boat.sheet).toBeLessThan(0.83);
     expect(r.helm.ropeGoal).toBeNull();
+  });
+
+  it("at a slow frame rate a released rope cleats instead of see-sawing across its goal", () => {
+    const r = rig("expert");
+    r.race.boat.sheet = 0;
+    r.helm.grabRope(1, 100, 0, r.race);
+    r.helm.moveRope(1, 95, 500); // ease to 0.025: less than one six-tick frame of easing
+    r.helm.releaseRope(1, 1500);
+    for (let i = 0; i < 30; i++) r.frame(6);
+    expect(r.helm.ropeGoal).toBeNull();
+    expect(r.keys.held.size).toBe(0);
+    expect(r.log.filter((e) => e.type === "down").length).toBe(1);
   });
 
   it("leaves the sheet to the crew on Easy", () => {
