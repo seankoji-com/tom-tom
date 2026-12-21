@@ -386,7 +386,8 @@ export function syncHud(
     setText(byId("clock-label"), "Wash stars");
     setText(byId("clock"), "★ " + state.cleanCrossings);
     setText(bearing, "Buoys found · " + state.outing!.visited.length + "/" + boat.course.marks.length);
-    tip = state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
+    tip = boat.wreck?.kind === "RiverCat" ? coachingTip(state)
+      : state.announcementTime > 0 ? state.announcement : state.washFeedback && boat.time < state.washFeedback.until
       ? state.washFeedback.clean ? "Nice! Bow first through the wash." : "Turn into the white waves next time."
       : state.pass && !state.pass.seen ? state.pass.kind + " coming! Look for white waves." : "";
   } else if (practice) setText(byId("stage-label"), "Practice");

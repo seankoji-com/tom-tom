@@ -756,7 +756,8 @@ function frame(now: number) {
         const { x, z } = wreckOrigin(shown.boat, wreckAt);
         const push = shown.boat.wreck.push;
         const blend = smoothstep(1.9, 4.6, wreckAt);
-        const pan = 4 * smoothstep(8, 10, wreckAt);
+        // Let the RIB clear the edge before the rescue ends, even in landscape.
+        const pan = 2 * smoothstep(8, 9.5, wreckAt) * (1 - smoothstep(9.5, 10.8, wreckAt));
         const back = Math.max(0, 4 / camera.aspect - 4);
         const before = camera.quaternion.clone();
         camera.position.lerp(new Vector3(x - push.x * back + push.z * 2, 2.45, -z + push.z * back + push.x * 2), blend);
