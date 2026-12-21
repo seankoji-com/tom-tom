@@ -23,6 +23,15 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Check the iPad project is in sync
+        run: |
+          npx cap sync ios
+          drift="$(git status --porcelain -- ios capacitor.config.json)"
+          if [ -n "$drift" ]; then
+            echo "::error::Run 'npm run ios' and commit the ios/ changes:"
+            echo "$drift"
+            exit 1
+          fi
 
   deploy:
     needs: [game]
