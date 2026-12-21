@@ -6,6 +6,8 @@
   "description": "Tom Tom: a 3D dinghy race on the Lane Cove River for a young Sabot sailor.",
   "scripts": {
     "dev": "vite",
+    "dev:telemetry": "TOMTOM_TELEMETRY=1 vite",
+    "bench": "node tools/benchmark.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",

@@ -371,9 +371,11 @@ export function syncHud(
   }
   if (!challenge && !club && state.mode === "sailing") {
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
-    const rounded = /^(Top|Reach|Bottom|Wing|Upriver) mark rounded\. (Lap (\d))?/.exec(tip);
-    if (rounded?.[1] === "Upriver") tip = "Upriver mark rounded! Now the long leg back down the river to buoy 1.";
-    else if (rounded?.[1] === "Bottom" && courseMark(boat).name === "upriver mark") tip = "Bottom mark rounded! Now the long leg up the river to buoy 4.";
+    const rounded = /^(Top|Reach|Bottom|Wing|South|Upriver|North) mark rounded\. (Lap (\d))?/.exec(tip);
+    if (rounded?.[1] === "South") tip = "South mark rounded! Reach up the river to buoy 5.";
+    else if (rounded?.[1] === "Upriver") tip = "Upriver mark rounded! Beat back across to buoy 6.";
+    else if (rounded?.[1] === "North") tip = "North mark rounded! Fast reach down the river to buoy 1.";
+    else if (rounded?.[1] === "Bottom" && courseMark(boat).name === "south mark") tip = "Bottom mark rounded! Head up the river to buoy 4.";
     else if (rounded?.[2]) tip = roundings(boat.course) - boat.leg === 1 ? "One turn left! Tack back up to buoy 1."
       : `Lap ${rounded[3]}! Tack back up to buoy 1.`;
     else if (rounded?.[1] === "Top") tip = state.assistance === "fun" ? "Top mark rounded! Turn towards 2." : "Top mark rounded! Ease the sail as you turn towards 2.";

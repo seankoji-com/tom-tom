@@ -120,22 +120,27 @@ export const waterFragment = /* glsl */ `
     vec3 normal = normalize(vWaterNormal - vec3(microSlope.x, 0.0, microSlope.y));
     float facing = clamp(dot(normal, view), 0.0, 1.0);
     float fresnel = F_Schlick(0.0204, 1.0, facing);
-    vec3 body = subsurface * (0.80 + 0.20 * facing + 0.60 * vWaterPosition.y);
+    // Sunlit shallow-water sandstone/turquoise tint near the banks, plus subsurface emerald scatter through backlit crests.
+    float shallow = (1.0 - smoothstep(1.2, 16.0, offshore)) * (1.0 - smoothstep(110.0, 260.0, distanceToEye));
+    vec3 deepBody = mix(subsurface, vec3(0.24, 0.44, 0.42), shallow * 0.58);
+    float backScatter = pow(max(0.0, dot(view, -sunDirection)), 3.0);
+    float crestGlow = smoothstep(0.006, 0.085, vWaterPosition.y) * (0.45 + 0.95 * backScatter) * (1.0 - smoothstep(24.0, 85.0, distanceToEye));
+    vec3 body = deepBody * (0.80 + 0.20 * facing + 0.65 * vWaterPosition.y) + vec3(0.03, 0.19, 0.17) * crestGlow;
     #ifdef RIVER_MIRROR
       // The reflector lies in local XY, with its Y axis pointing north (world -Z).
       vec4 projected = riverMatrix * vec4(p.x, -p.y, 0.0, 1.0);
       vec2 uv = projected.xy / projected.w;
       vec2 slope = (viewMatrix * vec4(normal.x, 0.0, normal.z, 0.0)).xz;
-      vec2 distortion = slope * vec2(0.075, 0.29);
-      uv += distortion * (0.48 + 0.52 * smoothstep(1.0, 9.0, distanceToEye))
-        * mix(1.0, .26, smoothstep(12.0, 95.0, distanceToEye));
+      vec2 distortion = slope * vec2(0.070, 0.26);
+      uv += distortion * (0.46 + 0.54 * smoothstep(1.0, 9.0, distanceToEye))
+        * mix(1.0, .24, smoothstep(12.0, 95.0, distanceToEye));
       vec3 mirror = texture2D(riverMap, uv).rgb;
-      mirror /= 1.0 + 0.48 * dot(mirror, vec3(0.21, 0.72, 0.07));
+      mirror /= 1.0 + 0.42 * dot(mirror, vec3(0.21, 0.72, 0.07));
       vec2 edge = min(uv, 1.0 - uv);
       float valid = smoothstep(0.0, 0.04, min(edge.x, edge.y));
-      vec3 river = mix(vec3(0.035, 0.084, 0.095), vec3(0.19, 0.34, 0.53), fresnel);
-      river = mix(river, mix(body, mirror, .12 + .82 * fresnel), valid);
-      river *= 0.86 + 0.28 * detail.b;
+      vec3 river = mix(vec3(0.035, 0.092, 0.108), vec3(0.19, 0.35, 0.55), fresnel);
+      river = mix(river, mix(body, mirror, .14 + .82 * fresnel), valid);
+      river *= 0.87 + 0.26 * detail.b;
       vec3 colour = river * (1.0 - 0.32 * catspaw + 0.24 * lull);
     #else
       vec3 reflected = reflect(-view, normal);
@@ -158,24 +163,33 @@ export const waterFragment = /* glsl */ `
       colour += horizon * glint * glint * (0.07 + 0.47 * detail.b);
       colour += vec3(0.025, 0.054, 0.048) * smoothstep(0.008, 0.09, vWaterPosition.y) * facing;
     #endif
-    float shadow = distanceToEye < 42.0 ? getShadowMask() : 1.0;
+    float shadow = distanceToEye < 27.0 ? getShadowMask() : 1.0;
     float halfAngle = max(0.0, dot(normal, normalize(sunDirection + view)));
-    float glitter = pow(halfAngle, 95.0 - 45.0 * catspaw) * 0.80;
+    float glitter = pow(halfAngle, 85.0 - 40.0 * catspaw) * 0.75;
     #ifdef HIGH_QUALITY
-      glitter += 1.5 * pow(halfAngle, 265.0);
+      glitter += 1.45 * pow(halfAngle, 240.0) + 2.4 * pow(halfAngle, 560.0) * (0.65 + 0.7 * detail.b);
     #endif
-    colour = colour * mix(0.70, 1.0, shadow) + vec3(1.0, 0.81, 0.56) * glitter * shadow;
+    colour = colour * mix(0.68, 1.0, shadow) + vec3(1.0, 0.86, 0.64) * glitter * shadow;
 
     float cap = distanceToEye < 75.0 ? crestFoam(foamUv, foamAa, detail.b, distanceToEye, breeze) : 0.0;
+    // Gentle animated water-edge foam lapping along the sandstone banks and jetties.
+    float shoreLap = 0.0;
+    if (offshore < 2.6 && distanceToEye < 160.0) {
+      float waveLap = 0.5 + 0.5 * sin(offshore * 4.5 - time * 2.2 + detail.b * 4.0);
+      shoreLap = (1.0 - smoothstep(0.25, 2.3, offshore)) * (0.35 + 0.65 * waveLap) * (0.45 + 0.55 * detail.b)
+        * (1.0 - smoothstep(95.0, 160.0, distanceToEye)) * 0.62;
+    }
     vec2 wakeUV = (p - wakeOrigin) / ${WAKE_SPAN}.0;
     float inside = step(0.0, min(wakeUV.x, wakeUV.y)) * step(max(wakeUV.x, wakeUV.y), 1.0);
     // wakeMap has no mipmaps; textureLod(..., 0.0) avoids implicit derivatives in the branch.
-    float wake = inside > 0.5 ? textureLod(wakeMap, wakeUV, 0.0).a * mix(0.58, 1.45, detail.b) : 0.0;
+    float wake = inside > 0.5 ? textureLod(wakeMap, wakeUV, 0.0).a * mix(0.58, 1.48, detail.b) : 0.0;
     if (motor.z != 0.0 || motor.w != 0.0) {
       vec2 wash = motorWash(p);
       wake += (smoothstep(0.38, 0.95, wash.x) + wash.y) * mix(0.28, 1.48, detail.b);
     }
-    colour = mix(colour, vec3(0.90, 1.0, 0.96), clamp(cap * 0.82 + wake, 0.0, 0.93));
+    // Aerated turquoise bubble trail beneath the white foam edge of boat wakes.
+    colour = mix(colour, vec3(0.22, 0.54, 0.56), smoothstep(0.05, 0.42, wake) * 0.42);
+    colour = mix(colour, vec3(0.92, 0.99, 0.97), clamp(cap * 0.82 + shoreLap + wake, 0.0, 0.94));
     #ifdef RIVER_MIRROR
       colour = mix(colour, horizon, smoothstep(130.0, 370.0, distanceToEye));
     #else

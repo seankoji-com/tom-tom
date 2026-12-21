@@ -111,19 +111,21 @@ export const BOTTOM_MARK = riverMark("bottom mark", 29.4, -69.6, 228);
 export const WING_MARK = riverMark("wing mark", -26.7, -9.4, 317);
 export const RACE_MARKS: readonly CourseMark[] = [TOP_MARK, REACH_MARK, BOTTOM_MARK, WING_MARK];
 /**
- * The far mark of the full river course, 340 m up the Lane Cove River west of the club. It is reached on a
- * long reach up the river from the bottom mark and left on a long close reach back down to the top mark. It and
- * both straights keep 80 m of open water all round (tests/environment.test.ts) and pass between the moorings
- * up the river, 70 m or more from any moored boat.
+ * The upriver loop of the full river course: a clockwise circuit west of the club through the south reach,
+ * round the upriver mark and back past the north mark to the top mark. Every mark and leg keeps 80 m of open
+ * water to the banks and stays well clear of the moorings (tests/environment.test.ts).
  */
-export const UPRIVER_MARK = riverMark("upriver mark", -340, 90, 293);
+export const SOUTH_MARK = riverMark("south mark", -110, -55, 276);
+export const UPRIVER_MARK = riverMark("upriver mark", -220, 40, 311);
+export const NORTH_MARK = riverMark("north mark", -110, 65, 77);
 /**
- * The full river course: the top, reach and bottom marks of the club course, then two long straights, up the
- * river to the upriver mark and back down to the top mark, and the reach home through the start line. About
- * 1 km, two and a half times the club course. Every kind of powerboat crosses it, and the whole club fleet races it.
+ * The full river course: the top, reach and bottom marks of the club course, then a clockwise upriver loop
+ * round the south, upriver and north marks back to the top mark, and the reach home through the start line.
+ * About 800 m (~2× the club course). Every kind of powerboat crosses it, and the whole club fleet races it.
  */
 export const RIVER_COURSE: Course = {
-  id: "river-long", laps: 2, allTraffic: true, fullFleet: true, marks: [TOP_MARK, REACH_MARK, BOTTOM_MARK, UPRIVER_MARK],
+  id: "river-long", laps: 2, allTraffic: true, fullFleet: true,
+  marks: [TOP_MARK, REACH_MARK, BOTTOM_MARK, SOUTH_MARK, UPRIVER_MARK, NORTH_MARK],
 };
 /**
  * A shorter triangle with a direct first reach, a downwind leg and a reach home. The leg home comes up from the
@@ -272,8 +274,9 @@ export interface WakePoint {
 
 export interface Boat {
   /** Most recent contact, in fixed simulation ticks. Normal points towards the object struck. */
-  impact?: { tick: number; strength: number; normal: Point; buoy?: number; glareAt?: Point };
+  impact?: { tick: number; strength: number; normal: Point; buoy?: number; rower?: number; glareAt?: Point };
   touchingBuoy?: number;
+  touchingRower?: number;
   x: number;
   z: number;
   heading: number;

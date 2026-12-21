@@ -71,20 +71,20 @@ const THROW_DECAY = 1.4;
 export interface PlannedPass { leg: number; at: number; kind: Pass["kind"] }
 
 /**
- * The crossings for a course with `allTraffic` (the long river course): a speedboat off the start, a cruiser
- * after the reach mark, then on each long straight two more, the RiverCat ferry among them, so every kind of
- * powerboat comes past. Where along each leg is drawn from the race's trafficRoll.
+ * The crossings for a course with `allTraffic` (the full river course): a speedboat off the start, a cruiser
+ * after the reach mark, then one crossing on each leg of the upriver loop, the RiverCat ferry among them, so
+ * every kind of powerboat comes past. Where along each leg is drawn from the race's trafficRoll.
  */
 export function trafficPlan(roll: number): PlannedPass[] {
   const at = (leg: number, channel: number, from: number, span: number) => from + trafficDraw(roll, leg, channel + 10) * span;
-  const swap = trafficDraw(roll, 4, 20) < 0.5;
+  const swap = trafficDraw(roll, 5, 20) < 0.5;
   return [
     { leg: 0, at: at(0, 0, 0.1, 0.25), kind: "Speedboat" },
     { leg: 2, at: at(2, 0, 0.1, 0.3), kind: "Cruiser" },
-    { leg: 3, at: at(3, 0, 0.12, 0.15), kind: "RiverCat" },
-    { leg: 3, at: at(3, 1, 0.55, 0.2), kind: "Speedboat" },
-    { leg: 4, at: at(4, 0, 0.15, 0.15), kind: swap ? "Cruiser" : "Speedboat" },
-    { leg: 4, at: at(4, 1, 0.55, 0.15), kind: swap ? "Speedboat" : "RiverCat" },
+    { leg: 3, at: at(3, 0, 0.2, 0.35), kind: "RiverCat" },
+    { leg: 4, at: at(4, 0, 0.2, 0.35), kind: "Speedboat" },
+    { leg: 5, at: at(5, 0, 0.2, 0.35), kind: swap ? "Cruiser" : "Speedboat" },
+    { leg: 6, at: at(6, 0, 0.2, 0.35), kind: swap ? "Speedboat" : "RiverCat" },
   ];
 }
 

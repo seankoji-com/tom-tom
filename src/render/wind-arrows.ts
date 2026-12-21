@@ -54,6 +54,7 @@ export function createWindArrows(scene: Scene) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
   mesh.name = "wind-arrows";
+  mesh.userData.noReflect = true;
   scene.add(mesh);
   // Start on a jittered grid in a unit square, so the arrows neither clump nor march in ranks.
   const columns = 11;

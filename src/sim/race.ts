@@ -9,7 +9,8 @@ import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet"
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
 import { classifyGybe, crashGybe, gybeRuleFor, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
-import { checkBuoy, hullImpact, wreckImpact } from "./impact";
+import { checkBuoy, hullImpact, rowerImpact, wreckImpact } from "./impact";
+import { rowerContact, ROWING_LANES, rowingPose, rowingVelocity } from "./rowers";
 import { difference, unit } from "./math";
 import { fleetInput } from "./pilot";
 import {
@@ -38,7 +39,7 @@ export const CLUB_LAPS = 2;
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
 /** Simulation version of a race; see RaceOptions.physics. */
-export type Physics = 2 | 3 | 4;
+export type Physics = 2 | 3 | 4 | 5;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
@@ -54,9 +55,11 @@ export type StartSignal = "warning" | "preparatory" | "one-minute" | "start" | "
 export interface RaceEvent {
   tick: number;
   text: string;
-  signal?: StartSignal | GybeSignal | "wreck";
-  /** Fleet index for a gybe or wreck signal. */
+  signal?: StartSignal | GybeSignal | "wreck" | "rower-hit";
+  /** Fleet index for a gybe, wreck or rower-collision signal. */
   gybeBoat?: number;
+  /** Rowing lane index (0 or 1) for a rower-collision signal. */
+  rower?: number;
   protest?: { boat: number; rule: Rule };
 }
 export type Assistance = "fun" | "club" | "expert";
@@ -90,7 +93,8 @@ export interface RaceOptions {
   /**
    * Version 2 adds momentum through a tack and powerboat collisions for the fleet. Version 3 also makes a wrecked
    * hull solid and has the fleet steer round it. Version 4 makes a crash gybe only one the sailor could have
-   * prevented, and a short knock (src/sim/gybe.ts GybeRule). Recordings replay at the version they were sailed.
+   * prevented, and a short knock (src/sim/gybe.ts GybeRule). Version 5 makes the rowing quads solid so colliding
+   * with them knocks the Sabot back and makes the crew shout. Recordings replay at the version they were sailed.
    */
   physics?: Physics;
 }
@@ -418,6 +422,7 @@ export function stepRace(state: RaceState, dt = TICK) {
   const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
   const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
   stepTraffic(state, dt);
+  if ((state.physics ?? 0) >= 5) resolveRowers(state, boats);
   const event = events[0];
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
     announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
@@ -672,6 +677,31 @@ function changedIntoContact(pair: Encounter, boats: [Boat, Boat], rightOfWay: 0 
   const shift = between(straight, now);
   if (dot(shift, between(straight, other)) <= 0 || Math.hypot(shift.x, shift.z) < 0.35) return false;
   return capsuleContact(straight, other) === null;
+}
+
+function resolveRowers(state: RaceState, boats: Boat[]) {
+  const time = state.tick * TICK;
+  const quads = ROWING_LANES.map((lane) => ({ pose: rowingPose(time, lane), velocity: rowingVelocity(time, lane) }));
+  boats.forEach((boat, i) => {
+    if (boat.finished || boat.wreck || boat.recover > 0) {
+      boat.touchingRower = undefined;
+      return;
+    }
+    let hitLane: number | undefined;
+    for (let laneIndex = 0; laneIndex < quads.length; laneIndex++) {
+      const quad = quads[laneIndex];
+      const contact = rowerContact(boat, quad.pose);
+      if (!contact) continue;
+      hitLane = laneIndex;
+      if (boat.touchingRower !== laneIndex) {
+        rowerImpact(boat, quad.velocity, contact.normal, laneIndex, state.tick);
+        announce(state, "Hey! Watch out for the rowers!", 2.5, { signal: "rower-hit", gybeBoat: i, rower: laneIndex }, i === 0);
+      }
+      boat.x -= contact.normal.x * (contact.depth + 0.001);
+      boat.z -= contact.normal.z * (contact.depth + 0.001);
+    }
+    boat.touchingRower = hitLane;
+  });
 }
 
 function finishRace(state: RaceState, boats: Boat[]) {

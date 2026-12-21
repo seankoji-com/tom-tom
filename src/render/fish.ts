@@ -32,11 +32,13 @@ export function createFish(scene: Scene) {
   // A big one: easier to spot, and worth telling about.
   fish.scale.setScalar(2);
   fish.visible = false;
+  fish.userData.noReflect = true;
   scene.add(fish);
   const rings = [0, 1].map(() => {
     const ring = new Mesh(new RingGeometry(0.5, 1, 24).rotateX(-Math.PI / 2),
       new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: DoubleSide }));
     ring.visible = false;
+    ring.userData.noReflect = true;
     scene.add(ring);
     return ring;
   });

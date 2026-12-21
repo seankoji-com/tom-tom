@@ -7,8 +7,8 @@ const WAKE_LIFE = 4;
 
 export function createWakeMask(quality: Quality) {
   const canvas = document.createElement("canvas");
-  // Soft radial wake crests filter smoothly at half resolution, cutting upload bandwidth 4×.
-  const size = quality === "high" ? 256 : 192;
+  // Crisp Kelvin V-wake lace at 320px on high quality (repainted at 30 Hz).
+  const size = quality === "high" ? 320 : 192;
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const texture = new CanvasTexture(canvas);

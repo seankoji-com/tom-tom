@@ -51,7 +51,7 @@ test("the boatshed previews both routes and pause shows the race without moving 
   await page.locator("#chart").screenshot({ path: `.artifacts/screens/${info.project.name}-chart-sprint-3.png` });
   await page.locator("#river").click();
   await expect(page.locator("#lap-choice")).toBeHidden();
-  await expect(page.locator("#route-order")).toHaveText("Start → 1 → 2 → 3 → 4 → 1 → Finish");
+  await expect(page.locator("#route-order")).toHaveText("Start → 1 → 2 → 3 → 4 → 5 → 6 → 1 → Finish");
   await expect(page.locator("#chart")).toContainText("Upriver");
   await page.locator("#chart").screenshot({ path: `.artifacts/screens/${info.project.name}-chart-river.png` });
   await page.locator("#sprint").click();

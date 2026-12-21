@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Object3D, Points, Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -52,7 +52,14 @@ import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
 
+declare const __TELEMETRY_AUTO__: boolean | undefined;
+
 const params = new URLSearchParams(location.search);
+const telemetryEnabled =
+  params.get("telemetry") !== "0" &&
+  (params.has("telemetry") ||
+    params.has("benchmark") ||
+    (typeof __TELEMETRY_AUTO__ === "boolean" && __TELEMETRY_AUTO__));
 let savedQuality: string | null = null;
 try { savedQuality = localStorage.getItem(QUALITY_KEY); } catch { /* storage unavailable */ }
 const quality: Quality = resolveQuality(
@@ -98,8 +105,9 @@ showDock(docked);
 const riverStudy = params.get("river") !== "off";
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
+// Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping.
 const renderer = new WebGLRenderer({
-  canvas, antialias: quality === "high" && !riverStudy, powerPreference: "high-performance", stencil: true,
+  canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
 });
 const scaler = new ResolutionScaler({
   quality,
@@ -109,6 +117,8 @@ const scaler = new ResolutionScaler({
 configureRenderer(renderer, quality, scaler.pixelRatio);
 const world = createWorld(renderer, quality, timeOfDay, riverStudy);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
+startRibbon.userData.noReflect = true;
+finishRibbon.userData.noReflect = true;
 world.scene.add(startRibbon, finishRibbon);
 const chase = new ChaseCamera(1);
 if (debugCam === "regatta") {
@@ -123,8 +133,8 @@ const targetArrow = createTargetArrow(world.scene);
 const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
-/** GPU time per frame, measured only when asked for with `?gpuTimer=1`. */
-let gpuTimer = params.has("gpuTimer") ? createGpuTimer(renderer) : null;
+/** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */
+let gpuTimer = params.has("gpuTimer") || telemetryEnabled ? createGpuTimer(renderer) : null;
 
 const qualityButton = document.querySelector<HTMLButtonElement>("#quality-toggle");
 let resetQualityConfirm = () => {};
@@ -165,8 +175,27 @@ if (qualityButton) {
 }
 
 function precompileScene() {
-  if (typeof renderer.compileAsync === "function") {
+  if (typeof renderer.compileAsync !== "function") return;
+  // Temporarily reveal hidden scene objects (powerboats, quads, marks, ribbons, gulls, fish,
+  // rivals) and give empty dynamic particle buffers 1 vertex so WebGL/Metal compiles every shader
+  // pipeline while docked rather than stalling mid-race on first sight.
+  const restoredVis: Object3D[] = [];
+  const restoredPoints: { pts: Points; count: number }[] = [];
+  world.scene.traverse((obj) => {
+    if (!obj.visible) {
+      restoredVis.push(obj);
+      obj.visible = true;
+    }
+    if (obj instanceof Points && obj.geometry.drawRange.count === 0) {
+      restoredPoints.push({ pts: obj, count: 0 });
+      obj.geometry.setDrawRange(0, 1);
+    }
+  });
+  try {
     void renderer.compileAsync(world.scene, chase.camera).catch(() => {});
+  } finally {
+    for (const obj of restoredVis) obj.visible = false;
+    for (const { pts, count } of restoredPoints) pts.geometry.setDrawRange(0, count);
   }
 }
 
@@ -180,6 +209,7 @@ world.environment.ready.then(
       distanceRange: mask.distanceRange,
     });
     environmentReady = true;
+    water.invalidateReflectCache();
     // Pre-compile scenery shaders while still docked so clicking Start race never freezes.
     if (docked) precompileScene();
   },
@@ -248,6 +278,7 @@ function showBoat(boat: FleetBoat, twoUp = race.assistance === "fun") {
   views[0].dispose();
   views[0] = view;
   world.scene.add(view.group);
+  water.invalidateReflectCache();
   poses.forget();
   jump = true;
 }
@@ -274,6 +305,7 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
     world.scene.remove(view.group);
     view.dispose();
   }
+  water.invalidateReflectCache();
   poses.forget();
   scaler.resetWindow();
 }
@@ -335,7 +367,7 @@ function saveSpeed() {
 }
 window.addEventListener("pagehide", saveSpeed);
 
-function restart(script?: InputEvent[], options?: RaceOptions) {
+function restart(script?: InputEvent[], options?: RaceOptions, returningHome = false) {
   saveSpeed();
   if (ladder?.run || ladder?.menu) ladder.exit();
   showDock(false);
@@ -355,7 +387,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : 4, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : 5, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -380,6 +412,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   replaying = script !== undefined;
   chase.reset(race.boat);
   recorded = [];
+  if (!returningHome) telemetry?.onRaceStart(raceOptions, race, replaying);
 }
 
 let recorded: InputEvent[] = [];
@@ -486,7 +519,7 @@ function pause() {
   optionsPanel.showModal();
 }
 function home() {
-  restart(undefined, { startMode: "learn" });
+  restart(undefined, { startMode: "learn" }, true);
   showDock(true);
   document.querySelector<HTMLButtonElement>("#sail")!.focus({ preventScroll: true });
 }
@@ -533,10 +566,12 @@ function step() {
     }
     applyEvent(race, event);
     recorded.push(event);
+    telemetry?.onInputEvent(event);
   }
   const boatWasRacing = !race.boat.finished;
   studio?.preparePhysics();
   stepRace(race, TICK);
+  telemetry?.onRaceTick(race);
   if (race.freeSail) {
     if (onBank(race.boat.x, race.boat.z)) {
       resetToCourse(race.boat);
@@ -553,6 +588,7 @@ function step() {
   // Crossing the finish line is the moment to celebrate, wherever Tom Tom placed: more paper for a podium.
   if (boatWasRacing && race.boat.finished && race.boat.finishTime !== null) {
     finishTick = race.tick;
+    telemetry?.onRaceFinish(race);
     const place = racePlace(race);
     confetti.burst(Math.round((place === 1 ? 70 : place <= 3 ? 44 : 26) * (quality === "low" ? 0.6 : 1)));
     // Scripted replays (the test hook) don't count towards the stars kept for a course.
@@ -613,6 +649,7 @@ let boatMs = 0;
 let renderMs = 0;
 let lastShownTick = 0;
 const protest = document.querySelector<HTMLElement>("#protest")!;
+const protestText = document.querySelector<HTMLElement>("#protest-text")!;
 const guide = document.querySelector<HTMLElement>("#guide")!;
 const sailGuide = createSailGuide();
 const windArrows = createWindArrows(world.scene);
@@ -644,6 +681,22 @@ if (import.meta.env.DEV || params.has("studio")) {
   });
   if (params.has("studio")) void toggleStudio();
 }
+let telemetry: import("./telemetry").TelemetryController | undefined;
+if (telemetryEnabled) {
+  void import("./telemetry").then(({ mountTelemetry }) => {
+    telemetry = mountTelemetry({
+      renderer,
+      quality,
+      timeOfDay,
+      riverStudy,
+      liveries,
+      fixedDpr: params.has("fixedDpr"),
+      replay: (events, options) => restart(events, options),
+    });
+    const benchId = params.get("benchmark");
+    if (benchId) void telemetry.loadBenchmarkById(benchId);
+  });
+}
 
 function frame(now: number) {
   // The local multiplayer game renders its own scene. Limit the dock to 30 fps.
@@ -651,12 +704,14 @@ function frame(now: number) {
     requestAnimationFrame(frame);
     return;
   }
+  const frameStart = telemetry ? performance.now() : 0;
   const paused = docked || optionsPanel.open || ladder.menu || ladder.run?.stars != null;
   sound.soften(paused);
   const rawDtMs = now - previous;
   const dt = studio?.frozen ? 0 : Math.max(0, Math.min(rawDtMs / 1000, 0.25));
   previous = now;
   const preview = docked || boatyard.open;
+  let dprStepped = false;
   if (preview && (!frames || hudClock === Infinity)) {
     syncHud(race, best, { savedRaces: clubSeries.results.length, practice });
     hudClock = 0;
@@ -681,6 +736,7 @@ function frame(now: number) {
   } else if (!preview && !debugCam) {
     const nextRatio = scaler.sample(rawDtMs);
     if (nextRatio !== null) {
+      dprStepped = true;
       renderer.setPixelRatio(nextRatio);
       renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
     }
@@ -696,16 +752,21 @@ function frame(now: number) {
   }
   // Even in fast-forward, cap work at 250 ms (15 ticks). Keep the fractional tick
   // so slower screens don't lose race time or fall behind the sail animation.
+  const simFrom = telemetry ? performance.now() : 0;
+  let simTicks = 0;
   while (accumulator >= TICK) {
     step();
     // The sailors are posed for every sim tick, not once a frame, so a pose never depends on the display rate.
     poseSailed();
     accumulator -= TICK;
+    simTicks++;
   }
   // A race or challenge run that has only just come on is posed as it stands; a replay poses its own ticks.
   if (!preview && !review.state) poseSailed();
+  const simMs = telemetry ? performance.now() - simFrom : 0;
 
   // Camera first: the water grid and wake mask are positioned around it.
+  const camFrom = telemetry ? performance.now() : 0;
   const shown = preview ? showcase : displayedRace();
   const twoUp = (preview ? sailing.assistance : shown.assistance) === "fun";
   if (!!views[0].crew !== twoUp) showBoat(ownDressed, twoUp);
@@ -804,34 +865,43 @@ function frame(now: number) {
       guide.style.top = (50 - projected.y * 50) + "%";
     }
   }
-  // The rowing quads are on the water whenever ./render/traffic.ts draws them, so their crews can be heard.
-  rowingTime = !preview && !ladder.run ? sceneTime : null;
+  // The rowing quads are on the water whenever ./render/traffic.ts draws them, positioned on sim time so
+  // visuals, audio shouts and hull collisions line up exactly.
+  const rowerTime = shown.tick * TICK;
+  rowingTime = !preview && !ladder.run ? rowerTime : null;
   sound.update(chase.camera, rowingTime);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt);
+  const camMs = telemetry ? performance.now() - camFrom : 0;
+  const envFrom1 = telemetry ? performance.now() : 0;
   world.follow(shown.boat.x, shown.boat.z, sceneTime);
   const boats = [shown.boat, ...rivals];
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
   drawTargets(preview ? null : ladder.run ?? shown.outing ?? null, sceneTime);
+  const envMs1 = telemetry ? performance.now() - envFrom1 : 0;
+  const waterFrom = telemetry ? performance.now() : 0;
   const waterFrame: WaterFrame = {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass,
     gusts: preview ? null : shown.gusts, raceSeconds: shown.tick * TICK,
   };
-  traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat);
+  traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime);
   if (studio) {
     waterFrame.waveScale = studio.waveScale;
     studio.styleBoat(views[0]);
   }
   water.update(waterFrame);
   spray.update(waterFrame);
+  const waterMs = telemetry ? performance.now() - waterFrom : 0;
   const boatsFrom = performance.now();
   protest.hidden = true;
+  const camX = chase.camera.position.x, camZ = -chase.camera.position.z;
   boats.forEach((boat, i) => {
     const drawn = i === 0 && debugHeel !== null ? { ...boat, heel: debugHeel } : boat;
-    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : shown.tick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime) });
+    const cameraDistance = i === 0 || debugCam ? undefined : Math.hypot(boat.x - camX, boat.z - camZ);
+    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : shown.tick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime), cameraDistance });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (shown.tick - boat.impact.tick) * TICK;
     if (age < 0.15 || age > 1.65) return;
@@ -845,12 +915,34 @@ function frame(now: number) {
     projected.applyMatrix4(view.rig.matrixWorld).project(chase.camera);
     if (projected.z < 0 || projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return;
     protest.hidden = false;
+    protestText.textContent = "Oi!";
     protest.style.left = Math.min(innerWidth - 66, Math.max(14, (1 + projected.x) * innerWidth / 2)) + "px";
     protest.style.top = Math.max(48, (1 - projected.y) * innerHeight / 2 - 14) + "px";
     protest.style.opacity = String(Math.min(1, (1.65 - age) * 5));
   });
+  // Rowers shout "Hey!" when the player bumps their quad.
+  if (protest.hidden && rowingTime !== null && !preview && !debugCam && shown.mode === "sailing" && !shown.boat.recover) {
+    const hit = shown.boat.impact;
+    if (hit?.rower !== undefined) {
+      const age = (shown.tick - hit.tick) * TICK;
+      if (age >= 0 && age <= 1.65) {
+        const quad = rowingPose(rowingTime, ROWING_LANES[hit.rower]);
+        chase.camera.updateMatrixWorld();
+        toWorld(quad.x, quad.z, 1.35, projected).project(chase.camera);
+        if (projected.z >= 0 && projected.z <= 1 && Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1) {
+          protest.hidden = false;
+          protestText.textContent = "Hey!";
+          protest.style.left = Math.min(innerWidth - 66, Math.max(14, (1 + projected.x) * innerWidth / 2)) + "px";
+          protest.style.top = Math.max(48, (1 - projected.y) * innerHeight / 2 - 14) + "px";
+          protest.style.opacity = String(Math.min(1, (1.65 - age) * 5));
+        }
+      }
+    }
+  }
   jump = false;
-  boatMs += (performance.now() - boatsFrom - boatMs) * 0.05;
+  const boatsDur = performance.now() - boatsFrom;
+  boatMs += (boatsDur - boatMs) * 0.05;
+  const envFrom2 = telemetry ? performance.now() : 0;
   const showWind = !preview && !debugCam && !docked && heading === undefined && shown.mode === "sailing" && !shown.boat.finished && !shown.boat.recover;
   windArrows.update(waterFrame, showWind && !document.body.classList.contains("feel"), reducedMotion.matches);
   // Birds hanging still in the air would look wrong, so reduced motion goes without them; art-check views too.
@@ -889,24 +981,74 @@ function frame(now: number) {
     }
   }
   world.environment.update(sceneTime, shown.boat.from, chase.camera);
-  if (riverStudy && renderer.shadowMap.enabled && frames % 3 === 0) renderer.shadowMap.needsUpdate = true;
+  const envMs = telemetry ? envMs1 + (performance.now() - envFrom2) : 0;
+  const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 3 === 0;
+  if (shadowUpdated) renderer.shadowMap.needsUpdate = true;
   const renderFrom = performance.now();
   if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
   else renderer.render(world.scene, chase.camera);
   studio?.sample(now);
-  renderMs += (performance.now() - renderFrom - renderMs) * 0.05;
+  const renderDur = performance.now() - renderFrom;
+  renderMs += (renderDur - renderMs) * 0.05;
   frames++;
   resized = false;
 
+  const hudFrom = telemetry ? performance.now() : 0;
   hudClock += dt;
   if (!preview) spinHud(shown);
   document.body.classList.toggle("underway", !ladder.run && !review.state && shown.boat.time > 12 && shown.countdown === 0);
+  let hudSynced = false;
   if (!preview && hudClock > 0.075) {
+    hudSynced = true;
     syncHud(shown, best, {
       coachLine: coach.active?.say,
       debrief: shown.mode === "finished" ? { stars: moments.stars(race), ...moments.report(), bestStars: courseStars } : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, practice,
     });
     hudClock = 0;
+  }
+  const hudMs = telemetry ? performance.now() - hudFrom : 0;
+  if (telemetry) {
+    const mode = preview
+      ? "dock"
+      : review.state
+        ? "review"
+        : ladder.run
+          ? "lesson"
+          : shown.mode === "finished"
+            ? "finished"
+            : replaying
+              ? "replay"
+              : shown.freeSail
+                ? "free"
+                : "race";
+    telemetry.recordFrame({
+      frameIndex: frames,
+      now,
+      rawDtMs,
+      cpuMs: performance.now() - frameStart,
+      simMs,
+      simTicks,
+      camMs,
+      waterMs,
+      boatsMs: boatsDur,
+      envMs,
+      renderMs: renderDur,
+      hudMs,
+      gpuMs: gpuTimer?.takeLast() ?? null,
+      shadowUpdated,
+      hudSynced,
+      dpr: renderer.getPixelRatio(),
+      dprStepped,
+      calls: renderer.info.render.calls,
+      tris: renderer.info.render.triangles,
+      tick: shown.tick,
+      mode,
+      boatsN: boats.length,
+      pass: waterFrame.pass?.kind ?? null,
+      wreck: Boolean(shown.boat.wreck),
+      x: shown.boat.x,
+      z: shown.boat.z,
+    });
   }
   requestAnimationFrame(frame);
 }

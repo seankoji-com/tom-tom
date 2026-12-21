@@ -53,6 +53,8 @@ export interface BoatFrame {
   dt: number;
   /** Water height under the boat, metres, if the water module provides one. */
   waterHeight?: number;
+  /** Distance from camera in metres, used for rival detail LOD (omitted in art-check views). */
+  cameraDistance?: number;
 }
 
 export interface BoatView {
@@ -93,6 +95,8 @@ export interface BoatView {
   recall(memory: BoatMemory): void;
   /** Draws the boat for a rendered frame. The sailors are drawn as last posed by `step`. */
   update(boat: Boat, frame: BoatFrame): void;
+  /** Objects that only matter in the main pass (hidden during water reflection pass for speed). */
+  readonly noReflect: readonly Object3D[];
   dispose(): void;
 }
 
@@ -318,8 +322,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const stations = high ? 32 : 14;
   const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom, study, !!options.riverStudy);
   add(rig, hull.painted, painted);
-  add(rig, hull.soft, soft);
-  add(rig, hull.metal, metal);
+  const hullSoft = add(rig, hull.soft, soft);
+  const hullMetal = add(rig, hull.metal, metal);
 
   // Rudder and tiller turn about the pintles on the transom.
   const rudder = new Group();
@@ -327,7 +331,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(rudder);
   const helmParts = buildRudder(tomtom);
   add(rudder, helmParts.painted, painted);
-  if (helmParts.hardware) add(rudder, helmParts.hardware, metal);
+  const rudderHardware = helmParts.hardware ? add(rudder, helmParts.hardware, metal) : null;
   const extension = tomtom ? add(rig, buildExtension(), soft, false)
     : add(rig, new CylinderGeometry(.009,.011,EXTENSION_LEN,6).translate(0,EXTENSION_LEN/2,0),metal,false);
   const centreboard = add(rig, buildCentreboard(tomtom), painted);
@@ -339,7 +343,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const cloth = fleet ? shadeHex(fleet.livery.sail, CLOTH_IN_SUN) : undefined;
   const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined, sheet, study);
   add(boomPivot, boom.metal, metal);
-  add(boomPivot, boom.soft, soft, false);
+  const boomSoft = add(boomPivot, boom.soft, soft, false);
   let sailArt: Texture;
   if (fleet) sailArt = shared(":sail", () => sailTexture({ number: fleet.sail, full: false, cloth, rig: fleet.livery.rig }));
   else {
@@ -436,6 +440,17 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
 
+  // Sub-pixel/skinned details skipped during the planar water reflection pass (keeps hull + sail + boom reflections crisp).
+  const noReflect: Object3D[] = [
+    hullSoft, hullMetal, extension, centreboard, boomSoft, ropes.mesh, lid, sailor.group,
+    ...(crew ? [crew.group] : []),
+    ...(rudderHardware ? [rudderHardware] : []),
+    ...(sail.telltaleMesh ? [sail.telltaleMesh] : []),
+    ...(ribbon ? [ribbon.mesh] : []),
+  ];
+  for (const obj of noReflect) obj.userData.noReflect = true;
+  if (!options.player) group.userData.rivalReflectDist = 90;
+
   // Run down by a powerboat (./wreck.ts): what is thrown off, from where it belongs, and the splinters and splashes.
   const plans: { object: Object3D; plan: Throw }[] = [
     // The helm is thrown high over the side the powerboat hit, the crew higher still over the other. Down, they swim
@@ -529,6 +544,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   let heave = 0;
   let wasRecovering = false;
   let lastHeel = 0;
+  let sailParity = serial & 1;
   const phase = serial * 1.9;
 
   /** Key points of the gear in the hull frame for a sailing state: the boom's two blocks, the tiller's end. */
@@ -547,6 +563,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     hullMap: atlas,
     sailMap: sailArt,
     sail,
+    noReflect,
     style(apply) {
       styles.push(apply);
       group.traverse((child) => {
@@ -648,29 +665,48 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       sailor.ready(boat, tillerTip, ratchet);
       crew?.ready(boat, tillerTip, ratchet);
 
-      // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
-      aim.copy(sailor.tillerHand).sub(tillerTip);
-      const reach = aim.length();
-      if (reach > 1e-4) aim.divideScalar(reach);
-      else aim.copy(UP);
-      extension.position.copy(tillerTip);
-      extension.quaternion.setFromUnitVectors(UP, aim);
-      extension.scale.y = extensionDrawn(reach) / EXTENSION_LEN;
+      // Rival distance LOD: hide sub-pixel ropes/fittings/cockpit-mask on distant boats to save draw calls and GPU uploads.
+      const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;
+      const showFine = !wrecked && dist <= 38;
+      const showMid = dist <= 75;
+      if (!wrecked) {
+        ropes.mesh.visible = showFine;
+        extension.visible = showFine;
+        centreboard.visible = showFine;
+        boomSoft.visible = showFine;
+        lid.visible = showMid;
+      }
+      hullSoft.visible = showMid;
+      hullMetal.visible = showMid;
 
-      // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
-      const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
-      const slack = 1 - taut;
-      const swing = slack * 0.02 * Math.sin(time * 2.6 + phase);
-      // The parts between boom and boat pull straight under load and bow out a little when slack.
-      ropes.hang(0, boomAft, sheetBlock, slack * 0.06 * boomAft.distanceTo(sheetBlock), swing);
-      ropes.hang(1, sheetBlock, boomFore, slack * 0.06 * sheetBlock.distanceTo(boomFore), -swing);
-      ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
-      const sheetHand = (crew ?? sailor).sheetHand;
-      ropes.hang(3, ratchet, sheetHand, slack * 0.15 * ratchet.distanceTo(sheetHand), swing, swing * 0.6);
-      ropes.hang(4, sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
-      ropes.commit();
+      if (showFine) {
+        // Telescopic tiller extension from the tiller to the steering hand, with a short grip past the hand.
+        aim.copy(sailor.tillerHand).sub(tillerTip);
+        const reach = aim.length();
+        if (reach > 1e-4) aim.divideScalar(reach);
+        else aim.copy(UP);
+        extension.position.copy(tillerTip);
+        extension.quaternion.setFromUnitVectors(UP, aim);
+        extension.scale.y = extensionDrawn(reach) / EXTENSION_LEN;
 
-      sail.update(boat, time, frame.jump ? 10 : dt);
+        // Mainsheet. Slack below the HUD's "Slack" load, bar taut above "Loaded".
+        const taut = smoothstep(0.14, 0.55, boat.sheetLoad);
+        const slack = 1 - taut;
+        const swing = slack * 0.02 * Math.sin(time * 2.6 + phase);
+        // The parts between boom and boat pull straight under load and bow out a little when slack.
+        ropes.hang(0, boomAft, sheetBlock, slack * 0.06 * boomAft.distanceTo(sheetBlock), swing);
+        ropes.hang(1, sheetBlock, boomFore, slack * 0.06 * sheetBlock.distanceTo(boomFore), -swing);
+        ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
+        const sheetHand = (crew ?? sailor).sheetHand;
+        ropes.hang(3, ratchet, sheetHand, slack * 0.15 * ratchet.distanceTo(sheetHand), swing, swing * 0.6);
+        ropes.hang(4, sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
+        ropes.commit();
+      }
+
+      sailParity ^= 1;
+      if (frame.jump || dist <= 85 || sailParity === 0) {
+        sail.update(boat, time, frame.jump ? 10 : dist > 85 ? dt * 2 : dt);
+      }
 
       // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
       if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : (frame.tick - boat.wreck.tick) * TICK, time);

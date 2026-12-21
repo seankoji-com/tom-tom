@@ -60,6 +60,7 @@ export function createGulls(scene: Scene) {
   geometry.setAttribute("normal", new BufferAttribute(normals, 3));
   const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   mesh.name = "gulls";
+  mesh.userData.noReflect = true;
   // The points move every frame, so the bounding sphere would be stale; the flock is always near the camera.
   mesh.frustumCulled = false;
   scene.add(mesh);

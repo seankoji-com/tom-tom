@@ -70,7 +70,8 @@ export function sailMaterial(texture: Texture, opaqueNumbers = false, study = fa
       #if NUM_DIR_LIGHTS > 0
         for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
           float through = saturate( dot( - normal, directionalLights[ i ].direction ) );
-          reflectedLight.directDiffuse += 0.58 * through * directionalLights[ i ].color * BRDF_Lambert( material.diffuseColor );
+          vec3 glowTint = vec3( 1.06, 0.99, 0.88 );
+          reflectedLight.directDiffuse += 0.66 * through * glowTint * directionalLights[ i ].color * BRDF_Lambert( material.diffuseColor );
         }
       #endif`,
     );
