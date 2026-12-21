@@ -59,7 +59,9 @@ You can also open **Actions → iPad app → Run workflow** on `main`. It builds
 [`.github/workflows/ipad.yml`](../.github/workflows/ipad.yml) runs three jobs:
 
 1. **Plan release** checks the settings and that the commit is on `main`, picks the version and build number, and writes the release notes.
-2. **Build and upload to TestFlight** runs on a GitHub-hosted `macos-26` runner. It builds the game, copies it into the Xcode project, archives with automatic signing through the API key, and uploads with `xcodebuild -exportArchive` (`destination: upload` in `ios/ExportOptions.plist`). No certificate or profile is stored in GitHub. The key is written to the runner's temp folder and deleted when the step ends.
+2. **Build and upload to TestFlight** runs on a GitHub-hosted `macos-26` runner. It builds the game and copies it into the Xcode project. `tools/ios-archive.sh` then archives it for devices without signing. `xcodebuild -exportArchive` signs the archive for App Store distribution through the API key and uploads it (`destination: upload` in `ios/ExportOptions.plist`). No certificate or profile is stored in GitHub. The key is written to the runner's temp folder only for the export step and deleted when that step ends.
+
+   The archive stays unsigned because automatic signing at archive time asks for an iOS App Development profile, and Apple issues those only to teams with a registered device. App Store distribution profiles need no devices. The first signed export creates the team's cloud-managed distribution certificate and an App Store profile for `com.seankoji.tomtom`, which needs an API key with the Admin role.
 3. **Publish GitHub prerelease** records the version, build, commit and notes. It attaches no file, because iPads install apps only through TestFlight or the App Store.
 
 Apple usually takes 5 to 30 minutes to process an upload before TestFlight lists it. The workflow does not wait for processing or set TestFlight's "What to Test" text.
@@ -68,7 +70,7 @@ GitHub's macOS runners are free for this public repository. Self-hosted runner g
 
 ## Pull requests
 
-A pull request that changes `ios/`, `capacitor.config.json`, the package files, `src/native-app.ts` or the workflow runs **Compile for iPad (unsigned)**. It builds the Xcode project for the iPad simulator without signing. The **Game checks** workflow also runs `cap sync ios` and fails if that changes any tracked file under `ios/`. That catches a Capacitor upgrade or config change committed without its generated files.
+A pull request that changes `ios/`, `capacitor.config.json`, the package files, `src/native-app.ts`, `tools/ios-archive.sh` or the workflow runs **Compile for iPad (unsigned)**. It runs the same unsigned device archive as a release. Only the signed export and upload are left untested. The **Game checks** workflow also runs `cap sync ios` and fails if that changes any tracked file under `ios/`. That catches a Capacitor upgrade or config change committed without its generated files.
 
 ## Building on a Mac
 
