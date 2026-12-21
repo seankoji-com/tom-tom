@@ -164,7 +164,38 @@ test("sails a Club start, clears recall and scores the fleet", async ({ page }, 
   expect(errors).toEqual([]);
 });
 
-test("a fully eased Club gybe cracks the boom and can capsize Tom Tom", async ({ page }, testInfo) => {
+test("a crash gybe is only one the sailor could prevent: a short knock on Normal, none on Easy", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/?quality=" + testInfo.project.name);
+  await startRiver(page);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 2);
+  // The sheet eased right out and the helm held over until the boom comes across, as live races sail (physics 4).
+  const events: InputEvent[] = [
+    { tick: 0, type: "down", key: "ArrowDown" },
+    { tick: 0, type: "down", key: "ArrowRight" },
+    { tick: 780, type: "up", key: "ArrowRight" },
+    { tick: 780, type: "down", key: "c" },
+  ];
+  const gybe = () => page.evaluate(() => window.__tomtom.state().log.find(event => event.gybeBoat === 0 &&
+    (event.signal === "gybe" || event.signal === "crash-gybe")));
+  await page.evaluate(script => window.__tomtom.replay(script, { startMode: "club", assistance: "club", physics: 4 }), events);
+  await expect(page.locator("#message")).toHaveText("Crash gybe! Sheet in before you gybe.", { timeout: 20_000 });
+  expect((await gybe())?.signal).toBe("crash-gybe");
+  // A knock, not a capsize: still sailing three seconds on.
+  const at = await page.evaluate(() => window.__tomtom.state().tick);
+  await page.waitForFunction(tick => window.__tomtom.state().tick > tick + 180, at, { timeout: 30_000 });
+  expect(await page.evaluate(() => window.__tomtom.state().log.some(event => event.text.startsWith("Tom Tom capsized")))).toBe(false);
+  // On Easy the crew has the sheet: the same turn is a plain gybe.
+  await page.evaluate(script => window.__tomtom.replay(script, { startMode: "club", assistance: "fun", physics: 4 }), events);
+  await page.waitForFunction(() => window.__tomtom.state().log.some(event => event.gybeBoat === 0 &&
+    (event.signal === "gybe" || event.signal === "crash-gybe")), undefined, { timeout: 20_000 });
+  expect((await gybe())?.signal).toBe("gybe");
+  expect(errors).toEqual([]);
+});
+
+test("a fully eased Club gybe in a race sailed before physics 4 cracks the boom and can capsize Tom Tom", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
@@ -181,7 +212,7 @@ test("a fully eased Club gybe cracks the boom and can capsize Tom Tom", async ({
     { tick: 780, type: "down", key: "c" },
   ];
   await page.evaluate(script => window.__tomtom.replay(script, { startMode: "club" }), events);
-  await expect(page.locator("#message")).toHaveText("Crash gybe! Duck and get your weight across.", { timeout: 20_000 });
+  await expect(page.locator("#message")).toHaveText("Crash gybe! Sheet in and get your weight across as the boom comes over.", { timeout: 20_000 });
   await waitForLog(page, "^Tom Tom capsized");
   const result = await page.evaluate(() => {
     const game = window.__tomtom;

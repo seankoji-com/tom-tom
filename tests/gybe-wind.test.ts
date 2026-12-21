@@ -5,7 +5,7 @@ import { coursePoint, makeBoat, type Course } from "../src/sim/boat";
 import { classifyGybe, crashGybe } from "../src/sim/gybe";
 import { unit } from "../src/sim/math";
 import { fleetInput } from "../src/sim/pilot";
-import { boatName, createRace, stepRace, TICK, type StartMode } from "../src/sim/race";
+import { boatName, createRace, stepRace, TICK, type Assistance, type StartMode } from "../src/sim/race";
 import { windShadowAt } from "../src/sim/wind-shadow";
 
 function soloGybe(startMode: StartMode, side: -1 | 1, sheet = 1, weight = -side) {
@@ -80,9 +80,82 @@ describe("gybes", () => {
     const race = soloGybe("club", 1);
     race.sailors[0].penalty = { cleared: true, direction: 1, degrees: 30 };
     stepRace(race);
-    expect(coachingTip(race)).toBe("Crash gybe! Duck and get your weight across.");
+    expect(coachingTip(race)).toBe("Crash gybe! Sheet in and get your weight across as the boom comes over.");
     race.announcementTime = 0;
     expect(coachingTip(race)).toContain("Penalty turn.");
+  });
+});
+
+describe("fair crash gybes (physics 4)", () => {
+  /** A Club race gybing on the next step at physics 4, at a difficulty, with the sheet and weight given. */
+  function fairGybe(assistance: Assistance, side: -1 | 1, sheet: number, weight = -side) {
+    const race = createRace({ startMode: "club", assistance, physics: 4, series: { results: [[null], [null]] } });
+    race.countdown = 0;
+    race.tick = 3600;
+    race.rivals.forEach(boat => { boat.finished = true; });
+    Object.assign(race.boat, { heading: 210 + 4 * side, boom: 0.01 * side, steer: side, sheet, weight });
+    return race;
+  }
+  const lastGybe = (race: ReturnType<typeof fairGybe>) =>
+    race.log.filter(e => e.gybeBoat === 0 && (e.signal === "gybe" || e.signal === "crash-gybe")).at(-1);
+
+  it("asks of each sailor only what they control", () => {
+    const boat = { ...makeBoat(), heading: 215, boom: -0.1, sheet: 0.9, weight: -0.35 };
+    const before = { heading: 214, boom: 0.05 };
+    // Easy: the crew has the sheet, so any gybe is clean.
+    expect(classifyGybe(before, boat, undefined, "never")).toBe("gybe");
+    // Normal and Hard: only the sheet counts, wherever the boat has seated her.
+    expect(classifyGybe(before, boat, undefined, "sheet")).toBe("crash-gybe");
+    expect(classifyGybe(before, { ...boat, sheet: 0.5 }, undefined, "sheet")).toBe("gybe");
+    // Unassisted (and the gybe lesson): sheet and weight, as before.
+    expect(classifyGybe(before, { ...boat, sheet: 0.5 }, undefined, "full")).toBe("crash-gybe");
+  });
+
+  it.each([-1, 1] as const)("never crash-gybes on Easy, where the crew lets the sheet right out (turning %d)", side => {
+    const race = fairGybe("fun", side, 0.96);
+    stepRace(race);
+    expect(lastGybe(race)?.signal).toBe("gybe");
+    expect(race.boat.gybeRoll).toBe(0);
+  });
+
+  it("on Normal, a gybe with the sheet in is clean wherever the boat has seated her", () => {
+    // Her weight still on the old side as the boom comes over.
+    const race = fairGybe("club", 1, 0.5, -0.42);
+    stepRace(race);
+    expect(lastGybe(race)?.signal).toBe("gybe");
+  });
+
+  it.each([-1, 1] as const)("on Normal, a gybe with the sheet out is a short knock, not a capsize (turning %d)", side => {
+    const race = fairGybe("club", side, 1);
+    const speed = race.boat.speed;
+    stepRace(race);
+    expect(lastGybe(race)?.signal).toBe("crash-gybe");
+    expect(race.announcement).toBe("Crash gybe! Sheet in before you gybe.");
+    expect(race.boat.gybeRoll).toBe(0);
+    expect(Math.abs(race.boat.heel)).toBeLessThan(20);
+    expect(race.boat.speed).toBeGreaterThan(speed * 0.9);
+    for (let i = 0; i < 180; i++) stepRace(race);
+    expect(race.log.some(event => event.text.startsWith("Tom Tom capsized"))).toBe(false);
+  });
+
+  it("warns before a gybe with the sheet out, except on Easy and once the sheet is in", () => {
+    const tip = (assistance: Assistance, sheet: number) => {
+      const race = createRace({ startMode: "club", assistance, physics: 4 });
+      race.countdown = 0;
+      race.announcementTime = 0;
+      Object.assign(race.boat, { heading: (race.boat.from + 180) % 360, sheet });
+      const memory = new CoachMemory();
+      let said: string | undefined;
+      for (let i = 0; i < 60 && !said; i++) {
+        race.tick++;
+        said = updateCoach(race, memory)?.say;
+      }
+      return said ?? "";
+    };
+    expect(tip("club", 0.96)).toContain("If you gybe, sheet in first");
+    expect(tip("expert", 0.96)).toContain("If you gybe, sheet in first");
+    expect(tip("fun", 0.96)).not.toContain("gybe");
+    expect(tip("club", 0.4)).not.toContain("If you gybe");
   });
 });
 

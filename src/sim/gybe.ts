@@ -10,15 +10,32 @@ export function onRun(heading: number, from: number) {
   return Math.abs(difference(heading, from)) >= 145;
 }
 
-export function classifyGybe(before: GybeFrame, boat: Boat, lastBoomSide = Math.sign(before.boom)): GybeSignal | null {
+/**
+ * What a sailor answers for in a gybe, so a crash gybe is only ever something they could have prevented:
+ * - `full`: sheet in and weight across as the boom comes over (sailing unassisted, and the gybe lesson).
+ * - `sheet`: only the sheet, because the boat picks the seat (Normal and Hard, and the rival boats).
+ * - `never`: nothing, because the crew trims the sheet (Easy).
+ */
+export type GybeRule = "full" | "sheet" | "never";
+
+/** The sheet must be in at least this far (0 in, 1 out) when the boom crosses, or the boom slams across. */
+export const GYBE_SHEET = 0.55;
+
+export function classifyGybe(before: GybeFrame, boat: Boat, lastBoomSide = Math.sign(before.boom),
+  rule: GybeRule = "full"): GybeSignal | null {
   const leeward = Math.sign(boat.boom);
   const oldSide = Math.sign(before.boom) || lastBoomSide;
   if (!leeward || !oldSide || leeward === oldSide ||
       !onRun(before.heading, boat.from) || !onRun(boat.heading, boat.from)) return null;
-  return boat.sheet <= 0.55 && -leeward * boat.weight >= across ? "gybe" : "crash-gybe";
+  if (rule === "never") return "gybe";
+  const sheeted = boat.sheet <= GYBE_SHEET;
+  return sheeted && (rule === "sheet" || -leeward * boat.weight >= across) ? "gybe" : "crash-gybe";
 }
 
-/** Kick the hull to leeward. Club also keeps the signed roll velocity in degrees/s. */
+/**
+ * Kick the hull to leeward. A heavy crash gybe (club races sailed before physics 4) knocks her much harder and
+ * keeps the signed roll velocity in degrees/s; otherwise it is a short knock and a little speed lost.
+ */
 export function crashGybe(boat: Boat, before: GybeFrame, dt: number, club: boolean) {
   const leeward = Math.sign(boat.boom);
   const turn = clamp(Math.abs(difference(boat.heading, before.heading)) / (30 * dt), 0, 1);

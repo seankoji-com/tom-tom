@@ -184,7 +184,7 @@ export class MomentLog {
       reset ||= event.text.startsWith("Back");
       if (event.gybeBoat !== 0) continue;
       if (event.signal === "crash-gybe")
-        this.events.push({ tick, label: "Crash gybe", note: state.assistance ? "Turn slowly as the stern crosses the wind." : "Sheet in before you turn. Move your weight across as the boom swings over, then ease the sheet." });
+        this.events.push({ tick, label: "Crash gybe", note: state.assistance ? "Sheet in before you gybe, so the boom can't slam across. Ease it out again on the new side." : "Sheet in before you turn. Move your weight across as the boom swings over, then ease the sheet." });
       else if (event.signal === "gybe")
         this.events.push({ tick, label: "Clean gybe", note: state.assistance ? "The boom crossed smoothly as you turned." : "You brought the sheet in and moved across with the boom. Ease the sheet on the new tack." });
     }

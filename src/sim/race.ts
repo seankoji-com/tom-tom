@@ -8,7 +8,7 @@ import {
 import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
-import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
+import { classifyGybe, crashGybe, onRun, settleGybeRoll, type GybeRule, type GybeSignal } from "./gybe";
 import { checkBuoy, hullImpact, wreckImpact } from "./impact";
 import { difference, unit } from "./math";
 import { fleetInput } from "./pilot";
@@ -38,7 +38,7 @@ export const CLUB_LAPS = 2;
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
 /** Simulation version of a race; see RaceOptions.physics. */
-export type Physics = 2 | 3;
+export type Physics = 2 | 3 | 4;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
@@ -89,7 +89,8 @@ export interface RaceOptions {
   wrecks?: boolean;
   /**
    * Version 2 adds momentum through a tack and powerboat collisions for the fleet. Version 3 also makes a wrecked
-   * hull solid and has the fleet steer round it; recordings sailed at 2 replay unchanged.
+   * hull solid and has the fleet steer round it. Version 4 makes a crash gybe only one the sailor could have
+   * prevented, and a short knock (src/sim/gybe.ts GybeRule). Recordings replay at the version they were sailed.
    */
   physics?: Physics;
 }
@@ -366,8 +367,12 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   }
   const track = !state.freeSail && !club && (boat.phase !== 0 || boat.course === PROTOTYPE_COURSE);
   const event = updateBoat(boat, input, dt, wind, track, state.freeSail);
+  // From physics 4 a crash gybe is only one the sailor could have prevented (see GybeRule), and it is a short knock.
+  const fair = (state.physics ?? 0) >= 4;
+  const rule: GybeRule = !fair ? "full"
+    : index > 0 ? "sheet" : state.assistance === "fun" ? "never" : state.assistance ? "sheet" : "full";
   const gybe = !boat.finished && before.recover <= 0 && boat.recover <= 0 && !event.startsWith("Back")
-    ? classifyGybe(before, boat, boat.boomSide)
+    ? classifyGybe(before, boat, boat.boomSide, rule)
     : null;
   boat.boomSide = Math.sign(boat.boom) || boat.boomSide;
   if (boat.finished || boat.recover > 0 || before.recover > 0 || event.startsWith("Back")) {
@@ -380,9 +385,10 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   // about 18% faster in the strongest gust and 13% slower in the deepest lull once the speed settles.
   if (!wind.responsive && gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
   if (gybe) {
-    boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club) : 0;
+    boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club && !fair) : 0;
+    // Advice the sailor can act on: how fast she turns never decides it, the sheet (and unassisted, her weight) does.
     announce(state, gybe === "gybe" ? "Gybe!" : state.assistance
-      ? "Crash gybe! Try a slower turn through the wind." : "Crash gybe! Duck and get your weight across.",
+      ? "Crash gybe! Sheet in before you gybe." : "Crash gybe! Sheet in and get your weight across as the boom comes over.",
       2.4, { signal: gybe, gybeBoat: index }, index === 0);
   } else if (boat.gybeRoll) {
     boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
@@ -600,7 +606,7 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
     for (const pair of state.encounters) {
       const a = boats[pair.a], b = boats[pair.b];
       // A wrecked hull is still in the way of a boat that is sailing; boats that have finished are not.
-      if (state.physics === 3 && (a.wreck || b.wreck)) {
+      if ((state.physics ?? 0) >= 3 && (a.wreck || b.wreck)) {
         const sailing = a.wreck ? b : a;
         if (sailing.finished) continue;
         const contact = capsuleContact(a, b);
