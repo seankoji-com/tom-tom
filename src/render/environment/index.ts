@@ -3,7 +3,7 @@
 // assets in public/environment/ (see tools/environment/ and docs/CREDITS-environment.md).
 //
 // Nothing here casts or receives shadows: the sun's shadow map only spans the boats.
-import { Group, Mesh, type Scene } from "three";
+import { Group, Mesh, TextureLoader, type Camera, type Scene, type Texture } from "three";
 import type { Quality } from "../frame";
 import { MeshBuilder, sceneryLight, sceneryMaterial } from "./build";
 import { addClub } from "./club";
@@ -21,8 +21,8 @@ export interface Environment {
   group: Group;
   /** Resolves with the baked data once the scenery is in the scene. */
   ready: Promise<EnvironmentData>;
-  /** Per-frame animation: the yachts swinging on their moorings. */
-  update(time: number, windFrom: number): void;
+  /** Per-frame animation: the yachts swinging on their moorings, culled against `camera`. */
+  update(time: number, windFrom: number, camera?: Camera): void;
   /** Counts for the performance report; empty until loaded. */
   stats: Record<string, number>;
 }
@@ -49,36 +49,70 @@ export function buildEnvironment(data: EnvironmentData, quality: Quality, lighti
 
 const yieldMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+// These textures are optional. A stalled request must not hold up the race.
+function studyTexture(name: string) {
+  return new Promise<Texture | undefined>(resolve => {
+    let expired = false;
+    const timer = setTimeout(() => { expired = true; resolve(undefined); }, 8000);
+    new TextureLoader().load(`environment/river-${name}.webp`, texture => {
+      clearTimeout(timer);
+      if (expired) texture.dispose();
+      else resolve(texture);
+    }, undefined, () => { clearTimeout(timer); resolve(undefined); });
+  });
+}
+
 /**
  * Builds scenery in time-sliced chunks across macrotasks so constructing 16k instanced trees,
  * 2.7k houses and terrain never freezes the start screen with one 160 ms long task.
  */
-async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, lighting: Lighting) {
+async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, lighting: Lighting, riverStudy: boolean) {
   const group = new Group();
   sceneryLight.fill.value.set(lighting.skyColour).multiplyScalar(lighting.sceneryFill);
   sceneryLight.gain.value = lighting.sceneryGain;
-  const terrain = createTerrain(data, quality, lighting);
+  // Start decoding while the terrain is built. Keep modelled trees on a failed download.
+  const textures = riverStudy ? Promise.all(["canopy", "spires", "houses"].map(studyTexture)) : [];
+  const terrain = createTerrain(data, quality, lighting, riverStudy);
   await yieldMain();
-  const shore = createShore(data, quality);
+  const shore = createShore(data, quality, riverStudy);
   await yieldMain();
-  const trees = createTrees(data, quality);
+  const [canopy, spires, facades] = await textures;
+  const trees = createTrees(data, quality, riverStudy, canopy, spires);
   await yieldMain();
-  const houses = createHouses(data, quality, lighting);
+  const houses = createHouses(data, quality, lighting, riverStudy, facades);
   await yieldMain();
-  const yachts = createYachts(data, quality);
-  const builder = new MeshBuilder();
-  addJetties(builder, data, quality);
-  addClub(builder, data);
-  const waterfront = new Mesh(builder.build(), sceneryMaterial({ doubleSided: true }));
+  const yachts = createYachts(data, quality, riverStudy);
+  const waterfrontMat = sceneryMaterial({ doubleSided: true });
+  const clubBuilder = new MeshBuilder();
+  addClub(clubBuilder, data, riverStudy);
+  const clubGeom = clubBuilder.build();
+  clubGeom.computeBoundingSphere();
+  const clubMesh = new Mesh(clubGeom, waterfrontMat);
+  clubMesh.name = "waterfront-club";
+  clubMesh.matrixAutoUpdate = false;
+  const waterfront = new Group();
   waterfront.name = "waterfront";
-  waterfront.frustumCulled = false;
-  waterfront.matrixAutoUpdate = false;
-  group.add(terrain, shore, trees, houses, waterfront, yachts.group);
+  const jettyBuilders = riverStudy ? [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()] : [new MeshBuilder()];
+  addJetties(
+    riverStudy ? (x, z) => jettyBuilders[(x >= 0 ? 1 : 0) | (z >= 0 ? 2 : 0)] : jettyBuilders[0],
+    data, quality, riverStudy,
+  );
+  jettyBuilders.forEach((b, idx) => {
+    if (!b.triangles) return;
+    const geom = b.build();
+    geom.computeBoundingSphere();
+    const mesh = new Mesh(geom, waterfrontMat);
+    mesh.name = idx === 0 ? "waterfront-jetties" : `waterfront-jetties-${idx}`;
+    mesh.frustumCulled = riverStudy;
+    mesh.matrixAutoUpdate = false;
+    waterfront.add(mesh);
+  });
+  group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
   return { group, yachts, stats };
 }
 
-export function createEnvironment(scene: Scene, quality: Quality, lighting: Lighting): Environment {
+export function createEnvironment(scene: Scene, quality: Quality, lighting: Lighting, riverStudy = false): Environment {
   const group = new Group();
   group.name = "environment";
   scene.add(group);
@@ -87,14 +121,14 @@ export function createEnvironment(scene: Scene, quality: Quality, lighting: Ligh
     group,
     stats: {},
     ready: loadEnvironment().then(async (data) => {
-      const built = await buildEnvironmentSliced(data, quality, lighting);
+      const built = await buildEnvironmentSliced(data, quality, lighting, riverStudy);
       group.add(built.group);
       yachts = built.yachts;
       Object.assign(environment.stats, built.stats);
       return data;
     }),
-    update(time, windFrom) {
-      yachts?.update(time, windFrom);
+    update(time, windFrom, camera) {
+      yachts?.update(time, windFrom, camera);
     },
   };
   return environment;

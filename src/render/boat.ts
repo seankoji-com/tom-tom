@@ -7,7 +7,7 @@
 // Orientation rules are in ./frame.ts. The parts live in ./sabot/.
 import {
   AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  Quaternion, ReplaceStencilOp, Vector3,
+  MeshPhysicalMaterial, Quaternion, ReplaceStencilOp, Vector3,
   type BufferGeometry, type Object3D, type Texture,
 } from "three";
 import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
@@ -21,7 +21,7 @@ import {
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
-  buildBoom, buildCentreboard, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, SHEET_TAIL, STERN_SHEET,
+  buildBoom, buildCentreboard, buildExtension, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, SHEET_TAIL, STERN_SHEET,
 } from "./sabot/hull";
 import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
@@ -107,6 +107,7 @@ export function fleetLivery(boat: FleetBoat): Livery {
 export interface BoatOptions {
   twoUp?: boolean;
   player?: boolean;
+  riverStudy?: boolean;
   /** The model will be drawn see-through, as the personal-best ghost is. */
   seeThrough?: boolean;
 }
@@ -114,6 +115,7 @@ export interface BoatOptions {
 // Textures shared by every boat are made once and kept for the life of the page.
 let plainAtlas: Texture | null = null;
 let tomtomAtlas: Texture | null = null;
+let studyAtlas: Texture | null = null;
 let sheetRope: Texture | null = null;
 let built = 0;
 
@@ -137,6 +139,7 @@ const aim = new Vector3();
 
 export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
   const tomtom = livery.kind === "tomtom";
+  const study = tomtom && !!options.riverStudy;
   const detailed = tomtom || options.player;
   const high = quality === "high";
   const serial = built++;
@@ -165,12 +168,57 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   };
 
   // Materials.
-  const atlas = tomtom ? (tomtomAtlas ??= hullAtlas(true))
+  const atlas = study ? (studyAtlas ??= hullAtlas(true, true))
+    : tomtom ? (tomtomAtlas ??= hullAtlas(true))
     : fleet ? shared(":hull", () => hullLiveryTexture(fleet))
     : (plainAtlas ??= hullAtlas(false));
-  const painted = new MeshStandardMaterial({
-    map: atlas, vertexColors: true, roughness: 0.5, side: DoubleSide,
-  });
+  const paint = { map: atlas, vertexColors: true, side: DoubleSide };
+  const painted = options.riverStudy
+    ? new MeshPhysicalMaterial({ ...paint, roughness: .42, clearcoat: .65, clearcoatRoughness: .19 })
+    : new MeshStandardMaterial({ ...paint, roughness: .5 });
+  const lightTime = { value: 0 };
+  if (options.riverStudy) {
+    painted.customProgramCacheKey = () => "river-gelcoat";
+    painted.onBeforeCompile = shader => {
+      shader.uniforms.lightTime = lightTime;
+      shader.vertexShader = "varying vec3 hullPoint;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        hullPoint = (modelMatrix * vec4(position, 1.)).xyz;
+      `);
+      shader.fragmentShader = "varying vec3 hullPoint; uniform float lightTime;\n" + shader.fragmentShader.replace(
+        "#include <color_fragment>", `
+        #include <color_fragment>
+        float h = hullPoint.y;
+        // The upper three quarters of the atlas contain the two topside strips.
+        float panel = step(.25, vMapUv.y);
+        float up = fract((vMapUv.y - .25) / .375);
+        // The cockpit, deck and fittings share this material. Only the
+        // exterior livery strips receive moving water light or wet gloss.
+        float wet = panel * (1.0 - smoothstep(-.035, .145, h));
+        vec2 p = hullPoint.xz;
+        p += .027 * sin(p.yx * 23. + lightTime * 1.6);
+        float caustic = sin(dot(p, vec2(17., 13.)) + h*11. + lightTime*2.5)
+          + cos(dot(p, vec2(-9., 23.)) - h*15. - lightTime*3.);
+        float focus = exp(-10. * caustic * caustic);
+        vec3 bounce = mix(vec3(.98,.955,.89),vec3(.24,.42,.47), wet);
+        bounce += vec3(.23,.37,.42) * panel * focus * (1.0 - smoothstep(.05,.30,h));
+        float lipShadow = panel * smoothstep(.82,.96,up);
+        diffuseColor.rgb *= bounce * (1. - .52 * lipShadow);
+      `).replace("#include <lights_physical_fragment>", `
+        #include <lights_physical_fragment>
+        material.clearcoat *= mix(.14, 1., panel);
+        material.clearcoatRoughness = mix(material.clearcoatRoughness, .085, wet);
+        material.roughness *= 1. - panel * (.25 + .28 * wet);
+      `).replace("#include <lights_fragment_maps>", `
+        #include <lights_fragment_maps>
+        #ifdef USE_ENVMAP
+          iblIrradiance *= .65;
+          radiance *= .42;
+          clearcoatRadiance *= .24;
+        #endif
+      `);
+    };
+  }
   const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
   owned.push(painted, soft, metal);
@@ -190,7 +238,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
     : new Color(livery.colour).multiplyScalar(0.7);
   const stations = high ? 32 : 14;
-  const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom);
+  const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom, study, !!options.riverStudy);
   add(rig, hull.painted, painted);
   add(rig, hull.soft, soft);
   add(rig, hull.metal, metal);
@@ -199,8 +247,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const rudder = new Group();
   rudder.position.set(0, 0, RUDDER_Z);
   rig.add(rudder);
-  add(rudder, buildRudder(tomtom), painted);
-  const extension = add(rig, new CylinderGeometry(0.009, 0.011, EXTENSION_LEN, 6).translate(0, EXTENSION_LEN / 2, 0), metal, false);
+  const helmParts = buildRudder(tomtom);
+  add(rudder, helmParts.painted, painted);
+  if (helmParts.hardware) add(rudder, helmParts.hardware, metal);
+  const extension = tomtom ? add(rig, buildExtension(), soft, false)
+    : add(rig, new CylinderGeometry(.009,.011,EXTENSION_LEN,6).translate(0,EXTENSION_LEN/2,0),metal,false);
   const centreboard = add(rig, buildCentreboard(tomtom), painted);
 
   // Boom, sail and telltales swing together about the mast.
@@ -208,16 +259,17 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   boomPivot.position.set(0, BOOM_Y, MAST_Z);
   rig.add(boomPivot);
   const cloth = fleet ? shadeHex(fleet.livery.sail, CLOTH_IN_SUN) : undefined;
-  const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined, sheet);
+  const boom = buildBoom(cloth ? mixHex(cloth, "#ffffff", 0.16) : undefined, sheet, study);
   add(boomPivot, boom.metal, metal);
   add(boomPivot, boom.soft, soft, false);
   let sailArt: Texture;
   if (fleet) sailArt = shared(":sail", () => sailTexture({ number: fleet.sail, full: false, cloth, rig: fleet.livery.rig }));
   else {
-    sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom });
+    sailArt = sailTexture({ number: tomtom ? "7000" : livery.number, full: tomtom, study });
     owned.push(sailArt);
   }
   const sail = new Sail({
+    study: options.riverStudy,
     texture: sailArt,
     opaqueNumbers: fleet?.livery.rig?.cloth === "black",
     columns: high ? (detailed ? 14 : 10) : 6,
@@ -225,7 +277,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     telltales: detailed ? "sim" : "none",
   });
   // The helm needs a clear sightline through the laminate, even in a borrowed Sabot.
-  if (options.player && !options.seeThrough) sail.mesh.material.opacity = .66;
+  if (options.player && !options.seeThrough) sail.mesh.material.opacity = options.riverStudy ? .86 : .66;
   boomPivot.add(sail.mesh);
   if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
   const ribbon = options.player && !options.seeThrough ? mastRibbon() : null;
@@ -252,7 +304,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   );
   rig.add(ropes.mesh);
 
-  const kit: SailorKit = tomtom ? TOBY_KIT
+  const kit: SailorKit = study ? { ...TOBY_KIT, cap: 0x287ad4, sleeves: 0x86ce39, cuffs: 0xe2a678, jacket: 0xce1824 }
+    : tomtom ? TOBY_KIT
     : fleet ? kitFor(fleet)
     : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
   // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
@@ -423,6 +476,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     },
     update(boat, frame) {
       const { time, dt } = frame;
+      lightTime.value = time;
       if (frame.jump) {
         lastWater = null;
         heave = 0;

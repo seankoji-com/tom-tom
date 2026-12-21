@@ -1,9 +1,10 @@
 import { unit } from "../sim/math";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, Mesh,
-  NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
-  type ColorRepresentation, type Scene,
+  NotEqualStencilFunc, Quaternion, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
+  type ColorRepresentation, type Object3D, type Scene,
 } from "three";
 import type { Boat } from "../sim/boat";
 import { GUST_PATCHES, GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/gusts";
@@ -33,6 +34,7 @@ export interface WaterFrame {
 export type { ShoreMask } from "./water/shore";
 
 export interface WaterLook {
+  reflections?: boolean;
   /** Colour the water fades to in the distance. */
   horizon?: ColorRepresentation;
   /** Colour under the surface. */
@@ -66,8 +68,9 @@ function shoreTexture(data: Uint8Array, width: number, height: number) {
 }
 
 export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}): WaterView {
-  const geometry = createWaterGrid(quality);
-  const chop = createChop(quality);
+  const study = !!look.reflections;
+  const geometry = createWaterGrid(quality, study);
+  const chop = createChop(quality, study);
   const ripple = createRippleTexture();
   const wake = createWakeMask(quality);
   const sky = scene.environment;
@@ -76,7 +79,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const sunDirection = new Vector3(-0.68, 0.62, -0.39).normalize();
   const defines: Record<string, number | string> = {
     WAVE_COUNT: chop.vectors.length,
-    GRID_STEP: gridStep(quality).toFixed(6),
+    GRID_STEP: gridStep(quality, study).toFixed(6),
   };
   if (hasCubemap) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
@@ -125,6 +128,47 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     stencilZPass: KeepStencilOp,
   });
   const mesh = new Mesh(geometry, material);
+  // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
+  const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
+    textureWidth: 256, textureHeight: 144, multisample: 0,
+  }) : null;
+  let forceReflect = true;
+  let reflectFrame = 0;
+  const lastReflectPos = new Vector3(Infinity, Infinity, Infinity);
+  const lastReflectQuat = new Quaternion();
+  const REFLECT_SKIP = ["shore-boulders", "house-trim", "far-water", "riverside-scrub"];
+  if (mirror) {
+    mirror.rotation.x = -Math.PI / 2;
+    mirror.updateMatrixWorld();
+    material.defines.RIVER_MIRROR = 1;
+    material.uniforms.riverMap = { value: mirror.getRenderTarget().texture };
+    material.uniforms.riverMatrix = (mirror.material as ShaderMaterial).uniforms.textureMatrix;
+    mesh.onBeforeRender = (renderer, renderScene, camera, ...rest) => {
+      const jumped = camera.position.distanceToSquared(lastReflectPos) > 4 ||
+        camera.quaternion.angleTo(lastReflectQuat) > 0.12;
+      const shouldUpdate = forceReflect || jumped || reflectFrame % 6 === 0;
+      reflectFrame++;
+      if (!shouldUpdate) return;
+      forceReflect = false;
+      lastReflectPos.copy(camera.position);
+      lastReflectQuat.copy(camera.quaternion);
+      const hidden: [Object3D, boolean][] = [];
+      for (const name of REFLECT_SKIP) {
+        const obj = renderScene.getObjectByName(name);
+        if (obj && obj.visible) {
+          hidden.push([obj, true]);
+          obj.visible = false;
+        }
+      }
+      mesh.visible = false;
+      try {
+        mirror.onBeforeRender(renderer, renderScene, camera, ...rest);
+      } finally {
+        mesh.visible = true;
+        for (const [obj, vis] of hidden) obj.visible = vis;
+      }
+    };
+  }
   mesh.receiveShadow = quality === "high";
   mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
   scene.add(mesh);
@@ -155,9 +199,11 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       uniforms.shoreMap.value = shore;
       uniforms.shoreRect.value.set(mask.west, mask.south, 1 / (mask.width * mask.cell), 1 / (mask.height * mask.cell));
       uniforms.shoreRange.value = mask.distanceRange;
+      forceReflect = true;
     },
     dispose() {
       scene.remove(mesh);
+      mirror?.dispose();
       geometry.dispose();
       material.dispose();
       ripple.dispose();

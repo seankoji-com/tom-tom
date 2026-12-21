@@ -2,8 +2,8 @@
 // The far bank used to be a photo wrapped on a cylinder; it is now modelled in 3D from open
 // map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, FogExp2, Group, Mesh, MeshBasicMaterial, Vector3, HemisphereLight, PMREMGenerator, Scene,
-  SRGBColorSpace, WebGLRenderer,
+  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, Mesh, MeshBasicMaterial,
+  Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markPoint, RACE_MARKS, startLine } from "../sim/boat";
@@ -33,8 +33,13 @@ export function configureRenderer(renderer: WebGLRenderer, quality: Quality, pix
   renderer.setPixelRatio(pixelRatio ?? Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1));
 }
 
-export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon"): World {
+export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon", riverStudy = false): World {
   const lighting = lightingFor(time);
+  if (riverStudy && time === "afternoon") {
+    lighting.hazeDensity = 0.00091;
+    lighting.waterHorizon = 0x6488a9;
+    lighting.sunIntensity = 3.3;
+  }
   renderer.toneMappingExposure = lighting.exposure;
   const scene = new Scene();
   scene.background = new Color(lighting.haze);
@@ -54,7 +59,23 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   uniforms.cloudScale.value = .00055;
   uniforms.cloudDensity.value = 0.91;
   uniforms.cloudSpeed.value = 0.000001;
-  if (time === "afternoon") {
+  if (riverStudy && time === "afternoon") {
+    uniforms.cloudCoverage.value = 0.43;
+    uniforms.cloudScale.value = 0.00057;
+    sky.material.fragmentShader = sky.material.fragmentShader
+      .replace("i < 4", "i < 7")
+      .replace("direction.y * elevation", "(direction.y + 0.085) * elevation")
+      .replace("texColor = mix( texColor, cloudAerial, alpha );", `
+        float altitude = smoothstep(0.0, 0.52, direction.y);
+        vec3 blue = mix(vec3(0.78, 1.14, 1.65), vec3(0.06, 0.32, 0.92), sqrt(altitude));
+        // Sample towards the sun for a bright windward rim and a slate underside.
+        float occlusion = fbm(cloudUV * 1000.0 + vSunDirection.xz * 0.24, evolve);
+        float shadeCloud = smoothstep(-0.2, 0.85, occlusion + depth * 0.4);
+        vec3 cumulus = mix(vec3(3.3, 3.45, 3.7), vec3(0.43, 0.57, 0.82), shadeCloud);
+        alpha *= smoothstep(0.02, 0.21, direction.y) * smoothstep(0.0, 0.16, depth);
+        texColor = mix(blue, cumulus, alpha) + sundiscColor * (1.0 - alpha);
+      `);
+  } else if (time === "afternoon") {
     // Deep blue overhead with a softer band of marine haze above the far bank.
     sky.material.fragmentShader = sky.material.fragmentShader.replace("#include <colorspace_fragment>", `
       #include <colorspace_fragment>
@@ -70,21 +91,41 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   envScene.add(sky.clone());
   scene.environment = pmrem.fromScene(envScene, 0).texture;
   pmrem.dispose();
-  scene.add(sky, northSydney());
+  if (riverStudy) {
+    // Bake the 7-octave procedural sky once into an HDR cubemap so main + reflection passes
+    // sample a single texture instead of running 14 FBM octaves per sky pixel every frame.
+    const skyTarget = new WebGLCubeRenderTarget(1024, {
+      type: HalfFloatType,
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      generateMipmaps: false,
+    });
+    const cubeCam = new CubeCamera(1, 10000, skyTarget);
+    cubeCam.update(renderer, envScene);
+    scene.background = skyTarget.texture;
+    scene.add(northSydney());
+  } else {
+    scene.add(sky, northSydney());
+  }
 
   scene.add(new HemisphereLight(lighting.skyColour, lighting.groundColour, lighting.hemisphere));
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
   // 1024² over an 18 m radius keeps boat shadows crisp (~3.5 cm/texel) at 4× fewer shadow pixels.
-  sun.shadow.mapSize.set(1024, 1024);
+  const shadowSize = riverStudy ? 512 : 1024;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  if (riverStudy && renderer.shadowMap.enabled) {
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+  }
   const range = 18;
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 200 });
   sun.shadow.bias = -0.0004;
   scene.add(sun, sun.target);
 
-  const environment = createEnvironment(scene, quality, lighting);
-  const markBobs = addMarks(scene, quality);
+  const environment = createEnvironment(scene, quality, lighting, riverStudy);
+  const markBobs = addMarks(scene, quality, riverStudy);
 
   return {
     scene,
@@ -122,7 +163,7 @@ function northSydney() {
   return new Mesh(blocks.build(), new MeshBasicMaterial({ vertexColors: true }));
 }
 
-function addMarks(scene: Scene, quality: Quality) {
+function addMarks(scene: Scene, quality: Quality, study: boolean) {
   const bobs: { mesh: Group; phase: number }[] = [];
   const place = (mesh: Group, x: number, z: number, phase: number) => {
     toWorld(x, z, 0, mesh.position);
@@ -132,14 +173,14 @@ function addMarks(scene: Scene, quality: Quality) {
   const pin = coursePoint(startLine.along, -startLine.halfWidth);
   const boat = coursePoint(startLine.along, startLine.halfWidth);
   const segments = quality === "high" ? 32 : 16;
-  place(startBuoy(segments), pin.x, pin.z, 0);
-  place(startBuoy(segments), boat.x, boat.z, 1.7);
+  place(startBuoy(segments, undefined, study), pin.x, pin.z, 0);
+  place(startBuoy(segments, undefined, study), boat.x, boat.z, 1.7);
   // The orange turning marks the laps go round, laid round the river's bend (RACE_MARKS).
   RACE_MARKS.forEach((course, i) => {
     const mark = markPoint(course);
-    place(turningMark(segments, i + 1), mark.x, mark.z, 3.1 + 2.3 * i);
+    place(turningMark(segments, i + 1, study), mark.x, mark.z, 3.1 + 2.3 * i);
   });
   // The far end of a course's own finish line (finishPin), last: main.ts places and shows it for the course.
-  place(startBuoy(segments, FINISH_FLAG), boat.x, boat.z, 5.3);
+  place(startBuoy(segments, FINISH_FLAG, study), boat.x, boat.z, 5.3);
   return bobs;
 }

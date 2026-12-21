@@ -7,6 +7,7 @@ import {
 import type { Quality } from "../frame";
 import { lump, sceneryMaterial } from "./build";
 import { hash, type EnvironmentData } from "./data";
+import { grainTexture } from "./terrain";
 
 /**
  * Cross-sections from under the water to the ground behind: distance inland from the waterline
@@ -43,12 +44,13 @@ const JOIN = 9;
 const SKIRT = 11.5;
 const GROUND = 0x566b3e;
 
-export function createShore(data: EnvironmentData, quality: Quality) {
+export function createShore(data: EnvironmentData, quality: Quality, study = false) {
   const group = new Group();
   group.name = "shore";
   const view = data.shoreline;
   const { chains } = data.manifest.sections.shoreline;
   const positions: number[] = [];
+  const shoreUV: number[] = [];
   const colours: number[] = [];
   const indices: number[] = [];
   const boulders: { x: number; y: number; z: number; size: number; seed: number }[] = [];
@@ -63,10 +65,12 @@ export function createShore(data: EnvironmentData, quality: Quality) {
     const loop = view.getUint8(offset + 2) === 1;
     offset += 4;
     const first = positions.length / 3;
+    let along = 0;
     for (let k = 0; k < count; k++) {
       const o = offset + k * 8;
       const x = view.getInt16(o, true) * 0.1;
       const z = view.getInt16(o + 2, true) * 0.1;
+      if (study && k) along += Math.hypot(x - view.getInt16(o - 8, true) * .1, z - view.getInt16(o - 6, true) * .1);
       const nx = view.getInt8(o + 4) / 127;
       const nz = view.getInt8(o + 5) / 127;
       const kind = view.getUint8(o + 6);
@@ -92,11 +96,23 @@ export function createShore(data: EnvironmentData, quality: Quality) {
           tone.setHex(GROUND).multiplyScalar(0.9 + 0.2 * hash(k, column));
         }
         positions.push(x + nx * inland, height, -(z + nz * inland));
+        if (study) shoreUV.push(along / 7, (inland + height * .5) / 7);
         colours.push(tone.r, tone.g, tone.b);
       }
       if (kind === 0 && hash(k, chain) < (quality === "high" ? 0.42 : 0.2)) {
         const out = -1.4 + 4.5 * hash(k + 3, chain);
         boulders.push({ x: x + nx * out, y: out < 0 ? -0.15 : 0.3, z: z + nz * out, size: 0.45 + 0.9 * hash(k + 9, chain), seed: k });
+      }
+      if (study && kind === 2 && Math.hypot(x, z) < 360) {
+        // Low, broken shelves around the high-tide line. Leave the sandy gaps open.
+        for (let i = 0; i < 2; i++) {
+          const seed = k * 4 + i;
+          const along = hash(seed, 10) * 4 - 2;
+          const out = hash(seed, 12) * 2.8 - .6;
+          const size = .12 + hash(seed, 13) ** 2 * .66;
+          boulders.push({ x: x + nx * out - nz * along, z: z + nz * out + nx * along,
+            y: .1 + out * .09 - size * .16, size, seed });
+        }
       }
     }
     // Which way round the chain runs decides the winding; test one quad on the flat top.
@@ -115,33 +131,89 @@ export function createShore(data: EnvironmentData, quality: Quality) {
     offset += count * 8;
   }
 
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new Float32BufferAttribute(colours, 3));
-  geometry.setIndex(new BufferAttribute(new Uint32Array(indices), 1));
-  geometry.computeVertexNormals();
-  const strip = new Mesh(geometry, sceneryMaterial());
-  strip.name = "shore-strip";
-  strip.frustumCulled = false;
-  group.add(strip);
+  const buildStrip = (pos: number[], uv: number[], col: number[], idx: number[], mat: ReturnType<typeof sceneryMaterial>, name: string, cull: boolean) => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(pos, 3));
+    geometry.setAttribute("color", new Float32BufferAttribute(col, 3));
+    if (study) geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+    geometry.setIndex(new BufferAttribute(new Uint32Array(idx), 1));
+    geometry.computeVertexNormals();
+    if (cull) geometry.computeBoundingSphere();
+    const strip = new Mesh(geometry, mat);
+    strip.name = name;
+    strip.frustumCulled = cull;
+    strip.matrixAutoUpdate = false;
+    group.add(strip);
+  };
+  const stripMat = sceneryMaterial();
+  if (study) {
+    const grain = grainTexture(true);
+    stripMat.map = grain;
+    stripMat.addEventListener("dispose", () => grain.dispose());
+    // Split shoreline quads into 4 spatial quadrants for automatic frustum culling.
+    const qPos: number[][] = [[], [], [], []];
+    const qUv: number[][] = [[], [], [], []];
+    const qCol: number[][] = [[], [], [], []];
+    const qIdx: number[][] = [[], [], [], []];
+    const qMap: Map<number, number>[] = [new Map(), new Map(), new Map(), new Map()];
+    const copyVert = (q: number, v: number) => {
+      const mapped = qMap[q].get(v);
+      if (mapped !== undefined) return mapped;
+      const next = qPos[q].length / 3;
+      qMap[q].set(v, next);
+      qPos[q].push(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]);
+      qUv[q].push(shoreUV[v * 2], shoreUV[v * 2 + 1]);
+      qCol[q].push(colours[v * 3], colours[v * 3 + 1], colours[v * 3 + 2]);
+      return next;
+    };
+    for (let i = 0; i < indices.length; i += 3) {
+      const v0 = indices[i], v1 = indices[i + 1], v2 = indices[i + 2];
+      const cx = (positions[v0 * 3] + positions[v1 * 3] + positions[v2 * 3]) / 3;
+      const cz = -(positions[v0 * 3 + 2] + positions[v1 * 3 + 2] + positions[v2 * 3 + 2]) / 3;
+      const q = (cx >= 0 ? 1 : 0) | (cz >= 0 ? 2 : 0);
+      qIdx[q].push(copyVert(q, v0), copyVert(q, v1), copyVert(q, v2));
+    }
+    for (let q = 0; q < 4; q++) {
+      if (qIdx[q].length) buildStrip(qPos[q], qUv[q], qCol[q], qIdx[q], stripMat, q === 0 ? "shore-strip" : `shore-strip-${q}`, true);
+    }
+  } else {
+    buildStrip(positions, shoreUV, colours, indices, stripMat, "shore-strip", false);
+  }
 
   // Loose sandstone along the rock shelves.
-  const rocks = new InstancedMesh(lump(quality === "high" ? 1 : 0, 4, 0.34), sceneryMaterial(), boulders.length);
-  rocks.name = "shore-boulders";
-  rocks.geometry.setAttribute("color", new Float32BufferAttribute(new Float32Array(rocks.geometry.attributes.position.count * 3).fill(1), 3));
+  const rockGeom = lump(quality === "high" && !study ? 1 : 0, 4, 0.34);
+  rockGeom.setAttribute("color", new Float32BufferAttribute(new Float32Array(rockGeom.attributes.position.count * 3).fill(1), 3));
+  const rockMat = sceneryMaterial();
   const matrix = new Matrix4();
   const turn = new Quaternion();
   const axis = new Vector3(0, 1, 0);
-  boulders.forEach((boulder, k) => {
-    turn.setFromAxisAngle(axis, hash(boulder.seed, 3) * 6.28);
-    matrix.compose(
-      a.set(boulder.x, boulder.y, -boulder.z), turn,
-      b.set(boulder.size * (0.8 + 0.6 * hash(boulder.seed, 5)), boulder.size * 0.55, boulder.size),
-    );
-    rocks.setMatrixAt(k, matrix);
-    rocks.setColorAt(k, tone.setHex(hash(boulder.seed, 8) < 0.3 ? 0x85755a : 0xb09a74).multiplyScalar(0.85 + 0.3 * hash(boulder.seed, 11)));
+  const rockGroups = study
+    ? [0, 1, 2, 3].map((q) => boulders.filter((b) => ((b.x >= 0 ? 1 : 0) | (b.z >= 0 ? 2 : 0)) === q)).filter((g) => g.length > 0)
+    : [boulders];
+  const rockContainer = new Group();
+  rockContainer.name = "shore-boulders";
+  rockGroups.forEach((sector, sIdx) => {
+    const rocks = new InstancedMesh(rockGeom, rockMat, sector.length);
+    rocks.name = sIdx === 0 ? "shore-boulders-0" : `shore-boulders-${sIdx}`;
+    sector.forEach((boulder, k) => {
+      turn.setFromAxisAngle(axis, hash(boulder.seed, 3) * 6.28);
+      matrix.compose(
+        a.set(boulder.x, boulder.y, -boulder.z), turn,
+        b.set(boulder.size * (0.8 + 0.6 * hash(boulder.seed, 5)), boulder.size * 0.55, boulder.size),
+      );
+      rocks.setMatrixAt(k, matrix);
+      rocks.setColorAt(k, tone.setHex(hash(boulder.seed, 8) < 0.3 ? 0x85755a : 0xb09a74).multiplyScalar(0.85 + 0.3 * hash(boulder.seed, 11)));
+    });
+    rocks.instanceMatrix.needsUpdate = true;
+    rocks.matrixAutoUpdate = false;
+    if (rockGroups.length > 1) {
+      rocks.computeBoundingSphere();
+      rocks.frustumCulled = true;
+    } else {
+      rocks.frustumCulled = false;
+    }
+    rockContainer.add(rocks);
   });
-  rocks.frustumCulled = false;
-  group.add(rocks);
+  group.add(rockContainer);
   return group;
 }
