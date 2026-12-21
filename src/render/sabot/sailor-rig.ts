@@ -13,6 +13,7 @@ import { Quaternion, Vector3, type Object3D } from "three";
 import { boomAngle, raceTarget, resetHeading, tackForWind, type Boat } from "../../sim/boat";
 import { bearingTo, difference, radians } from "../../sim/math";
 import { TICK, TICK_RATE } from "../../sim/race";
+import { boarding } from "../../sim/wash";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
 import {
@@ -317,6 +318,33 @@ export class SailorRig {
     this.q[i].copy(rotation);
     this.p[i].copy(this.offset[i]).applyQuaternion(this.q[parent]).add(this.p[parent]);
     return i;
+  }
+
+  /** Pose about the hips. The rescue positions them at the waterline, then over the tube. */
+  private treadWater(age: number) {
+    const seated = boarding(age, this.crew);
+    const pull = Math.sin(Math.PI * seated);
+    const stroke = Math.sin(age * 5 + this.phase) * (1 - seated);
+    const pelvis = this.joint("pelvis");
+    this.p[pelvis].set(0, 0, 0);
+    this.q[pelvis].identity();
+    for (const name of ["spine_01", "spine_02", "chest", "neck", "head"]) this.place(name, this.q[pelvis]);
+    for (const [i, side] of SIDES.entries()) {
+      const sign = i ? -1 : 1;
+      const arm = this.arms[i], leg = this.legs[i];
+      const shoulder = this.place("clavicle" + side, this.q[pelvis]);
+      this.p[arm.root].addVectors(this.p[shoulder], this.offset[arm.root]);
+      pole.set(sign, -1, -.4);
+      handTarget.set(sign * (.21 + (.16 + .11 * stroke) * (1 - seated) * (1 - pull)),
+        .22 - .15 * seated + .06 * stroke, .24 + .14 * pull - .09 * stroke);
+      this.reach(arm, handTarget);
+      this.q[arm.tip].copy(this.q[arm.middle]);
+      this.p[leg.root].copy(this.offset[leg.root]);
+      pole.set(.12 * sign, 0, 1);
+      footTarget.set(.12 * sign, -.6 + .27 * seated + .24 * pull, .14 * stroke * sign + .32 * seated);
+      this.reach(leg, footTarget);
+      this.q[leg.tip].identity();
+    }
   }
 
   /** Solves a limb to `target`, sets its two bones and returns where its end joint landed (in `end`). */
@@ -1096,6 +1124,10 @@ export class SailorRig {
 
     // ── The pose as drawn: the solved one, followed no faster than a body moves ──
     this.follow(step);
+    if (boat.wreck?.kind === "RiverCat") {
+      const age = (tick - boat.wreck.tick) * TICK;
+      if (age >= 2 * (this.crew ? 10 : 8.5) / 9.8) this.treadWater(age);
+    }
     const head = this.joint("head");
     this.headTop.copy(this.capTop).applyQuaternion(this.q[head]).add(this.p[head]);
     for (let i = 0; i < 2; i++) {
@@ -1113,7 +1145,45 @@ export class SailorRig {
       this.sheetHand.copy(palms[1]).lerp(palms[0], mix).lerp(v1.copy(sheetBlock).add(v2.set(0, -0.1, 0.3)), swim);
     }
 
-    // ── Write the pose to the joints ──
+    this.writePose(pelvis);
+    this.started = true;
+    this.state.seat = seat.seat;
+    this.state.hike = seat.hike;
+    this.state.duck = duck;
+    this.state.swim = swim;
+    this.state.rightSteers = this.swap;
+    this.state.x = hips.x;
+  }
+
+  /** Seated astride the rescue boat's jockey seat, hands on the wheel. */
+  driveRib(look: number) {
+    const pelvis = this.joint("pelvis");
+    const root = this.joint("root");
+    this.q[root].identity();
+    this.p[root].set(0, 0, 0);
+    this.p[pelvis].set(0, 0, 0);
+    this.q[pelvis].identity();
+    for (const name of ["spine_01", "spine_02", "chest"])
+      this.place(name, q1.setFromAxisAngle(v1.set(1, 0, 0), .14));
+    this.place("neck", q1.setFromAxisAngle(Y, look * .5));
+    this.place("head", q1.setFromAxisAngle(Y, look));
+    SIDES.forEach((side, i) => {
+      const sign = i ? -1 : 1;
+      const arm = this.arms[i], leg = this.legs[i];
+      const shoulder = this.place("clavicle" + side, this.q[this.joint("chest")]);
+      this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[shoulder]).add(this.p[shoulder]);
+      pole.set(sign, -1, -.3);
+      this.reach(arm, handTarget.set(sign * .12, .22, .36));
+      this.q[arm.tip].copy(this.q[arm.middle]);
+      this.p[leg.root].copy(this.offset[leg.root]);
+      pole.set(.4 * sign, 0, 1);
+      this.reach(leg, footTarget.set(.17 * sign, -.4, .17));
+      this.q[leg.tip].identity();
+    });
+    this.writePose(pelvis);
+  }
+
+  private writePose(pelvis: number) {
     for (let i = 0; i < this.bones.length; i++) {
       const parent = this.parent[i];
       const bone = this.bones[i];
@@ -1127,12 +1197,5 @@ export class SailorRig {
         bone.quaternion.copy(this.q[parent]).invert().multiply(this.q[i]);
       }
     }
-    this.started = true;
-    this.state.seat = seat.seat;
-    this.state.hike = seat.hike;
-    this.state.duck = duck;
-    this.state.swim = swim;
-    this.state.rightSteers = this.swap;
-    this.state.x = hips.x;
   }
 }
