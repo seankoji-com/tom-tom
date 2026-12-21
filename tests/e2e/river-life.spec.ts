@@ -122,12 +122,23 @@ test("a powerboat that runs the Sabot down wrecks her and ends the race", async 
     }, seconds, { timeout: 30_000 });
     await page.screenshot({ path: shot(name, info.project.name) });
   }
-  // Thrown clear of the boat, the helm floats head and shoulders out of the water.
+  // Thrown clear of the boat, the helm treads water chest-deep in her life jacket, head and shoulders out.
   const helm = (await page.evaluate(() => window.__tomtom.thrown()))[0];
   const boat = await page.evaluate(() => window.__tomtom.state().boat);
   expect(helm.thrownOut).toBe(true);
-  expect(helm.headY).toBeGreaterThan(0.5);
+  expect(helm.headY).toBeGreaterThan(0.4);
+  expect(helm.y).toBeLessThan(0.1);
   expect(Math.hypot(helm.x - boat.x, helm.z - boat.z)).toBeGreaterThan(1.5);
+  // Then swims back and climbs onto the upturned hull to sit there until rescued.
+  await page.waitForFunction(() => {
+    const state = window.__tomtom.state();
+    return (state.tick - state.boat.wreck!.tick) / 60 >= 4.45;
+  }, undefined, { timeout: 30_000 });
+  await page.screenshot({ path: shot("wreck-perched", info.project.name) });
+  const perched = (await page.evaluate(() => window.__tomtom.thrown()))[0];
+  const hull = await page.evaluate(() => window.__tomtom.state().boat);
+  expect(perched.y).toBeGreaterThan(0.3);
+  expect(Math.hypot(perched.x - hull.x, perched.z - hull.z)).toBeLessThan(0.8);
   await expect(page.locator("#result")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("#result-title")).toHaveText("Wrecked!");
   await expect(page.locator("#result-copy")).toContainText("Run down by a speedboat");

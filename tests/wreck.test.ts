@@ -1,9 +1,11 @@
 // Powerboats on the river: every kind comes past on the long course, and one that runs a Sabot down wrecks her.
 import { describe, expect, it } from "vitest";
-import { RIVER_COURSE, SPRINT, type Course } from "../src/sim/boat";
-import { createRace, racePlace, stepRace, TICK, TICK_RATE, type RaceState } from "../src/sim/race";
+import { RIVER_COURSE, SPRINT, type Boat, type Course } from "../src/sim/boat";
+import { unit } from "../src/sim/math";
+import { capsuleContact } from "../src/sim/rules";
+import { createRace, racePlace, stepRace, TICK, TICK_RATE, type Physics, type RaceState } from "../src/sim/race";
 import { fleetInput } from "../src/sim/pilot";
-import { RESCUE_SECONDS, runDown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
+import { climbing, RESCUE_SECONDS, runDown, splashdown, trafficPlan, WRECK_SECONDS, wreckAge, type Pass } from "../src/sim/wash";
 import { MomentLog } from "../src/replay/moments";
 import { coachingTip, countdownText } from "../src/hud";
 import { ghostPlayback, loadBest, storeBest } from "../src/ghost/record";
@@ -28,7 +30,7 @@ function headOn(state: RaceState, kind: Pass["kind"] = "Speedboat", ahead = 6): 
 }
 
 /** A race past the start, sailing her first leg. */
-function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn", physics?: 2) {
+function underway(course: Course = SPRINT, startMode: "learn" | "club" = "learn", physics?: Physics) {
   const state = createRace({ course, startMode, physics, trafficRoll: 0.5, wrecks: true });
   while (state.countdown > 0 || state.boat.phase === 0) sailPlayer(state);
   return state;
@@ -169,6 +171,10 @@ describe("run down by a powerboat", () => {
     storeBest(null, { finishTime: 97, events, wrecks: true, physics: 2 }, storage, "new");
     expect(ghostPlayback(loadBest(storage, "new")!).state.boat.carrySpeed).toBe(true);
     expect(ghostPlayback(loadBest(storage, "ghost")!).state.boat.carrySpeed).toBe(false);
+    // Ghosts raced with solid wrecks keep that version, so they replay as they were sailed.
+    storeBest(null, { finishTime: 96, events, wrecks: true, physics: 3 }, storage, "solid");
+    expect(loadBest(storage, "solid")?.physics).toBe(3);
+    expect(ghostPlayback(loadBest(storage, "solid")!).state.physics).toBe(3);
   });
 
   it("plays a club wreck out even when every other boat is already home", () => {
@@ -209,5 +215,133 @@ describe("run down by a powerboat", () => {
     expect(state.boat.wreck).toBeUndefined();
     expect(state.boat.finished).toBe(false);
     expect(state.mode).toBe("sailing");
+  });
+});
+
+/** Turns the first rival into a wreck, long since thrown and lying still, `ahead` metres off `sailor`'s bow. */
+function wreckAhead(state: RaceState, sailor: Boat, ahead: number, across = 0) {
+  const wreck = state.rivals[0];
+  const bow = unit(sailor.heading), starboard = unit(sailor.heading + 90);
+  Object.assign(wreck, {
+    x: sailor.x + bow.x * ahead + starboard.x * across, z: sailor.z + bow.z * ahead + starboard.z * across,
+    heading: sailor.heading + 90, speed: 0, leeway: 0, finished: true, finishTime: null,
+    wreck: { tick: state.tick - 20 * TICK_RATE, kind: "Speedboat", push: { x: 1, z: 0 }, spin: 220 },
+  });
+  return wreck;
+}
+
+describe("a wrecked Sabot in the way", () => {
+  it("stops a boat that sails into it, which bumps off rather than through", () => {
+    const state = underway(SPRINT, "club", 3);
+    // Clear the rest of the fleet away so only the wreck is near.
+    state.rivals.slice(1).forEach((rival, i) => { rival.x = state.boat.x - 60 - 5 * i; rival.z = state.boat.z - 60; });
+    const wreck = wreckAhead(state, state.boat, 5);
+    const at = { x: wreck.x, z: wreck.z };
+    const start = state.tick;
+    const speed = state.boat.speed;
+    expect(speed).toBeGreaterThan(0.8);
+    let overlap = 0;
+    for (let i = 0; i < 6 * TICK_RATE; i++) {
+      state.held.clear();
+      stepRace(state);
+      overlap = Math.max(overlap, capsuleContact(state.boat, wreck)?.depth ?? 0);
+    }
+    expect(state.boat.impact?.tick).toBeGreaterThan(start);
+    expect(state.boat.impact?.buoy).toBeUndefined();
+    expect(state.log.some((e) => e.tick > start && e.text.includes("Steer around the wreck"))).toBe(true);
+    // Never more than a step's travel inside her, and the wreck stays where she was thrown.
+    expect(overlap).toBeLessThan(0.01);
+    expect(Math.hypot(wreck.x - at.x, wreck.z - at.z)).toBeLessThan(0.01);
+    // Out of the race, she still scores no penalty turns for anyone.
+    expect(state.sailors[0].penalty).toBeNull();
+  });
+
+  it("is still sailed through by boats that have finished", () => {
+    const state = underway(SPRINT, "club", 3);
+    const wreck = wreckAhead(state, state.boat, 0.3);
+    state.boat.finished = true;
+    const at = { x: state.boat.x, z: state.boat.z };
+    stepRace(state);
+    expect(capsuleContact(state.boat, wreck)).not.toBeNull();
+    expect(Math.hypot(state.boat.x - at.x, state.boat.z - at.z)).toBeLessThan(0.2);
+  });
+
+  it("is steered round by the rivals", () => {
+    const state = underway(SPRINT, "club", 3);
+    const rival = state.rivals[1];
+    state.rivals.slice(2).forEach((other, i) => { other.x = rival.x - 60 - 5 * i; other.z = rival.z - 60; });
+    state.boat.x = rival.x + 60;
+    const bow = unit(rival.heading);
+    const wreck = wreckAhead(state, rival, 4.5, 0.2);
+    const start = state.tick;
+    let closest = Infinity;
+    for (let i = 0; i < 6 * TICK_RATE; i++) {
+      stepRace(state);
+      closest = Math.min(closest, Math.hypot(rival.x - wreck.x, rival.z - wreck.z));
+    }
+    expect(rival.impact === undefined || rival.impact.tick <= start).toBe(true);
+    expect(closest).toBeGreaterThan(1.2);
+    // Round it and on her way, not stopped short or turned away: past it, with the wreck astern, and sailing.
+    expect((rival.x - wreck.x) * bow.x + (rival.z - wreck.z) * bow.z).toBeGreaterThan(1);
+    const now = unit(rival.heading);
+    expect((wreck.x - rival.x) * now.x + (wreck.z - rival.z) * now.z).toBeLessThan(0);
+    expect(rival.speed).toBeGreaterThan(1);
+  });
+
+  it("is left astern once passed, not turned back to", () => {
+    // The same race twice, alone on the water but for one rival: once with a wreck just astern of her, once without.
+    const sail = (wreck: boolean) => {
+      const state = underway(SPRINT, "club", 3);
+      const rival = state.rivals[1];
+      state.rivals.slice(2).forEach((other, i) => { other.x = rival.x - 60 - 5 * i; other.z = rival.z - 60; });
+      state.boat.x = rival.x + 60;
+      if (wreck) wreckAhead(state, rival, -2.5);
+      else Object.assign(state.rivals[0], { x: rival.x + 80, z: rival.z + 80 });
+      const headings = [];
+      for (let i = 0; i < 2 * TICK_RATE; i++) {
+        stepRace(state);
+        headings.push(rival.heading);
+      }
+      return headings;
+    };
+    const passed = sail(true), clear = sail(false);
+    const worst = Math.max(...passed.map((heading, i) => Math.abs(heading - clear[i])));
+    expect(worst).toBeLessThan(0.5);
+  });
+
+  it("is sailed through, as before, in races recorded at physics version 2", () => {
+    const state = underway(SPRINT, "club", 2);
+    state.rivals.slice(1).forEach((rival, i) => { rival.x = state.boat.x - 60 - 5 * i; rival.z = state.boat.z - 60; });
+    const wreck = wreckAhead(state, state.boat, 5);
+    const start = state.tick;
+    let overlap = 0;
+    for (let i = 0; i < 6 * TICK_RATE; i++) {
+      state.held.clear();
+      stepRace(state);
+      overlap = Math.max(overlap, capsuleContact(state.boat, wreck)?.depth ?? 0);
+    }
+    expect(overlap).toBeGreaterThan(0.5);
+    expect(state.boat.impact === undefined || state.boat.impact.tick <= start).toBe(true);
+  });
+});
+
+describe("the crew of a wreck", () => {
+  it("swims back to the upturned hull and sits on it while the wreck plays out", () => {
+    for (const crew of [false, true]) {
+      const landed = splashdown(crew);
+      // Treading water where she came up, then swimming hard, then treading again beside the hull.
+      expect(climbing(landed, crew)).toEqual({ swim: 0, climb: 0, stroke: 0 });
+      const halfway = climbing(landed + 1.05, crew);
+      expect(halfway.swim).toBeGreaterThan(0.3);
+      expect(halfway.stroke).toBe(1);
+      expect(halfway.climb).toBe(0);
+      expect(climbing(landed + 1.8, crew).stroke).toBeCloseTo(0);
+      expect(climbing(landed + 3, crew)).toMatchObject({ swim: 1, climb: 1 });
+    }
+    // The helm is up before a speedboat's wreck ends the race; the crew follows just after.
+    expect(climbing(WRECK_SECONDS, false).climb).toBe(1);
+    expect(climbing(WRECK_SECONDS, true).climb).toBeGreaterThan(0.5);
+    // Still there long after, until rescued.
+    expect(climbing(600, true)).toMatchObject({ swim: 1, climb: 1 });
   });
 });

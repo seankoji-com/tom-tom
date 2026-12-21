@@ -185,6 +185,16 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
   for (const pair of state.encounters) {
     if (pair.a !== index && pair.b !== index) continue;
     const a = fleet[pair.a], b = fleet[pair.b];
+    const wreck = index === pair.a ? b : a;
+    if (state.physics === 3 && wreck.wreck && !boat.finished && Math.hypot(wreck.x - boat.x, wreck.z - boat.z) < 11) {
+      // A wrecked hull gives no way: steer round it like any boat we must keep clear of.
+      const approach = closestApproach(boat, { ...wreck, speed: 0, leeway: 0 }, 4);
+      // Clear of both hulls, whichever way the wreck lies: half of each length, and a little room. Only while still
+      // closing on it: a wreck already passed (closest now, at zero seconds) is left astern, not turned back to.
+      if (approach.seconds > 0 && approach.distance < 3.2 && (!danger || approach.seconds < danger.seconds))
+        danger = { boat: wreck, seconds: approach.seconds, rule: 0 };
+      continue;
+    }
     if (a.finished || b.finished) continue;
     const slot = index === pair.a ? 0 : 1;
     const otherIndex = slot === 0 ? pair.b : pair.a;
@@ -215,7 +225,13 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
   if (danger) {
     // Dip behind a crossing boat. With another boat alongside, steer away from its side.
     const other = danger.boat;
-    if (danger.rule === 10 && Math.abs(difference(boat.heading, other.heading)) > 35) {
+    if (other.wreck) {
+      // Pass a wreck on her own leeward side: bearing away keeps her sailing, where luffing round could stall her.
+      // Aim off it by enough to clear both hulls whichever way the wreck lies.
+      const leeward = dot(unit(boat.heading + 90), unit(boat.from + 180)) >= 0 ? 1 : -1;
+      const gap = Math.hypot(other.x - boat.x, other.z - boat.z);
+      heading = bearingTo(boat.x, boat.z, other) + leeward * Math.asin(Math.min(1, 3 / gap)) * 180 / Math.PI;
+    } else if (danger.rule === 10 && Math.abs(difference(boat.heading, other.heading)) > 35) {
       const stern = unit(other.heading + 180);
       heading = sailingHeading(boat, { x: other.x + 4 * stern.x, z: other.z + 4 * stern.z });
     } else {

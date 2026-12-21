@@ -22,8 +22,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export type Action = "centre" | "board" | "feel" | "viewLeft" | "viewRight" | "overhead" | "restart";
 export const ACTIONS: readonly Action[] = ["centre", "board", "feel", "viewLeft", "viewRight", "overhead", "restart"];
 export const ACTION_LABELS: Record<Action, string> = {
-  centre: "Centre the helm", board: "Raise or lower the board", feel: "Feel mode", viewLeft: "Turn the view to port",
-  viewRight: "Turn the view to starboard", overhead: "View from above (lessons)", restart: "Restart (hold)",
+  centre: "Centre the helm", board: "Raise or lower the board", feel: "Feel mode", viewLeft: "Look to port (hold)",
+  viewRight: "Look to starboard (hold)", overhead: "View from above (lessons)", restart: "Restart (hold)",
 };
 /** Triggers belong to the sheet, Menu is always pause, and the d-pad and Guide button belong to the menus. */
 export const REMAPPABLE: readonly number[] = [BTN.A, BTN.B, BTN.X, BTN.Y, BTN.LB, BTN.RB, BTN.VIEW, BTN.L3, BTN.R3];

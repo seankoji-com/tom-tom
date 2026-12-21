@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeBoat } from "../src/sim/boat";
-import { COUNTDOWN_PIPS, mixRace, snapshot } from "../src/audio/mix";
+import { COUNTDOWN_PIPS, mixRace, snapshot, type Rowers } from "../src/audio/mix";
+import type { Pass } from "../src/sim/wash";
 import { createRace, stepRace } from "../src/sim/race";
 
 function rig() {
@@ -210,6 +211,79 @@ describe("sailing sound", () => {
     expect(mix(12).motorHz).toBeLessThan(near.motorHz);
     expect(mix(12).levels.motor).toBeLessThan(near.levels.motor);
   });
+  describe("warnings to Sabots in the way", () => {
+    /** A race with the rivals sent well away, and a way to hear frames with a powerboat or rowers about. */
+    function water() {
+      const race = createRace();
+      race.countdown = 0;
+      race.rivals.forEach((rival, i) => { rival.x = race.boat.x + 500 + 10 * i; rival.z = race.boat.z + 500; });
+      const positions = race.rivals.map(() => ({ pan: 0, distance: 400 }));
+      let prev = snapshot(race);
+      const listen = (rowers: Rowers[] = []) => {
+        race.tick++;
+        const mix = mixRace(race, prev, positions, 0, 0, race.pass ? { distance: 30, pan: -0.6 } : null, rowers);
+        prev = mix.next;
+        return mix.cues.filter((c) => c.name.endsWith("-horn") && !c.name.startsWith("start") || c.name === "rowers-shout");
+      };
+      return { race, b: race.boat, listen };
+    }
+    /** A powerboat heading east with her bow `ahead` metres short of the point (x, z), `across` metres to its side. */
+    function bearingDown(kind: Pass["kind"], x: number, z: number, ahead: number, across = 0): Pass {
+      const stern = { Speedboat: 3.5, Cruiser: 4.5, RiverCat: 9.5 }[kind];
+      return { kind, x: x - stern - ahead, z: z + across, heading: 90, speed: 8, leg: 0, age: 1, stern, seen: false, clean: false };
+    }
+
+    it("has each powerboat sound her own horn at a Sabot ahead, then again only after a pause", () => {
+      for (const [kind, name, every] of [["Speedboat", "speedboat-horn", 3], ["Cruiser", "cruiser-horn", 4], ["RiverCat", "rivercat-horn", 6]] as const) {
+        const { race, b, listen } = water();
+        race.pass = bearingDown(kind, b.x, b.z, 10);
+        const first = listen();
+        expect(first.map((c) => c.name)).toEqual([name]);
+        // Heard from the side the powerboat is on.
+        expect(first[0].pan).toBeLessThan(0);
+        let again = 0;
+        for (let i = 1; i <= every * 60 && !again; i++) if (listen().length) again = i;
+        expect(again).toBe(every * 60);
+      }
+    });
+
+    it("lets the next powerboat warn at once, however recently the last one sounded", () => {
+      const { race, b, listen } = water();
+      race.pass = bearingDown("Cruiser", b.x, b.z, 10);
+      expect(listen().map((c) => c.name)).toEqual(["cruiser-horn"]);
+      race.pass = bearingDown("RiverCat", b.x, b.z, 10);
+      expect(listen().map((c) => c.name)).toEqual(["rivercat-horn"]);
+    });
+
+    it("keeps quiet for a Sabot abeam, astern or wrecked, but warns a rival in the way", () => {
+      const { race, b, listen } = water();
+      race.pass = bearingDown("RiverCat", b.x, b.z, 10, 8);
+      expect(listen()).toEqual([]);
+      race.pass = bearingDown("RiverCat", b.x, b.z, -25);
+      expect(listen()).toEqual([]);
+      race.pass = bearingDown("RiverCat", b.x, b.z, 45);
+      expect(listen()).toEqual([]);
+      race.pass = bearingDown("RiverCat", b.x, b.z, 10);
+      b.wreck = { tick: 0, kind: "Speedboat", push: { x: 1, z: 0 }, spin: 0 };
+      expect(listen()).toEqual([]);
+      const rival = race.rivals[0];
+      race.pass = bearingDown("RiverCat", rival.x, rival.z, 6);
+      expect(listen().map((c) => c.name)).toEqual(["rivercat-horn"]);
+    });
+
+    it("has a rowing crew shout at a Sabot just ahead of their bow, not one astern", () => {
+      const { b, listen } = water();
+      const crew = (ahead: number): Rowers => ({ x: b.x - 6 - ahead, z: b.z, heading: 90, distance: 12, pan: 0.4 });
+      expect(listen([crew(-8)])).toEqual([]);
+      const shout = listen([crew(4)]);
+      expect(shout.map((c) => c.name)).toEqual(["rowers-shout"]);
+      expect(shout[0].pan).toBeGreaterThan(0);
+      // Not again straight away, however long the Sabot stays in their way.
+      for (let i = 0; i < 4 * 60 - 1; i++) expect(listen([crew(4)])).toEqual([]);
+      expect(listen([crew(4)]).map((c) => c.name)).toEqual(["rowers-shout"]);
+    });
+  });
+
   it("calls a gull at most once in a nine-second window, the same way on every run", () => {
     function calls(step: number) {
       const race = createRace();

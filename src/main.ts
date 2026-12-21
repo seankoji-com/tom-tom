@@ -21,17 +21,17 @@ import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
 import { bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
 import { bindFeelMode, spinHud, syncHud } from "./hud";
-import { createBoatModel, fleetLivery, type BoatView } from "./render/boat";
+import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
 import { toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
-import { cockpitAt, HAIR, sailorModel, type SailorLook } from "./render/sabot/sailor";
+import { cockpitAt, sailorModel, type SailorLook } from "./render/sabot/sailor";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
 import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
-import { createTraffic } from "./render/traffic";
+import { createTraffic, ROWING_LANES, rowingPose } from "./render/traffic";
 import { arrowTarget, createTargetArrow } from "./render/target-arrow";
 import { wreckOrigin, wreckView } from "./render/wreck";
 import { smoothstep } from "./render/sabot/dims";
@@ -233,7 +233,7 @@ labelBoat(selected);
  * Boys and girls are picked at random for the boats, afresh each race; a girl wears a ponytail. The sailor's own
  * helm is left as the player.
  */
-const randomLook = (): SailorLook => ({ ponytail: Math.random() < 0.5, hair: HAIR[Math.floor(Math.random() * HAIR.length)] });
+const randomLook = (): SailorLook => ({ ponytail: Math.random() < 0.5 });
 function pickSailors(view: BoatView, player: boolean) {
   view.setLooks(player ? null : randomLook(), randomLook());
 }
@@ -355,7 +355,7 @@ function restart(script?: InputEvent[], options?: RaceOptions) {
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : 2, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : 3, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -386,13 +386,14 @@ let recorded: InputEvent[] = [];
 const inputSink: InputSink = {
   tick: () => ladder?.run?.state.tick ?? race.tick,
   push(event) {
+    // Always let a glance go, even if a menu opened while Q or E was held.
+    if ("key" in event && event.type === "up" && (event.key === "q" || event.key === "e")) chase.glance(event.key, false);
     if (docked || optionsPanel.open || ladder.menu) return;
     if ("key" in event && (event.key === "q" || event.key === "e") &&
         ladder.run?.challenge.id !== "wind-lab" && !review.state) {
-      if (event.type === "down") {
-        chase.viewOffset = (chase.viewOffset + (event.key === "q" ? 270 : 90)) % 360;
-        hudClock = Infinity;
-      }
+      // Held, Q and E glance over the port or starboard side; held together they look astern.
+      chase.glance(event.key, event.type === "down");
+      hudClock = Infinity;
       return;
     }
     if (ladder.run) { ladder.run.input(event); return; }
@@ -400,6 +401,9 @@ const inputSink: InputSink = {
     pending.push(event);
   },
   restart() {
+    // R makes the keyboard forget its held keys without releasing them, so drop any glance even if the restart is refused.
+    chase.glance("q", false);
+    chase.glance("e", false);
     if (docked || optionsPanel.open || ladder.menu) return;
     if (ladder.run) ladder.retry();
     else raceAgain();
@@ -599,6 +603,8 @@ resize();
 let previous = performance.now();
 let accumulator = 0;
 let elapsed = 0;
+/** Scene time the rowing quads were last drawn at, or null while they are off the water. */
+let rowingTime: number | null = null;
 let hudClock = 0;
 let frames = 0;
 /** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
@@ -617,6 +623,9 @@ world.environment.ready.then((data) => {
   windArrows.setLand(onBank);
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+// With reduced motion a wreck is shown as it ends, not thrown about; its crew are posed to match.
+showWrecksStill(reducedMotion.matches);
+reducedMotion.addEventListener("change", () => showWrecksStill(reducedMotion.matches));
 const projected = new Vector3();
 let studio: ReturnType<typeof import("./studio").mountStudio> | undefined;
 if (import.meta.env.DEV || params.has("studio")) {
@@ -795,7 +804,9 @@ function frame(now: number) {
       guide.style.top = (50 - projected.y * 50) + "%";
     }
   }
-  sound.update(chase.camera);
+  // The rowing quads are on the water whenever ./render/traffic.ts draws them, so their crews can be heard.
+  rowingTime = !preview && !ladder.run ? sceneTime : null;
+  sound.update(chase.camera, rowingTime);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
   ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt);
@@ -982,6 +993,8 @@ declare global {
       audio: () => { state: AudioContextState; levels: Record<string, number>; cues: { tick: number; name: string }[] };
       audioMs: () => number;
       captureAudio: typeof sound.capture;
+      /** Where the rowing quads are now (sim metres, compass heading); empty while they are off the water. */
+      rowers: () => { x: number; z: number; heading: number }[];
       /** Rolling average CPU milliseconds per frame spent in BoatView.update for all boats. */
       boatMs: () => number;
       /**
@@ -1086,6 +1099,7 @@ window.__tomtom = {
   audio: sound.status,
   audioMs: sound.cpuMs,
   captureAudio: sound.capture,
+  rowers: () => rowingTime === null ? [] : ROWING_LANES.map((lane) => rowingPose(rowingTime!, lane)),
   boatMs: () => boatMs,
   renderMs: () => renderMs,
   fish: { status: fish.status, soon: () => fish.soon(elapsed) },

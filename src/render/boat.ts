@@ -6,15 +6,16 @@
 //   BoatView.update(boat, frame): called once per rendered frame with the latest sim state. It draws.
 // Orientation rules are in ./frame.ts. The parts live in ./sabot/.
 import {
-  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  MeshPhysicalMaterial, Quaternion, ReplaceStencilOp, Vector3,
-  type BufferGeometry, type Object3D, type Texture,
+  AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  MeshPhysicalMaterial, Object3D, Quaternion, ReplaceStencilOp, Vector3,
+  type BufferGeometry, type Texture,
 } from "three";
 import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
 import { Rescue } from "./rescue";
 import type { Boat } from "../sim/boat";
 import { unit } from "../sim/math";
 import { TICK } from "../sim/race";
+import { climbing, splashdown, spunAngle, thrownDistance } from "../sim/wash";
 import { TOM_TOM, type FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
@@ -22,7 +23,8 @@ import {
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
-  buildBoom, buildCentreboard, buildExtension, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, SHEET_TAIL, STERN_SHEET,
+  buildBoom, buildCentreboard, buildExtension, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, keel, SHEET_TAIL,
+  stationAt, STERN_SHEET,
 } from "./sabot/hull";
 import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
@@ -137,6 +139,81 @@ const tail = new Vector3(...SHEET_TAIL);
 const wreckInverse = new Matrix4();
 const wreckTurn = new Quaternion();
 const aim = new Vector3();
+/** Seconds after the hit at which a wreck is drawn when it is shown still: long after everything has settled. */
+const STILL_WRECK_SECONDS = 60;
+let wrecksStill = false;
+/**
+ * Show wrecks still, as they end, rather than played out (for reduced motion): the crew are then posed sitting on
+ * the hull as well as drawn there.
+ */
+export function showWrecksStill(still: boolean) {
+  wrecksStill = still;
+}
+
+const probe = new Object3D();
+const probeAt = new Vector3();
+const beside = new Vector3();
+const seat = new Vector3();
+const tilt = new Euler();
+const turn = new Quaternion();
+const held = new Quaternion();
+const groupTurn = new Quaternion();
+
+/** Signed shortest turn from angle a to angle b, radians. */
+const turnTo = (a: number, b: number) => ((b - a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+
+/**
+ * Places a sailor thrown clear of a wreck as they swim back to the upturned hull, climb on and sit on it, legs over
+ * the side, until rescued (src/sim/wash.ts climbing). Works in the scene's frame, where `object` already sits at the
+ * point placeThrow gave it: the boat's group tilts with the waves, so heights in its frame would lift or sink a
+ * swimmer a few metres off. `hull` is the hull's pose (./wreck.ts hullPose) and `spun` the sign of its roll.
+ */
+function perch(object: Object3D, plan: Throw, boat: Boat, age: number, time: number, crew: boolean, group: Object3D,
+  rig: Object3D, hull: { lift: number; roll: number; pitch: number }, spun: number) {
+  const w = boat.wreck!;
+  const { swim, climb, stroke } = climbing(age, crew);
+  // Swim to the side of the hull nearer where they came up, judged once, as the swim starts.
+  const from = splashdown(crew) + 0.3;
+  const origin = wreckOrigin(boat, age);
+  const thrown = thrownDistance(from);
+  const then = { ...boat, x: origin.x + w.push.x * thrown, z: origin.z + w.push.z * thrown,
+    heading: origin.heading + spunAngle(from, w.spin) };
+  placeThrow(probe, plan, then, from, time, probeAt);
+  const at = toWorld(then.x, then.z, 0, beside);
+  const yaw = yawFor(then.heading);
+  const side = (probe.position.x - at.x) * Math.cos(yaw) - (probe.position.z - at.z) * Math.sin(yaw) >= 0 ? 1 : -1;
+  // Helm aft and crew forward, so two on one side sit apart. The hull is upside down: below her keel in her own
+  // frame is on top of her bottom here.
+  const z = crew ? -0.3 : 0.32;
+  // Chest-deep: the life jacket holds head and shoulders out, and a swimmer leaning into her
+  // stroke rides a little higher. The group stands at the water's height plus the wreck's lift.
+  const water = group.position.y - hull.lift - 0.12 + 0.08 * stroke + 0.04 * Math.sin(time * 1.8 + (crew ? 2 : 0));
+  beside.set(side * 0.85, 0, z).applyMatrix4(group.matrixWorld).setY(water);
+  seat.set(-side * 0.36, keel(stationAt(z)) - 0.12, z).applyMatrix4(rig.matrixWorld);
+  group.getWorldQuaternion(groupTurn);
+  const forward = probeAt.set(0, 0, 1).applyQuaternion(groupTurn);
+  const groupYaw = Math.atan2(forward.x, forward.z);
+  // A sailor faces along their own +Z.
+  const inward = groupYaw - side * Math.PI / 2;
+  let facing: number;
+  if (climb > 0) {
+    // Hauling up onto her bottom and across it together, then turning round to sit facing out.
+    object.position.lerpVectors(beside, seat, smoothstep(0.15, 0.85, climb));
+    object.position.y = beside.y + (seat.y - beside.y) * smoothstep(0, 0.7, climb);
+    facing = inward + side * Math.PI * smoothstep(0.4, 1, climb);
+  } else {
+    const dx = beside.x - object.position.x, dz = beside.z - object.position.z;
+    const heading = Math.hypot(dx, dz) > 0.3 ? Math.atan2(dx, dz) : inward;
+    facing = heading + turnTo(heading, inward) * smoothstep(0.6, 1, swim);
+    object.position.lerp(beside, swim);
+    object.position.y = water;
+  }
+  // Upright in the water; once aboard, rocking with the hull.
+  object.quaternion.setFromAxisAngle(UP, facing);
+  held.copy(groupTurn).multiply(turn.setFromEuler(tilt.set(hull.pitch, 0, hull.roll - spun * Math.PI)))
+    .multiply(turn.setFromAxisAngle(UP, facing - groupYaw));
+  object.quaternion.slerp(held, climb);
+}
 
 export function createBoatModel(livery: Livery, quality: Quality, options: BoatOptions = {}): BoatView {
   const tomtom = livery.kind === "tomtom";
@@ -361,8 +438,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
 
   // Run down by a powerboat (./wreck.ts): what is thrown off, from where it belongs, and the splinters and splashes.
   const plans: { object: Object3D; plan: Throw }[] = [
-    // The helm is thrown high over the side the powerboat hit, the crew higher still over the other. Down, they
-    // float high in their life jackets beside the wreck, head and shoulders out.
+    // The helm is thrown high over the side the powerboat hit, the crew higher still over the other. Down, they swim
+    // back and climb onto the upturned hull (perch), or wait in their life jackets for the RIB after the RiverCat.
     { object: sailor.group, plan: { from: [0, 0, 0], push: 2.4, side: 1.5, up: 8.5, turns: 2, float: 0.22 } },
     ...crew ? [{ object: crew.group, plan: { from: [0, 0, 0], push: 1.7, side: -2, up: 10, turns: 2.5, float: 0.22 } satisfies Throw }] : [],
     // The rig is torn off and ends lying flat on the water; the rudder spins away astern.
@@ -426,6 +503,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         rescue!.passenger(thrown.object, age, i === 1);
         splash.at.copy(thrown.object.position).y = 0;
       }
+      if (!ferry && splash.since >= 0 && (thrown.object === sailor.group || thrown.object === crew?.group))
+        perch(thrown.object, plan, boat, age, time, thrown.object === crew?.group, group, rig, hull, Math.sign(w.spin) || 1);
       thrown.object.position.applyMatrix4(toBoat);
       thrown.object.quaternion.premultiply(unturn);
     });
@@ -480,8 +559,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     },
     step(boat, tick, stride = 1) {
       gear(boat);
-      sailor.step(boat, tick, tillerTip, ratchet, stride);
-      crew?.step(boat, tick, tillerTip, ratchet, stride);
+      // A wreck drawn still is drawn as it ends (see update), so its crew are posed as they are by then.
+      const posed = wrecksStill && boat.wreck ? boat.wreck.tick + Math.round(STILL_WRECK_SECONDS / TICK) : tick;
+      sailor.step(boat, posed, tillerTip, ratchet, stride);
+      crew?.step(boat, posed, tillerTip, ratchet, stride);
     },
     restart() {
       sailor.restart();
@@ -592,7 +673,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       sail.update(boat, time, frame.jump ? 10 : dt);
 
       // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
-      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? 60 : (frame.tick - boat.wreck.tick) * TICK, time);
+      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : (frame.tick - boat.wreck.tick) * TICK, time);
       else restore();
     },
     dispose() {

@@ -1,15 +1,20 @@
 // RaceState is mutable. Retain scalar values to detect edges between renders.
 import type { Boat } from "../sim/boat";
-import { radians } from "../sim/math";
+import { radians, unit as unitHeading } from "../sim/math";
+import { inPathAhead, type Pass } from "../sim/wash";
 import { racePlace, TICK_RATE, type RaceState } from "../sim/race";
 
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
   "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
   "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
   "tiller-creak" | "capsize-splash" | "afloat-splash" | "wreck-crash" |
-  "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull";
-export interface Cue { tick: number; name: CueName; strength: number }
+  "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull" |
+  "speedboat-horn" | "cruiser-horn" | "rivercat-horn" | "rowers-shout";
+/** `pan`, when set, places the sound left (−1) to right (1) of the listener. */
+export interface Cue { tick: number; name: CueName; strength: number; pan?: number }
 export interface RivalPosition { pan: number; distance: number }
+/** A rowing quad as heard from the camera: where it is and which way it heads (sim metres, compass degrees). */
+export interface Rowers extends RivalPosition { x: number; z: number; heading: number }
 
 /** Seconds before the horn that a learn start pips: ten to go, then every second of the last five. */
 export const COUNTDOWN_PIPS = [10, 5, 4, 3, 2, 1];
@@ -17,6 +22,20 @@ export const COUNTDOWN_PIPS = [10, 5, 4, 3, 2, 1];
 const GULL_WINDOW = 9 * TICK_RATE;
 /** Engine note in hertz and loudness alongside, for each kind of passing boat. */
 const MOTORS = { Speedboat: { hz: 104, level: 0.3 }, Cruiser: { hz: 66, level: 0.26 }, RiverCat: { hz: 52, level: 0.22 } };
+/**
+ * Each powerboat's horn, and the seconds before she sounds it again while a Sabot stays in her path: the
+ * speedboat's quick beeps come round soonest, the ferry's long blast least often.
+ */
+const HORNS = {
+  Speedboat: { cue: "speedboat-horn", every: 3 }, Cruiser: { cue: "cruiser-horn", every: 4 },
+  RiverCat: { cue: "rivercat-horn", every: 6 },
+} as const;
+/** Seconds before a rowing crew shouts again, and the reach ahead of their bow (metres) that makes them shout. */
+const SHOUT_EVERY = 4;
+const SCULL_HALF = 6;
+const SCULL_REACH = 10;
+/** A horn or shout carries across the water: still heard far off, loudest close by. */
+const carry = (distance: number, range: number) => 0.3 + 0.7 / (1 + (distance / range) ** 2);
 
 /** A repeatable number from 0 to 1 for a whole number, so the same race always has the same gulls. */
 function chance(seed: number) {
@@ -32,6 +51,8 @@ export function snapshot(race: RaceState) {
     board: b.boardRaised, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
     crossings: race.cleanCrossings, highlight: race.highlights?.until,
+    /** The crossing whose horn sounded last and at which tick, and each rowing crew's last shout. */
+    hornFor: null as Pass | null, hornTick: -Infinity, shoutTicks: [] as number[],
   };
 }
 type Snapshot = ReturnType<typeof snapshot>;
@@ -46,16 +67,18 @@ function flutter(b: Boat) {
  * `windPan` is where the wind comes from relative to the listener, −1 (left ear) … 1 (right ear),
  * so the wind is heard on the side it blows from — the "wind on your neck" cue for feel mode.
  * `traffic` is where the passing speedboat, cruiser or RiverCat is, so its engine is heard coming before its
- * wash arrives.
+ * wash arrives, and its horn from the same side. `rowers` are the rowing quads, which shout at a Sabot in their way.
  */
 export function mixRace(
   race: RaceState, prev: Snapshot, positions: readonly RivalPosition[], sternPan = 0, windPan = 0,
-  traffic: RivalPosition | null = null,
+  traffic: RivalPosition | null = null, rowers: readonly Rowers[] = [],
 ) {
   const b = race.boat;
   const next = snapshot(race);
   const cues: Cue[] = [];
-  const cue = (name: CueName, strength = 1, tick = race.tick) => { cues.push({ tick, name, strength }); };
+  const cue = (name: CueName, strength = 1, tick = race.tick, pan?: number) => {
+    cues.push(pan === undefined ? { tick, name, strength } : { tick, name, strength, pan: Math.max(-1, Math.min(1, pan)) * 0.85 });
+  };
   const dt = Math.max(0, race.tick - prev.tick) / TICK_RATE;
   // The apparent *from* vector is true wind from + boat velocity (both in m/s).
   const trueWind = b.wind * 1852 / 3600;
@@ -112,6 +135,35 @@ export function mixRace(
   if (race.mode === "sailing" && window > Math.floor(prev.tick / GULL_WINDOW) && chance(window) < 0.3) {
     cue("gull", 0.55 + 0.45 * chance(window + 0.5));
   }
+  // A powerboat with a Sabot in her path ahead sounds her horn, and again while one stays there. Every Sabot
+  // afloat counts, the rivals too; one wrecked is past warning.
+  const afloat = [b, ...race.rivals].filter((sabot) => !sabot.wreck);
+  next.hornFor = prev.hornFor;
+  next.hornTick = prev.hornTick;
+  const pass = race.mode === "sailing" ? race.pass : null;
+  if (pass && traffic && afloat.some((sabot) => inPathAhead(pass, sabot))) {
+    const horn = HORNS[pass.kind];
+    // The pause is per crossing: the next powerboat warns at once, whoever sounded last.
+    if (pass !== prev.hornFor || race.tick - prev.hornTick >= horn.every * TICK_RATE) {
+      cue(horn.cue, carry(traffic.distance, 45), race.tick, traffic.pan);
+      next.hornFor = pass;
+      next.hornTick = race.tick;
+    }
+  }
+  // The rowers have no horn: they shout.
+  next.shoutTicks = rowers.map((crew, i) => {
+    const last = prev.shoutTicks[i] ?? -Infinity;
+    if (race.mode !== "sailing" || race.tick - last < SHOUT_EVERY * TICK_RATE) return last;
+    const bow = unitHeading(crew.heading);
+    const inTheWay = afloat.some((sabot) => {
+      const dx = sabot.x - crew.x, dz = sabot.z - crew.z;
+      const ahead = dx * bow.x + dz * bow.z - SCULL_HALF;
+      return ahead > 0 && ahead < SCULL_REACH && Math.abs(dx * bow.z - dz * bow.x) < 2.5;
+    });
+    if (!inTheWay) return last;
+    cue("rowers-shout", carry(crew.distance, 25), race.tick, crew.pan);
+    return race.tick;
+  });
   if (next.recovering !== prev.recovering) cue(next.recovering ? "capsize-splash" : "afloat-splash");
   if (b.boardRaised !== prev.board) cue("board-clunk", b.boardRaised ? 0.7 : 1);
   next.boomSide ||= prev.boomSide;

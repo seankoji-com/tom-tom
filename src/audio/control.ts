@@ -3,7 +3,8 @@ import { toWorld, windToward, type Quality } from "../render/frame";
 import { radians } from "../sim/math";
 import type { RaceState } from "../sim/race";
 import { AudioEngine } from "./engine";
-import { mixRace, snapshot, type Mix } from "./mix";
+import { ROWING_LANES, rowingPose } from "../render/traffic";
+import { mixRace, snapshot, type Mix, type Rowers } from "./mix";
 
 const volumeKey = "tom-tom-audio-volume";
 const muteKey = "tom-tom-audio-muted";
@@ -28,6 +29,7 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   // One slot per rival; the fleet size changes between learn and club races.
   const positions: { distance: number; pan: number }[] = [];
   const passing = { distance: 0, pan: 0 };
+  const crews: Rowers[] = [];
   let cpuMs = 0, frames = 0;
 
   function syncVolume() {
@@ -80,7 +82,10 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
   });
   document.addEventListener("visibilitychange", () => {
     if (!engine) return;
-    prev = snapshot(race());
+    // Skip what happened while hidden, but keep the warnings' pauses: a horn cut off by hiding the tab resumes
+    // with it, and must not be joined by a second one.
+    const { hornFor, hornTick, shoutTicks } = prev;
+    prev = { ...snapshot(race()), hornFor, hornTick, shoutTicks };
     const change = document.hidden ? engine.context.suspend() : engine.context.resume();
     void change.catch(() => {});
   });
@@ -97,7 +102,8 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
       frames = cpuMs = 0;
       engine?.stopShots();
     },
-    update(camera: Camera) {
+    /** `rowing` is the scene time the rowing quads are drawn at, or null while they are not on the water. */
+    update(camera: Camera, rowing: number | null = null) {
       if (!engine || document.hidden || engine.context.state !== "running") return;
       const start = performance.now();
       const state = race();
@@ -120,10 +126,20 @@ export function bindAudio(quality: Quality, race: () => RaceState) {
         passing.pan = passing.distance ? point.dot(right) / passing.distance : 0;
         traffic = passing;
       }
+      // The two rowing quads, where ./render/traffic.ts draws them, so a crew is heard shouting from its own side.
+      crews.length = 0;
+      if (rowing !== null) {
+        for (const lane of ROWING_LANES) {
+          const pose = rowingPose(rowing, lane);
+          toWorld(pose.x, pose.z, 0, point).sub(camera.position);
+          const distance = point.length();
+          crews.push({ ...pose, distance, pan: distance ? point.dot(right) / distance : 0 });
+        }
+      }
       // Direction the wind comes FROM, in Three space, against the listener's right ear.
       windToward(state.boat.from, point).negate();
       const windPan = point.dot(right);
-      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic);
+      const mix = mixRace(state, prev, positions, sternPan, windPan, traffic, crews);
       prev = mix.next;
       levels = { ...mix.levels, windPan: mix.windPan };
       engine.update(mix);

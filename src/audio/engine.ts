@@ -289,6 +289,23 @@ export class AudioEngine {
       case "tiller-creak": burst(340, 500, 6, 0.18, 0.48, 0.023); break;
       case "capsize-splash": burst(3100, 180, 0.55, 1.05, 1.42, 0.055); break;
       case "afloat-splash": burst(1600, 330, 0.75, 0.43, 0.8, 0.028); break;
+      // A powerboat warning a Sabot in her path, each with a horn her size: two quick beeps from the speedboat's
+      // little electric horn, a brassy chord from the cruiser's air horn, the ferry's one long, deep blast.
+      case "speedboat-horn": {
+        const out = this.bus(cue.pan, 0.62);
+        this.blast(now, 0.2, [415, 523], "square", 2600 * (0.6 + 0.4 * cue.strength), 0.06 * cue.strength, 0.012, out);
+        this.blast(now + 0.3, 0.26, [415, 523], "square", 2600 * (0.6 + 0.4 * cue.strength), 0.06 * cue.strength, 0.012, out);
+        break;
+      }
+      case "cruiser-horn":
+        this.blast(now, 1.05, [233, 294, 349], "sawtooth", 1700 * (0.6 + 0.4 * cue.strength), 0.17 * cue.strength, 0.04,
+          this.bus(cue.pan, 1.1), 0.03);
+        break;
+      case "rivercat-horn":
+        this.blast(now, 2.3, [92, 138], "sawtooth", 640 * (0.7 + 0.3 * cue.strength), 0.2 * cue.strength, 0.2,
+          this.bus(cue.pan, 2.35), 0.05);
+        break;
+      case "rowers-shout": this.shout(now, cue.strength, this.bus(cue.pan, 0.62)); break;
       // Run down by a powerboat: a splintering crunch, a deep thump, the mast going and a big splash.
       case "wreck-crash": {
         const s = cue.strength;
@@ -300,6 +317,110 @@ export class AudioEngine {
         burst(3100, 180, 0.55, 1.6, 1.3 * s, 0.45);
         break;
       }
+    }
+  }
+
+  /** A stereo bus placed at `pan` for one sound lasting `seconds`, taken down once it has played. */
+  private bus(pan: number | undefined, seconds: number) {
+    const ctx = this.context;
+    const side = ctx.createStereoPanner();
+    side.pan.value = pan ?? 0;
+    side.connect(this.master);
+    const timer = ctx.createConstantSource();
+    timer.onended = () => { side.disconnect(); this.shots.delete(timer); };
+    this.shots.add(timer);
+    timer.start();
+    timer.stop(ctx.currentTime + seconds + 0.1);
+    return side;
+  }
+
+  /**
+   * One horn blast: the horn's notes in a reedy wave through a resonant low-pass, swelling in over `attack` and
+   * held to the end. A big horn takes a moment to come up to pitch, by `sag` of it.
+   */
+  private blast(at: number, length: number, notes: readonly number[], type: OscillatorType, bright: number, level: number,
+    attack: number, out: AudioNode, sag = 0) {
+    const ctx = this.context;
+    const tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    tone.frequency.value = bright;
+    tone.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(level, at + attack);
+    gain.gain.setValueAtTime(level, at + length - 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    tone.connect(gain).connect(out);
+    notes.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(hz * (1 - sag), at);
+      osc.frequency.exponentialRampToValueAtTime(hz, at + attack + 0.1);
+      const share = ctx.createGain();
+      share.gain.value = 1 / notes.length;
+      osc.connect(share).connect(tone);
+      this.shots.add(osc);
+      osc.onended = () => {
+        this.shots.delete(osc);
+        osc.disconnect();
+        share.disconnect();
+        if (i === 0) { tone.disconnect(); gain.disconnect(); }
+      };
+      osc.start(at);
+      osc.stop(at + length);
+    });
+  }
+
+  /**
+   * "Hey!" from a rowing crew, two of them at once: a breathy h, then a shouted voice whose formants glide from
+   * "eh" to "ee", the pitch jumping up and falling away.
+   */
+  private shout(now: number, strength: number, out: AudioNode) {
+    const ctx = this.context;
+    for (const [delay, pitch, loud] of [[0, 196, 1], [0.07, 247, 0.8]]) {
+      const at = now + delay;
+      const level = strength * loud;
+      // The h: breath through an open mouth.
+      const breath = this.noiseSource();
+      const mouth = ctx.createBiquadFilter();
+      mouth.type = "bandpass";
+      mouth.frequency.value = 1800;
+      mouth.Q.value = 0.6;
+      breath.connect(mouth);
+      this.envelope(breath, mouth, at, 0.09, 0.02, 0.09 * level, 0, out);
+      // The vowel.
+      const voice = ctx.createOscillator();
+      voice.type = "sawtooth";
+      const start = at + 0.05;
+      voice.frequency.setValueAtTime(pitch * 0.9, start);
+      voice.frequency.linearRampToValueAtTime(pitch * 1.12, start + 0.08);
+      voice.frequency.exponentialRampToValueAtTime(pitch * 0.82, start + 0.4);
+      const sum = ctx.createGain();
+      sum.gain.setValueAtTime(0, start);
+      sum.gain.linearRampToValueAtTime(level, start + 0.04);
+      sum.gain.setValueAtTime(level, start + 0.26);
+      sum.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+      sum.connect(out);
+      const parts: AudioNode[] = [sum];
+      for (const [from, to, q, share] of [[660, 420, 6, 1], [1750, 2250, 9, 0.6], [2600, 2950, 12, 0.35]]) {
+        const formant = ctx.createBiquadFilter();
+        formant.type = "bandpass";
+        formant.Q.value = q;
+        formant.frequency.setValueAtTime(from, start + 0.07);
+        formant.frequency.linearRampToValueAtTime(to, start + 0.34);
+        const gain = ctx.createGain();
+        gain.gain.value = share;
+        voice.connect(formant).connect(gain).connect(sum);
+        parts.push(formant, gain);
+      }
+      this.shots.add(voice);
+      voice.onended = () => {
+        this.shots.delete(voice);
+        voice.disconnect();
+        for (const part of parts) part.disconnect();
+      };
+      voice.start(start);
+      voice.stop(start + 0.43);
     }
   }
 

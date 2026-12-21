@@ -2,7 +2,7 @@
 
 Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails two long straights, about 400 m up the river to the upriver mark and back down to the top mark, before the leg home. It takes about ten minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green arrow hangs over the line or buoy you are sailing for.
 
-Keep clear of the powerboats. A collision throws the crew into the water and ends the race for any Sabot it hits, including your rivals. In free sailing the boatshed lends you a new boat.
+Keep clear of the powerboats. A powerboat sounds its horn when a Sabot is in its path ahead: the speedboat beeps twice, the cruiser gives a blast on its air horn and the RiverCat a long, deep one. The rowing crews just shout "Hey!". A collision throws the crew into the water and ends the race for any Sabot it hits, including your rivals. The crew swim back and sit on the upturned hull, and the wreck stays in the way, so steer around it. In free sailing the boatshed lends you a new boat.
 
 If you see **MARK HIT!**, go back and round the numbered buoy again. Keep it on your right. The reminder clears when the turn counts.
 

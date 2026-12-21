@@ -13,7 +13,7 @@ import { Quaternion, Vector3, type Object3D } from "three";
 import { boomAngle, raceTarget, resetHeading, tackForWind, type Boat } from "../../sim/boat";
 import { bearingTo, difference, radians } from "../../sim/math";
 import { TICK, TICK_RATE } from "../../sim/race";
-import { boarding } from "../../sim/wash";
+import { boarding, climbing, splashdown } from "../../sim/wash";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
 import {
@@ -61,6 +61,7 @@ export interface SailorState {
 }
 
 const SIDES = ["_l", "_r"] as const;
+const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
 const WRIST_LIMIT = 0.95;
 /** Furthest and nearest the steering hand holds the extension from its hinge: a short grip shows past the hand. */
@@ -320,30 +321,50 @@ export class SailorRig {
     return i;
   }
 
-  /** Pose about the hips. The rescue positions them at the waterline, then over the tube. */
-  private treadWater(age: number) {
-    const seated = boarding(age, this.crew);
+  /**
+   * Pose about the hips in the water. `swimming` 0 to 1 blends treading water in place (legs hanging nearly straight
+   * and kicking in turn, hands sculling) into swimming along: leaning forward on the life jacket with the head up,
+   * hands paddling ahead in turn and legs kicking out behind. `seated` 0 to 1 then brings the sailor up to sit, on the
+   * RIB's tube or the upturned hull. The boat places the hips.
+   */
+  private treadWater(age: number, seated: number, swimming = 0) {
     const pull = Math.sin(Math.PI * seated);
+    const swim = swimming * (1 - seated);
     const stroke = Math.sin(age * 5 + this.phase) * (1 - seated);
     const pelvis = this.joint("pelvis");
     this.p[pelvis].set(0, 0, 0);
-    this.q[pelvis].identity();
-    for (const name of ["spine_01", "spine_02", "chest", "neck", "head"]) this.place(name, this.q[pelvis]);
+    // The life jacket keeps a swimmer's chest up, so she leans forward but never lies flat.
+    const lean = 0.9 * swim;
+    this.q[pelvis].setFromAxisAngle(X, lean);
+    for (const name of ["spine_01", "spine_02", "chest"]) this.place(name, this.q[pelvis]);
+    // Chin up, looking where she is going.
+    this.place("neck", q1.setFromAxisAngle(X, lean * 0.5));
+    this.place("head", q1.setFromAxisAngle(X, lean * 0.15));
     for (const [i, side] of SIDES.entries()) {
       const sign = i ? -1 : 1;
       const arm = this.arms[i], leg = this.legs[i];
       const shoulder = this.place("clavicle" + side, this.q[pelvis]);
-      this.p[arm.root].addVectors(this.p[shoulder], this.offset[arm.root]);
-      pole.set(sign, -1, -.4);
-      handTarget.set(sign * (.21 + (.16 + .11 * stroke) * (1 - seated) * (1 - pull)),
-        .22 - .15 * seated + .06 * stroke, .24 + .14 * pull - .09 * stroke);
+      this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[shoulder]).add(this.p[shoulder]);
+      // Each hand in turn reaches ahead at the surface and pulls back under the chest.
+      const paddle = age * 4.4 + this.phase + i * Math.PI;
+      pole.set(sign, -1, -.4 * (1 - swim));
+      handTarget.set(sign * (.37 + .11 * stroke), .22 + .06 * stroke, .24 - .09 * stroke)
+        .lerp(v1.set(sign * (.17 + .04 * Math.sin(paddle)), .03 + .12 * Math.sin(paddle), .5 + .22 * Math.cos(paddle)), swim)
+        .lerp(v1.set(sign * .21, .07 + .08 * pull, .24 + .14 * pull), seated);
       this.reach(arm, handTarget);
       this.q[arm.tip].copy(this.q[arm.middle]);
-      this.p[leg.root].copy(this.offset[leg.root]);
-      pole.set(.12 * sign, 0, 1);
-      footTarget.set(.12 * sign, -.6 + .27 * seated + .24 * pull, .14 * stroke * sign + .32 * seated);
+      this.p[leg.root].copy(this.offset[leg.root]).applyQuaternion(this.q[pelvis]);
+      // Treading, the legs hang almost straight and kick in turn; swimming, they trail behind and flutter.
+      const reach = 0.92 * (leg.upperLen + leg.lowerLen);
+      const kick = Math.sin(age * 6 + this.phase + i * Math.PI);
+      v2.set(0, -1, 0).applyQuaternion(this.q[pelvis]);
+      footTarget.set(sign * .04, -reach, .16 * kick).add(this.p[leg.root])
+        .lerp(v1.copy(this.p[leg.root]).addScaledVector(v2, reach).add(v2.set(0, .1 * kick, 0)), swim)
+        .lerp(v1.set(.12 * sign, -.33 + .24 * pull, .32), seated);
+      // Knees bend toward the front of the body.
+      pole.set(.12 * sign, 0, 1).applyQuaternion(this.q[pelvis]);
       this.reach(leg, footTarget);
-      this.q[leg.tip].identity();
+      this.q[leg.tip].identity().slerp(this.q[leg.middle], swim);
     }
   }
 
@@ -1124,9 +1145,16 @@ export class SailorRig {
 
     // ── The pose as drawn: the solved one, followed no faster than a body moves ──
     this.follow(step);
-    if (boat.wreck?.kind === "RiverCat") {
+    if (boat.wreck) {
+      // In the water after a wreck: picked up by the RIB after the RiverCat, or back onto the hull otherwise.
       const age = (tick - boat.wreck.tick) * TICK;
-      if (age >= 2 * (this.crew ? 10 : 8.5) / 9.8) this.treadWater(age);
+      if (age >= splashdown(this.crew)) {
+        if (boat.wreck.kind === "RiverCat") this.treadWater(age, boarding(age, this.crew));
+        else {
+          const { climb, stroke } = climbing(age, this.crew);
+          this.treadWater(age, climb, stroke);
+        }
+      }
     }
     const head = this.joint("head");
     this.headTop.copy(this.capTop).applyQuaternion(this.q[head]).add(this.p[head]);
