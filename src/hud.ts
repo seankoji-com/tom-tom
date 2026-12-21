@@ -103,7 +103,7 @@ function startTip({ boat, countdown, assistance }: RaceState) {
 }
 
 /**
- * On a run with the sheet out, any gybe would slam the boom across (src/sim/gybe.ts). Said for as long as that
+ * Downwind (on a run, src/sim/gybe.ts onRun) with the sheet out, any gybe would slam the boom across. Said for as long as that
  * lasts, so there is time to sheet in before turning. Easy's crew has the sheet, so it is never said there.
  */
 export function gybeWarning({ mode, assistance, physics, boat }: RaceState) {
@@ -111,7 +111,7 @@ export function gybeWarning({ mode, assistance, physics, boat }: RaceState) {
     onRun(boat.heading, boat.from) && boat.sheet > gybeSheetLimit(gybeRuleFor(physics, assistance, false))
     // Easy's crew has the sheet (rule `never`); before physics 4 they let it out, so there is nothing to say.
     && assistance !== "fun"
-    ? "On a run with the sheet out. If you gybe, sheet in first so the boom can't slam across." : "";
+    ? "Sailing downwind with the sheet out. If you gybe, sheet in first so the boom can't slam across." : "";
 }
 
 export function coachingTip(state: RaceState, coachLine = "") {
