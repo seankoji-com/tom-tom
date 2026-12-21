@@ -266,56 +266,40 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
   if (foliage && scrub.length) {
     // Low, overlapping thickets hide the open space under tall gums on the banks.
     const perGum = riverStudy && quality === "high" ? 2 : 3;
-    const scrubSectors = riverStudy && quality === "high"
-      ? [0, 1, 2, 3].map((q) => scrub.filter((k) => {
-          const o = k * stride;
-          return ((view.getInt16(o, true) >= 0 ? 1 : 0) | (view.getInt16(o + 2, true) >= 0 ? 2 : 0)) === q;
-        })).filter((s) => s.length > 0)
-      : [scrub];
-    const scrubGroup = new Group();
-    scrubGroup.name = "riverside-scrub";
-    scrubSectors.forEach((sector, sIdx) => {
-      const brush = new InstancedMesh(treeCards(1), foliage, sector.length * perGum);
-      brush.name = `riverside-scrub-${sIdx}`;
-      sector.forEach((k, i) => {
-        const o = k * stride;
-        for (let j = 0; j < perGum; j++) {
-          const a = k * 2.4 + j * (Math.PI * 2 / perGum);
-          const x = view.getInt16(o, true) * .1 + 3.2 * Math.cos(a);
-          const z = view.getInt16(o + 2, true) * .1 + 3.2 * Math.sin(a);
-          const h = 2.2 + 1.36 * Math.sin(k + 2 * j);
-          turn.setFromAxisAngle(up, a);
-          matrix.compose(position.set(x, data.ground(x, z) - .31 * h, -z), turn, scale.set(h * 2.5, h, 1));
-          brush.setMatrixAt(perGum * i + j, matrix);
-          brush.setColorAt(perGum * i + j, colour.setRGB(.45, .55, .48));
-        }
-      });
-      brush.instanceMatrix.needsUpdate = true;
-      brush.matrixAutoUpdate = false;
-      brush.computeBoundingSphere();
-      brush.frustumCulled = scrubSectors.length > 1;
-      scrubGroup.add(brush);
+    const brush = new InstancedMesh(treeCards(1), foliage, scrub.length * perGum);
+    brush.name = "riverside-scrub";
+    scrub.forEach((k, i) => {
+      const o = k * stride;
+      for (let j = 0; j < perGum; j++) {
+        const a = k * 2.4 + j * (Math.PI * 2 / perGum);
+        const x = view.getInt16(o, true) * .1 + 3.2 * Math.cos(a);
+        const z = view.getInt16(o + 2, true) * .1 + 3.2 * Math.sin(a);
+        const h = 2.2 + 1.36 * Math.sin(k + 2 * j);
+        turn.setFromAxisAngle(up, a);
+        matrix.compose(position.set(x, data.ground(x, z) - .31 * h, -z), turn, scale.set(h * 2.5, h, 1));
+        brush.setMatrixAt(perGum * i + j, matrix);
+        brush.setColorAt(perGum * i + j, colour.setRGB(.45, .55, .48));
+      }
     });
-    group.add(scrubGroup);
+    brush.instanceMatrix.needsUpdate = true;
+    brush.matrixAutoUpdate = false;
+    brush.frustumCulled = false;
+    group.add(brush);
   }
   let total = 0;
   let triangles = scrub.length * (riverStudy && quality === "high" ? 4 : 6);
-  const cellIndex = (x: number, z: number) => {
-    const cx = Math.min(3, Math.max(0, Math.floor((x + 1600) / 800)));
-    const cz = Math.min(3, Math.max(0, Math.floor((z + 1600) / 800)));
-    return cz * 4 + cx;
-  };
+  const cellIndex = (x: number) => (x >= 0 ? 1 : 0);
   for (const [key, members] of buckets) {
     const cards = key.startsWith("atlas-");
     const tile = Number(key.slice(-1));
     const geometry = cards ? treeCards(tile) : geometries[key]();
-    // Partition river-study foliage into 4x4 spatial cells for tight frustum culling.
+    // Partition river-study foliage into east/west halves for frustum culling within the draw-call budget.
     let sectors: number[][];
     if (riverStudy && quality === "high" && cards) {
       const grid = new Map<number, number[]>();
       for (const k of members) {
         const o = k * stride;
-        const c = cellIndex(view.getInt16(o, true) * 0.1, view.getInt16(o + 2, true) * 0.1);
+        const c = cellIndex(view.getInt16(o, true) * 0.1);
         let list = grid.get(c);
         if (!list) { list = []; grid.set(c, list); }
         list.push(k);

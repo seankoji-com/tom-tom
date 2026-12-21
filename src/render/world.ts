@@ -3,7 +3,7 @@
 // map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
   ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, Mesh, MeshBasicMaterial,
-  Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
+  UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markPoint, RACE_MARKS, startLine } from "../sim/boat";
@@ -92,16 +92,22 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   scene.environment = pmrem.fromScene(envScene, 0).texture;
   pmrem.dispose();
   if (riverStudy) {
-    // Bake the 7-octave procedural sky once into an HDR cubemap so main + reflection passes
+    // Bake the 7-octave procedural sky once into a cubemap so main + reflection passes
     // sample a single texture instead of running 14 FBM octaves per sky pixel every frame.
-    const skyTarget = new WebGLCubeRenderTarget(1024, {
-      type: HalfFloatType,
+    const halfFloat = renderer.extensions.has("EXT_color_buffer_half_float")
+      || (renderer.capabilities.isWebGL2 && renderer.extensions.has("EXT_color_buffer_float"));
+    const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 512 : 256, {
+      type: halfFloat ? HalfFloatType : UnsignedByteType,
       minFilter: LinearFilter,
       magFilter: LinearFilter,
       generateMipmaps: false,
+      depthBuffer: false,
+      stencilBuffer: false,
     });
     const cubeCam = new CubeCamera(1, 10000, skyTarget);
     cubeCam.update(renderer, envScene);
+    sky.geometry.dispose();
+    sky.material.dispose();
     scene.background = skyTarget.texture;
     scene.add(northSydney());
   } else {

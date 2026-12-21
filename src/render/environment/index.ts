@@ -92,21 +92,17 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   clubMesh.matrixAutoUpdate = false;
   const waterfront = new Group();
   waterfront.name = "waterfront";
-  const jettyBuilders = riverStudy ? [new MeshBuilder(), new MeshBuilder(), new MeshBuilder(), new MeshBuilder()] : [new MeshBuilder()];
-  addJetties(
-    riverStudy ? (x, z) => jettyBuilders[(x >= 0 ? 1 : 0) | (z >= 0 ? 2 : 0)] : jettyBuilders[0],
-    data, quality, riverStudy,
-  );
-  jettyBuilders.forEach((b, idx) => {
-    if (!b.triangles) return;
-    const geom = b.build();
+  const jettyBuilder = new MeshBuilder();
+  addJetties(jettyBuilder, data, quality, riverStudy);
+  if (jettyBuilder.triangles) {
+    const geom = jettyBuilder.build();
     geom.computeBoundingSphere();
     const mesh = new Mesh(geom, waterfrontMat);
-    mesh.name = idx === 0 ? "waterfront-jetties" : `waterfront-jetties-${idx}`;
-    mesh.frustumCulled = riverStudy;
+    mesh.name = "waterfront-jetties";
+    mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     waterfront.add(mesh);
-  });
+  }
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   const stats = { trees: trees.userData.trees as number, houses: houses.userData.houses as number, yachts: data.manifest.yachts.length };
   return { group, yachts, stats };

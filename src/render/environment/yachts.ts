@@ -450,11 +450,11 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
     group,
     update(time, from, camera) {
       const swayDue = from !== lastFrom || time < lastTime || time - lastTime >= 0.1;
-      const camMoved = !!camera && (
-        camera.position.distanceToSquared(lastCamPos) > 0.25 ||
-        camera.quaternion.angleTo(lastCamQuat) > 0.01
+      const camJumped = !!camera && (
+        camera.position.distanceToSquared(lastCamPos) > 25 ||
+        camera.quaternion.angleTo(lastCamQuat) > 0.25
       );
-      if (!swayDue && !camMoved) return;
+      if (!swayDue && !camJumped) return;
       if (swayDue) {
         lastTime = time;
         waveTime.value = time;

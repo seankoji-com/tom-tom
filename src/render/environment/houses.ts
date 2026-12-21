@@ -152,12 +152,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const roofGeom = hipRoof();
   const wallMat = facades ? facadeMaterial(facades, lighting) : wallMaterial(lighting, study);
   const roofMat = study ? tiledRoof() : sceneryMaterial({ tinted: true });
-  const sectors = study && quality === "high"
-    ? [0, 1, 2, 3].map((q) => chosen.filter((k) => {
-        const o = k * stride;
-        return ((view.getInt16(o, true) >= 0 ? 1 : 0) | (view.getInt16(o + 2, true) >= 0 ? 2 : 0)) === q;
-      })).filter((s) => s.length > 0)
-    : [chosen];
+  const sectors = [chosen];
 
   const matrix = new Matrix4();
   const position = new Vector3();

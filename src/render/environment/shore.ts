@@ -150,35 +150,8 @@ export function createShore(data: EnvironmentData, quality: Quality, study = fal
     const grain = grainTexture(true);
     stripMat.map = grain;
     stripMat.addEventListener("dispose", () => grain.dispose());
-    // Split shoreline quads into 4 spatial quadrants for automatic frustum culling.
-    const qPos: number[][] = [[], [], [], []];
-    const qUv: number[][] = [[], [], [], []];
-    const qCol: number[][] = [[], [], [], []];
-    const qIdx: number[][] = [[], [], [], []];
-    const qMap: Map<number, number>[] = [new Map(), new Map(), new Map(), new Map()];
-    const copyVert = (q: number, v: number) => {
-      const mapped = qMap[q].get(v);
-      if (mapped !== undefined) return mapped;
-      const next = qPos[q].length / 3;
-      qMap[q].set(v, next);
-      qPos[q].push(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]);
-      qUv[q].push(shoreUV[v * 2], shoreUV[v * 2 + 1]);
-      qCol[q].push(colours[v * 3], colours[v * 3 + 1], colours[v * 3 + 2]);
-      return next;
-    };
-    for (let i = 0; i < indices.length; i += 3) {
-      const v0 = indices[i], v1 = indices[i + 1], v2 = indices[i + 2];
-      const cx = (positions[v0 * 3] + positions[v1 * 3] + positions[v2 * 3]) / 3;
-      const cz = -(positions[v0 * 3 + 2] + positions[v1 * 3 + 2] + positions[v2 * 3 + 2]) / 3;
-      const q = (cx >= 0 ? 1 : 0) | (cz >= 0 ? 2 : 0);
-      qIdx[q].push(copyVert(q, v0), copyVert(q, v1), copyVert(q, v2));
-    }
-    for (let q = 0; q < 4; q++) {
-      if (qIdx[q].length) buildStrip(qPos[q], qUv[q], qCol[q], qIdx[q], stripMat, q === 0 ? "shore-strip" : `shore-strip-${q}`, true);
-    }
-  } else {
-    buildStrip(positions, shoreUV, colours, indices, stripMat, "shore-strip", false);
   }
+  buildStrip(positions, shoreUV, colours, indices, stripMat, "shore-strip", false);
 
   // Loose sandstone along the rock shelves.
   const rockGeom = lump(quality === "high" && !study ? 1 : 0, 4, 0.34);
@@ -187,9 +160,7 @@ export function createShore(data: EnvironmentData, quality: Quality, study = fal
   const matrix = new Matrix4();
   const turn = new Quaternion();
   const axis = new Vector3(0, 1, 0);
-  const rockGroups = study
-    ? [0, 1, 2, 3].map((q) => boulders.filter((b) => ((b.x >= 0 ? 1 : 0) | (b.z >= 0 ? 2 : 0)) === q)).filter((g) => g.length > 0)
-    : [boulders];
+  const rockGroups = [boulders];
   const rockContainer = new Group();
   rockContainer.name = "shore-boulders";
   rockGroups.forEach((sector, sIdx) => {

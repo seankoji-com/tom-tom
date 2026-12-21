@@ -166,7 +166,8 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
   const farSkip = (x: number, z: number) => data.near.contains(x, z, farCell);
   const farLower = (x: number, z: number) => (data.near.contains(x, z, -farCell) ? 5 : 0);
   if (study) {
-    // Partition near and far terrain into 4x4 frustum-culled tiles so off-screen banks are skipped.
+    // Partition near and far terrain into 2x2 frustum-culled quadrants so off-screen banks
+    // are skipped without inflating draw calls on overview cameras.
     const addTiled = (
       grid: HeightGrid, step: number, tiles: number, prefix: string,
       colourAt: (i: number, j: number, height: number, out: Color) => void,
@@ -191,8 +192,14 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
         }
       }
     };
-    addTiled(data.near, 2, 4, "terrain", nearColour, () => false, () => 0);
-    addTiled(data.far, 2, 4, "terrain-far", farColour, farSkip, farLower);
+    addTiled(data.near, 2, 2, "terrain", nearColour, () => false, () => 0);
+    const far = gridMesh(data.far, 2, farColour, farSkip, farLower)!;
+    const farMesh = new Mesh(far, material);
+    farMesh.name = "terrain-far";
+    farMesh.matrixAutoUpdate = false;
+    farMesh.updateMatrix();
+    farMesh.frustumCulled = false;
+    group.add(farMesh);
   } else {
     const near = gridMesh(data.near, quality === "high" ? 1 : 2, nearColour, () => false, () => 0)!;
     const far = gridMesh(data.far, 1, farColour, farSkip, farLower)!;
