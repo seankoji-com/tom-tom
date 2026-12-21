@@ -59,7 +59,10 @@ export class SheetLoop {
     this.reached = false;
     if (moved) this.settled = false;
     if (target === null) return this.dir = 0;
-    if (this.settled) return this.dir = 0;
+    if (this.settled) {
+      this.reached = true;
+      return this.dir = 0;
+    }
     // Hard in or right out: keep pulling until the sim's own end stops the sheet.
     if (target <= 0) return this.dir = sheet > 0 ? -1 : 0;
     if (target >= 1) return this.dir = sheet < 1 ? 1 : 0;

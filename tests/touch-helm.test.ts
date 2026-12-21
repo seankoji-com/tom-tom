@@ -225,6 +225,14 @@ describe("touch mainsheet", () => {
     for (let i = 0; i < 30; i++) r.frame(6);
     expect(r.keys.held.size).toBe(0);
     expect(r.log.filter((e) => e.type === "down").length).toBe(1);
+    // Let go and grab again: the rope cleated where the sheet stopped, so the next grab starts from there.
+    r.helm.releaseRope(1, 2000);
+    r.frame(6);
+    expect(r.helm.ropeGoal).toBeNull();
+    r.helm.grabRope(1, 100, 2100, r.race);
+    r.helm.moveRope(1, 95, 2600); // the same small ease, again
+    for (let i = 0; i < 30; i++) r.frame(6);
+    expect(r.race.boat.sheet).toBeGreaterThan(0.05);
     // A deliberate pull still hauls.
     r.helm.moveRope(1, 140, 900);
     for (let i = 0; i < 30; i++) r.frame(6);
