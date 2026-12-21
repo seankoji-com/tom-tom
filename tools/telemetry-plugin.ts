@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
 const SAFE_ID = /^[a-zA-Z0-9._-]{1,96}$/;
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -53,11 +54,12 @@ export function telemetryPlugin(): Plugin {
 
   return {
     name: "tom-tom-telemetry",
-    config(userConfig) {
+    config(userConfig, { command }) {
       rootDir = resolve(userConfig.root ?? ".");
       return {
         define: {
-          __TELEMETRY_AUTO__: JSON.stringify(process.env.TOMTOM_TELEMETRY === "1"),
+          // Never bake telemetry auto-start into production builds even if TOMTOM_TELEMETRY=1 is exported.
+          __TELEMETRY_AUTO__: JSON.stringify(command === "serve" && process.env.TOMTOM_TELEMETRY === "1"),
         },
       };
     },
@@ -70,6 +72,17 @@ export function telemetryPlugin(): Plugin {
         const rawUrl = req.url ?? "";
         const urlPath = rawUrl.split("?")[0];
         if (!urlPath.startsWith("/__telemetry/")) return next();
+
+        if (req.method === "POST") {
+          const origin = req.headers.origin;
+          if (origin && !LOCAL_ORIGIN.test(origin)) {
+            return sendJson(res, 403, { error: "Cross-origin telemetry write forbidden" });
+          }
+          const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+          if (!contentType.startsWith("application/json")) {
+            return sendJson(res, 415, { error: "Expected application/json" });
+          }
+        }
 
         try {
           if (req.method === "POST" && urlPath === "/__telemetry/session") {

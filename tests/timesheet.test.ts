@@ -66,6 +66,8 @@ describe("race time sheet", () => {
     expect(courseName(sprintCourse(1))).toBe("Sprint");
     expect(courseName(sprintCourse(3))).toBe("Sprint ×3");
     expect(courseName(RIVER_COURSE)).toBe("Full river");
+    expect(courseName({ ...RIVER_COURSE, id: "river-long" })).toBe("Full river");
+    expect(RIVER_COURSE.id).toBe("river-long-2");
     expect(courseName(lapCourse(2))).toBe("River laps");
     expect(courseName(lapCourse(2), true)).toBe("Club course");
   });

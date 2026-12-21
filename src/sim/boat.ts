@@ -124,7 +124,7 @@ export const NORTH_MARK = riverMark("north mark", -110, 65, 77);
  * About 800 m (~2× the club course). Every kind of powerboat crosses it, and the whole club fleet races it.
  */
 export const RIVER_COURSE: Course = {
-  id: "river-long", laps: 2, allTraffic: true, fullFleet: true,
+  id: "river-long-2", laps: 2, allTraffic: true, fullFleet: true,
   marks: [TOP_MARK, REACH_MARK, BOTTOM_MARK, SOUTH_MARK, UPRIVER_MARK, NORTH_MARK],
 };
 /**

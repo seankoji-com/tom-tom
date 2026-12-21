@@ -77,7 +77,7 @@ describe("baked river", () => {
   });
 
   it("keeps the rowing circuit on water and clear of the marks", () => {
-    const marks = RACE_MARKS.map(markPoint);
+    const marks = [...RACE_MARKS, ...RIVER_COURSE.marks].map(markPoint);
     for (let t = 0; t < 158; t++) {
       const { x, z } = rowingPose(t, 1);
       for (const mark of marks) expect(Math.hypot(x - mark.x, z - mark.z)).toBeGreaterThan(25);

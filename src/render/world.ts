@@ -3,7 +3,7 @@
 // map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
   ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, Mesh, MeshBasicMaterial,
-  PCFSoftShadowMap, UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
+  UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { coursePoint, markPoint, RACE_MARKS, RIVER_COURSE, startLine } from "../sim/boat";
@@ -30,7 +30,6 @@ export function configureRenderer(renderer: WebGLRenderer, quality: Quality, pix
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.55;
   renderer.shadowMap.enabled = quality === "high";
-  renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.setPixelRatio(pixelRatio ?? Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1));
 }
 
@@ -134,6 +133,7 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const range = 18;
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 200 });
   sun.shadow.bias = -0.0003;
+  sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
 
   const environment = createEnvironment(scene, quality, lighting, riverStudy);

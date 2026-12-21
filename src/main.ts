@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Object3D, Points, Quaternion, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -175,27 +175,8 @@ if (qualityButton) {
 }
 
 function precompileScene() {
-  if (typeof renderer.compileAsync !== "function") return;
-  // Temporarily reveal hidden scene objects (powerboats, quads, marks, ribbons, gulls, fish,
-  // rivals) and give empty dynamic particle buffers 1 vertex so WebGL/Metal compiles every shader
-  // pipeline while docked rather than stalling mid-race on first sight.
-  const restoredVis: Object3D[] = [];
-  const restoredPoints: { pts: Points; count: number }[] = [];
-  world.scene.traverse((obj) => {
-    if (!obj.visible) {
-      restoredVis.push(obj);
-      obj.visible = true;
-    }
-    if (obj instanceof Points && obj.geometry.drawRange.count === 0) {
-      restoredPoints.push({ pts: obj, count: 0 });
-      obj.geometry.setDrawRange(0, 1);
-    }
-  });
-  try {
+  if (typeof renderer.compileAsync === "function") {
     void renderer.compileAsync(world.scene, chase.camera).catch(() => {});
-  } finally {
-    for (const obj of restoredVis) obj.visible = false;
-    for (const { pts, count } of restoredPoints) pts.geometry.setDrawRange(0, count);
   }
 }
 
