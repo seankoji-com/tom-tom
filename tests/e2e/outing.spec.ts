@@ -13,8 +13,10 @@ test("Flash and the fleet sail two-up only on Easy", async ({ page }, info) => {
     }, assistance === "fun");
     for (const direction of ["up", "down"]) {
       await expect(page.locator("#pads-weight ." + direction)).toBeHidden();
-      await expect(page.locator("#pads-helm ." + direction)).toBeVisible({ visible: assistance !== "fun" });
     }
+    // On Easy the crew trims, so there is no mainsheet to haul; the tiller stays.
+    await expect(page.locator("#rope")).toBeVisible({ visible: assistance !== "fun" });
+    await expect(page.locator("#tiller")).toBeVisible();
     if (assistance === "fun") await expect(page.locator(".mainsheet")).toBeHidden();
     if (assistance === "fun") await page.screenshot({ path: ".artifacts/screens/flash-" + info.project.name + ".png" });
   }

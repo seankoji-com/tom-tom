@@ -354,8 +354,9 @@ export function syncHud(
   if (byId("controls").dataset.lit !== key) {
     byId("controls").dataset.lit = key;
     const symbol = ({ ArrowRight: "→", ArrowLeft: "←", ArrowDown: "↓", ArrowUp: "↑", c: "Space" } as Record<string,string>)[key] ?? key.toUpperCase();
-    for (const node of document.querySelectorAll<HTMLElement>("kbd,.pad"))
-      node.classList.toggle("lit", !!key && (node.dataset.key === key || node.textContent === symbol));
+    // The touch tiller and rope each stand for several keys.
+    for (const node of document.querySelectorAll<HTMLElement>("kbd,.pad,[data-keys]"))
+      node.classList.toggle("lit", !!key && (node.dataset.key === key || node.textContent === symbol || !!node.dataset.keys?.split(" ").includes(key)));
   }
   const message = byId("message");
   if (!challenge) tip = capsizeTip(tip);

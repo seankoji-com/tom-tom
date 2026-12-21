@@ -3,6 +3,7 @@ import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
+import { bindTouchHelm } from "./touch-helm";
 import { sailingOptions } from "./sailing-options";
 import { Playback } from "./replay/playback";
 import { brief } from "./briefing";
@@ -425,7 +426,7 @@ const inputSink: InputSink = {
   },
 };
 bindKeyboard(inputSink);
-bindTouch(inputSink, params.get("touch") === "1");
+const touch = bindTouch(inputSink, params.get("touch") === "1");
 ladder = bindLadder({
   player: () => selected,
   docked: () => docked,
@@ -451,12 +452,17 @@ ladder = bindLadder({
 });
 const couch = bindCouch();
 bindClubhouse();
-bindGamepad({
+/** Inputs that hold the rudder at an angle (a stick, the touch tiller) let go of a key without centring the rudder. */
+const analogueSink: InputSink = {
   ...inputSink,
   push: event => inputSink.push(event.type === "up" ? { ...event, analogue: true } : event),
-}, displayedRace, pause, () =>
+};
+/** A race or lesson is being sailed, with no menu, pause or replay in the way. */
+const helmActive = () =>
   !docked && !optionsPanel.open && !ladder.menu && !review.state &&
-  (ladder.run ? ladder.run.stars === null : !replaying && race.mode === "sailing" && !race.boat.finished));
+  (ladder.run ? ladder.run.stars === null : !replaying && race.mode === "sailing" && !race.boat.finished);
+bindGamepad(analogueSink, displayedRace, pause, helmActive);
+if (touch) bindTouchHelm(analogueSink, displayedRace, helmActive);
 
 /**
  * Coach lessons can be watched from above (heading and wind) or close behind (boom and sailor). Each step

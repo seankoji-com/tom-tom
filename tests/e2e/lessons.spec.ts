@@ -178,7 +178,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.goto("/?quality=" + quality + "&touch=1");
       await page.waitForFunction(() => window.__tomtom?.frames() > 0);
       const layout = () => page.evaluate(() => {
-        const selectors = ["#view-toggle", "#lab", "#balance", "#predict", "#pads-wind", "#pads-helm", "#pads-weight", "#windclock",
+        const selectors = ["#view-toggle", "#lab", "#balance", "#predict", "#pads-wind", "#tiller", "#rope", "#pads-weight", "#windclock",
           "#message", "#bearing", "#top .card:has(#race-place)", "#speed-card", "#pause"];
         return selectors.flatMap(id => {
           const el = document.querySelector<HTMLElement>(id);
@@ -227,7 +227,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await page.locator('[data-lesson="tack-lesson"]').click();
       await page.getByRole("button", { name: "Guided" }).click();
       await expect(page.locator("#race-stage")).toHaveText("Into the wind");
-      await fits("tack", ["#view-toggle", "#pads-helm", "#pads-weight", "#message"]);
+      await fits("tack", ["#view-toggle", "#tiller", "#rope", "#pads-weight", "#message"]);
       await shot("tack-close");
       await page.locator("#view-toggle").tap();
       await expect(page.locator("#view-toggle")).toHaveAttribute("aria-pressed", "true");
