@@ -59,7 +59,8 @@ export function createWakeMask(quality: Quality) {
         const z = (-point.z - origin.y) * scale;
         if (x < -40 || x > size + 40 || z < -40 || z > size + 40) continue;
         const heading = Math.atan2(-point.direction.z, point.direction.x);
-        const energy = Math.min(1, point.power / 2.6);
+        // Even a slow boat leaves a trail that shows.
+        const energy = Math.min(1, point.power / 2.6) ** 0.7;
         const fade = (1 - age / WAKE_LIFE) ** 1.25 * energy;
         // For each shed crest, spread the two arms at about 19° to the track.
         const spread = 0.20 + age * point.power * 0.34;

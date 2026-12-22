@@ -7,8 +7,8 @@ import { trailWake, type Boat } from "./sim/boat";
 import { unit } from "./sim/math";
 import { TICK, type RaceState } from "./sim/race";
 
-/** Metres per second: a drift, not a race. */
-export const CRUISE_SPEED = 1;
+/** Metres per second: nearly 3 knots, an easy sail that still leaves a wake. */
+export const CRUISE_SPEED = 1.4;
 /** She sails from this far short of where she was settled to this far past it, metres. */
 export const CRUISE_REACH = 145;
 /** Seconds before the end of the stretch at which `ending` turns true, so the picture can be faded out. */

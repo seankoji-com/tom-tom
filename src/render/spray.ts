@@ -3,6 +3,7 @@ import type { Boat } from "../sim/boat";
 import { radians } from "../sim/math";
 import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
 import type { WaterFrame, WaterView } from "./water";
+import { bowWave } from "./water/hull-wave";
 import type { Slap } from "./water/slap";
 
 interface Droplet {
@@ -75,10 +76,11 @@ export function createSpray(
     const heading = radians(boat.heading);
     const forwardX = Math.sin(heading);
     const forwardZ = -Math.cos(heading);
-    const reach = splash ? 0.08 : 1.12;
+    const reach = splash ? 0.08 : 0.9;
     const x = boat.x + forwardX * reach;
     const z = -boat.z + forwardZ * reach;
-    const height = heightAt(x, -z, time);
+    // Drops leave the crest of the bow wave, not the water it has risen from.
+    const height = heightAt(x, -z, time) + (splash ? 0 : bowWave(boat.speed));
     const lowSide = Math.sign(boat.heel) || 1;
     for (let i = 0; i < count && droplets.length < capacity; i++) {
       const side = splash || Math.random() < 0.63 ? lowSide : -lowSide;
