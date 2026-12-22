@@ -1,5 +1,6 @@
 import { washGLSL } from "./wash";
 import { gustGlsl } from "../../sim/gusts";
+import { SLAP_PATCHES } from "./slap";
 import { WAKE_SPAN } from "./wake";
 
 export const waterFragment = /* glsl */ `
@@ -33,24 +34,13 @@ export const waterFragment = /* glsl */ `
   uniform vec3 bankReflection;
   varying vec3 vWaterPosition;
   varying vec3 vWaterNormal;
+  varying float vFold;
+  // The player's hull: middle and bow direction (scene x, z); then the water's level there, her speed 0-1, and 1 when afloat.
+  uniform vec4 hull;
+  uniform vec4 hullWash;
+  // Waves that have broken on her: place, strength, radius.
+  uniform vec4 slaps[${SLAP_PATCHES}];
   #include <fog_pars_fragment>
-
-  // Sparse, asymmetric streaks with a broad breaking head and a thinner tail.
-  // UV and filter width are computed in uniform control flow before any distance guard.
-  float crestFoam(vec2 uv, float aa, float grain, float distanceToEye, float breeze) {
-    vec2 cell = floor(uv);
-    float seed = rand(cell);
-    vec2 p = fract(uv) - vec2(
-      0.27 + 0.12 * rand(cell + 19.3),
-      0.24 + 0.52 * rand(cell + 5.8));
-    float tail = smoothstep(-0.10, 0.02, p.x) * (1.0 - smoothstep(0.08, 0.54, p.x));
-    float width = mix(0.145, 0.052, smoothstep(0.0, 0.48, p.x));
-    float ribbon = (1.0 - smoothstep(width * 0.28, width + aa, abs(p.y))) * tail;
-    float crest = smoothstep(0.005, 0.070, vWaterPosition.y + (grain - 0.5) * 0.020);
-    // Beaufort 3 on a sheltered river: only the occasional crest breaks.
-    return ribbon * smoothstep(0.74, 0.90, seed) * crest * smoothstep(0.15, 0.69, grain)
-      * (1.0 - smoothstep(23.0, 74.0, distanceToEye)) * min(breeze, 1.0);
-  }
 
   void main() {
     vec2 p = vWaterPosition.xz;
@@ -95,8 +85,6 @@ export const waterFragment = /* glsl */ `
       vec2 fineUv = (windPoint - drift * 0.93).yx * vec2(1.87, 1.26);
       vec2 fineDx = dFdx(fineUv), fineDy = dFdy(fineUv);
     #endif
-    vec2 foamUv = (windPoint - vec2(time * 0.58 * windStrength, 0.0)) / vec2(2.75, 0.91);
-    float foamAa = min(0.12, fwidth(foamUv.y) * 0.7);
     vec2 ripple = detail.rg * 2.0 - 1.0;
     if (distanceToEye < 110.0) {
       vec2 chop = textureGrad(rippleMap, chopUv, chopDx, chopDy).rg * 2.0 - 1.0;
@@ -117,6 +105,24 @@ export const waterFragment = /* glsl */ `
       microSlope = microSlope * 1.38 + (wind * farChop.x + crosswind * farChop.y)
         * 0.72 * breeze * smoothstep(6.0, 34.0, distanceToEye);
     #endif
+    // Around the hull: how far off its side this water is, and the ripples it throws back.
+    vec2 fromHull = p - hull.xy;
+    float hullOff = 100.0;
+    if (hullWash.z > 0.0 && dot(fromHull, fromHull) < 6.5) {
+      vec2 local = vec2(dot(fromHull, hull.zw), dot(fromHull, vec2(-hull.w, hull.z)));
+      // The waterline as a rounded box, a little narrower forward.
+      vec2 outside = abs(local) - vec2(0.86, 0.27 - 0.05 * local.x);
+      vec2 clear = max(outside, 0.0);
+      float reach = length(clear);
+      hullOff = reach + min(max(outside.x, outside.y), 0.0) - 0.25;
+      if (reach > 0.0) {
+        vec2 away = clear * sign(local) / reach;
+        vec2 awayWorld = away.x * hull.zw + away.y * vec2(-hull.w, hull.z);
+        float ring = max(hullOff, 0.0);
+        microSlope += awayWorld * cos(ring * 17.0 - time * 7.5 + detail.a * 2.5)
+          * (0.17 + 0.16 * hullWash.y) * exp(-ring * 1.7) * (1.0 - smoothstep(0.6, 1.2, ring));
+      }
+    }
     vec3 normal = normalize(vWaterNormal - vec3(microSlope.x, 0.0, microSlope.y));
     float facing = clamp(dot(normal, view), 0.0, 1.0);
     float fresnel = F_Schlick(0.0204, 1.0, facing);
@@ -171,7 +177,30 @@ export const waterFragment = /* glsl */ `
     #endif
     colour = colour * mix(0.68, 1.0, shadow) + vec3(1.0, 0.86, 0.64) * glitter * shadow;
 
-    float cap = distanceToEye < 75.0 ? crestFoam(foamUv, foamAa, detail.b, distanceToEye, breeze) : 0.0;
+    float cap = 0.0;
+    // Crests that have bunched up tight enough spill down their faces, torn along the ripples. On a sheltered river in
+    // a fresh breeze that is only the occasional one, in some places more than others.
+    if (vFold > 0.15 && distanceToEye < 64.0) {
+      float spill = smoothstep(0.28, 0.52, vFold + 0.10 * (breeze - 1.0) + 0.34 * (patchField - 0.5));
+      cap = spill * smoothstep(0.44, 0.70, detail.b + 0.20 * spill) * min(breeze, 1.0) * (1.0 - distanceToEye / 64.0);
+    }
+    // Water breaking on the player's hull: a broken line of foam along it, wider and whiter where a wave climbs the
+    // side, streaming aft as she sails; and the patches left by waves that burst on her.
+    float hullFoam = 0.0;
+    if (hullOff < 1.2) {
+      // Bubbles: the breakup noise again, finer.
+      float froth = 0.55 * detail.b + 0.45 * textureLod(rippleMap, p.yx * 2.7, log2(max(1.0, distanceToEye * 0.5))).b;
+      float climb = smoothstep(0.0, 0.07, vWaterPosition.y - hullWash.x);
+      float width = 0.05 + 0.07 * hullWash.y + 0.17 * climb;
+      float lap = (1.0 - smoothstep(0.0, width, hullOff)) * (0.42 + 0.30 * hullWash.y + 0.55 * climb);
+      hullFoam = lap * smoothstep(0.60 - 0.36 * lap, 0.74 - 0.30 * lap, froth + 0.08 * ripple.x);
+      for (int i = 0; i < ${SLAP_PATCHES}; ++i) {
+        vec4 slap = slaps[i];
+        if (slap.z <= 0.0) continue;
+        float fill = slap.z * (1.0 - smoothstep(0.35 * slap.w, slap.w, distance(p, slap.xy)));
+        hullFoam += fill * smoothstep(0.62 - 0.42 * fill, 0.77 - 0.34 * fill, froth + 0.07 * ripple.y);
+      }
+    }
     // Gentle animated water-edge foam lapping along the sandstone banks and jetties.
     float shoreLap = 0.0;
     if (offshore < 2.6 && distanceToEye < 160.0) {
@@ -188,8 +217,8 @@ export const waterFragment = /* glsl */ `
       wake += (smoothstep(0.38, 0.95, wash.x) + wash.y) * mix(0.28, 1.48, detail.b);
     }
     // Aerated turquoise bubble trail beneath the white foam edge of boat wakes.
-    colour = mix(colour, vec3(0.22, 0.54, 0.56), smoothstep(0.05, 0.42, wake) * 0.42);
-    colour = mix(colour, vec3(0.92, 0.99, 0.97), clamp(cap * 0.82 + shoreLap + wake, 0.0, 0.94));
+    colour = mix(colour, vec3(0.22, 0.54, 0.56), smoothstep(0.05, 0.42, wake + hullFoam * 0.6 + cap * 0.4) * 0.42);
+    colour = mix(colour, vec3(0.92, 0.99, 0.97) * mix(0.72, 1.0, shadow), clamp(cap * 0.82 + shoreLap + wake + hullFoam, 0.0, 0.94));
     #ifdef RIVER_MIRROR
       colour = mix(colour, horizon, smoothstep(130.0, 370.0, distanceToEye));
     #else

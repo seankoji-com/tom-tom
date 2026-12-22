@@ -9,16 +9,17 @@
 // rotation in the boat's frame and its local rotation is that with the parent's taken off.
 // The trunk is placed from ./sailor-pose.ts; arms and legs are two-bone reaches (./sailor-ik.ts)
 // to the tiller extension, the mainsheet, the cockpit floor and the hiking strap.
-import { Quaternion, Vector3, type Object3D } from "three";
+import { Euler, Quaternion, Vector3, type Object3D } from "three";
 import { boomAngle, raceTarget, resetHeading, tackForWind, type Boat } from "../../sim/boat";
 import { bearingTo, difference, radians } from "../../sim/math";
 import { TICK, TICK_RATE } from "../../sim/race";
 import { boarding, climbing, splashdown } from "../../sim/wash";
 import { ease, EXTENSION_LEN, lerp, smoothstep } from "./dims";
 import { aimRotation, lookRotation, solveTwoBone, uprightRotation } from "./sailor-ik";
+import type { SwayPose } from "./sailor-sway";
 import {
   boomDistance, boomSideSoon, boomSweepThreat, boomThreatAhead, capsizeProgress, capsizeRoll, glance, glare, headCeiling, HELM_CROSSING,
-  inWater, rightHandSteers, seatPose, SEATED_WEIGHT,
+  inWater, lookAround, rightHandSteers, seatPose, SEATED_WEIGHT,
   type Cockpit, type SeatInput, type SeatPose,
 } from "./sailor-pose";
 
@@ -150,6 +151,7 @@ const q2 = new Quaternion();
 const qIdeal = new Quaternion();
 const handRotation = new Quaternion();
 const palms = [new Vector3(), new Vector3()];
+const swayTurn = new Euler();
 // Seats, likewise: the one sat in this tick, and the two compared in pacing the weight (see pacedWeight).
 const seatInput: SeatInput = { weight: 0, fore: 0, windward: 1 };
 const seatNow = {} as SeatPose;
@@ -220,6 +222,11 @@ export class SailorRig {
   private readonly aimHips = new Vector3();
   /** How far the change of hands has gone for the lines: 0 the left hand has the extension, 1 the right. */
   private handsMix = 1;
+  /** Whether the pose drawn has a sway laid over it, and where the tick itself put the hands and the cap. */
+  private swayed = false;
+  private readonly stillTiller = new Vector3();
+  private readonly stillSheet = new Vector3();
+  private readonly stillHead = new Vector3();
   private weight = 0;
   private duck = 0;
   private duckWanted = 0;
@@ -468,7 +475,11 @@ export class SailorRig {
     else if (what === "mark" && !boat.finished) {
       const bearing = radians(difference(bearingTo(boat.x, boat.z, raceTarget(boat)), boat.heading));
       lookWanted.set(Math.sin(bearing), -0.04, -Math.cos(bearing));
-    } else lookWanted.set(sin * 0.25, 0.02, -1);
+    } else {
+      const around = lookAround(time + this.phase * 1.7);
+      if (around) lookWanted.copy(facing).applyAxisAngle(Y, around.turn).setY(around.lift);
+      else lookWanted.set(sin * 0.25, 0.02, -1);
+    }
     if (cross) {
       const angle = cross.bearing + cross.shake;
       lookWanted.normalize().lerp(v1.set(Math.sin(angle), -0.12, -Math.cos(angle)), cross.weight);
@@ -1175,12 +1186,83 @@ export class SailorRig {
 
     this.writePose(pelvis);
     this.started = true;
+    this.swayed = false;
     this.state.seat = seat.seat;
     this.state.hike = seat.hike;
     this.state.duck = duck;
     this.state.swim = swim;
     this.state.rightSteers = this.swap;
     this.state.x = hips.x;
+  }
+
+  /**
+   * Lays the body's own movement (./sailor-sway.ts) over the pose of the last tick, for the frame being drawn: the
+   * trunk leans from the hips, the head less, and the arms are solved again to hands that stay with what they hold.
+   * It starts from the tick's pose every time and nothing in `step` reads it, so poses still depend on ticks alone.
+   * @param tillerTip end of the tiller, which the steering hand stays within the extension's length of
+   */
+  sway(sway: SwayPose, tillerTip: Vector3) {
+    if (!this.started || !this.cockpit) return;
+    if (!this.swayed) {
+      this.swayed = true;
+      this.stillTiller.copy(this.tillerHand);
+      this.stillSheet.copy(this.sheetHand);
+      this.stillHead.copy(this.headTop);
+    }
+    // Not under the boom, where the head has no room, nor on the way in or out of the water.
+    const room = smoothstep(BOOM_OVERHEAD + 0.02, 0.5, boomDistance(this.stillHead.x, this.stillHead.z, this.lastBoom, this.cockpit));
+    const much = room * (1 - smoothstep(0, 0.4, this.duck)) * (1 - smoothstep(0, 0.1, this.swim)) * smoothstep(0.6, 1, this.state.seat);
+    for (let i = 0; i < this.bones.length; i++) {
+      this.q[i].copy(this.shownQ[i]);
+      this.p[i].copy(this.shownP[i]);
+    }
+    const lean = (name: string, part: number, side: number, fore: number, twist: number) => {
+      const i = this.joint(name);
+      const parent = this.parent[i];
+      swayTurn.set(fore * part, twist * part, side * part);
+      this.q[i].premultiply(q1.setFromEuler(swayTurn));
+      this.p[i].copy(this.offset[i]).applyQuaternion(this.q[parent]).add(this.p[parent]);
+      return i;
+    };
+    const side = sway.side * much, fore = sway.fore * much, twist = sway.twist * much;
+    lean("spine_01", 0.4, side, fore, twist);
+    lean("spine_02", 0.72, side, fore, twist);
+    const chest = lean("chest", 1, side, fore, twist);
+    lean("neck", 0.6, sway.headSide * much, sway.headFore * much, twist);
+    const head = lean("head", 1, sway.headSide * much, sway.headFore * much, 0.5 * twist);
+    this.headTop.copy(this.capTop).applyQuaternion(this.q[head]).add(this.p[head]);
+    left.set(1, 0, 0).applyQuaternion(this.q[chest]);
+    chestForward.set(0, 0, 1).applyQuaternion(this.q[chest]);
+
+    for (let i = 0; i < 2; i++) {
+      const arm = this.arms[i];
+      lean("clavicle" + SIDES[i], 1, side, fore, twist);
+      const clavicle = this.joint("clavicle" + SIDES[i]);
+      const shoulder = this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
+      const moved = v3.copy(shoulder).sub(this.shownP[arm.root]);
+      const tip = this.shownP[arm.tip];
+      const steers = this.crew ? 0 : i === 1 ? this.handsMix : 1 - this.handsMix;
+      // The hand on the sheet goes along with the body; the hand on the tiller mostly stays with the tiller.
+      handTarget.copy(tip).addScaledVector(moved, lerp(0.35, 0.12, steers));
+      const free = much * (1 - steers) * (this.crew && i === 1 ? 0.7 : 1);
+      handTarget.addScaledVector(Y, sway.handUp * free).addScaledVector(chestForward, -sway.handIn * free);
+      // The elbow keeps the side it had, wandering a little. The carried direction settles it for a straight arm.
+      alongArm.copy(tip).sub(this.shownP[arm.root]).normalize();
+      pole.copy(this.shownP[arm.middle]).sub(this.shownP[arm.root]);
+      pole.addScaledVector(alongArm, -pole.dot(alongArm));
+      pole.addScaledVector(v1.copy(this.elbowWas[i]).applyQuaternion(this.q[chest]), 0.01);
+      pole.addScaledVector(left, (i === 0 ? 1 : -1) * 0.018 * sway.elbows * much);
+      this.reach(arm, handTarget);
+      palms[i].copy(this.p[arm.tip]).sub(tip);
+    }
+    // What the hands hold goes with them: the lines and the extension are drawn to these.
+    const mix = this.crew ? 1 : this.handsMix;
+    this.tillerHand.copy(this.stillTiller).add(v1.copy(palms[0]).lerp(palms[1], mix));
+    this.sheetHand.copy(this.stillSheet).add(v1.copy(palms[1]).lerp(palms[0], mix));
+    if (!this.crew && this.tillerHand.distanceTo(tillerTip) > EXTENSION_LEN) {
+      this.tillerHand.sub(tillerTip).setLength(EXTENSION_LEN).add(tillerTip);
+    }
+    this.writePose(this.joint("pelvis"));
   }
 
   /** Seated astride the rescue boat's jockey seat, hands on the wheel. */

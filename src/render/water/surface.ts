@@ -1,6 +1,6 @@
 import { washGLSL } from "./wash";
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
-import { radians } from "../../sim/math";
+import { radians, unit } from "../../sim/math";
 import { windToward, type Quality } from "../frame";
 
 // Wavelength (m), amplitude (m), propagation offset (degrees), initial phase.
@@ -53,6 +53,11 @@ export function createWaterGrid(quality: Quality, study = false) {
   return geometry;
 }
 
+const HULL_HALF_LENGTH = 0.9;
+const HULL_HALF_BEAM = 0.5;
+/** A wave's slope along a hull from one end to the other: `k` waves per metre that way, over 2π. */
+const across = (k: number, half: number) => Math.sin(k * half) / half;
+
 export function createChop(quality: Quality, _study = false) {
   const waves = CHOP.slice(0, quality === "high" ? 8 : 4);
   const vectors = waves.map(() => new Vector4());
@@ -103,13 +108,37 @@ export function createChop(quality: Quality, _study = false) {
         offsetZ += wave.y * offset;
         height += amplitude * Math.sin(angle);
       }
-      px = x - offsetX;
-      pz = -z - offsetZ;
+      const nextX = x - offsetX;
+      const nextZ = -z - offsetZ;
+      // Within a millimetre of settled: another round would not move the surface to see.
+      const settled = Math.abs(nextX - px) + Math.abs(nextZ - pz) < 1e-3;
+      px = nextX;
+      pz = nextZ;
+      if (settled) break;
     }
     return height;
   }
 
-  return { vectors, phases, wind, centre, setWind, heightAt };
+  /**
+   * Slope of the water under a hull at a sim-space point and heading, up toward the bow and up toward starboard.
+   * Worked out from the waves themselves in one pass. Waves shorter than the hull pass under it without tipping it.
+   */
+  function slopeAt(x: number, z: number, heading: number, time: number, out = { fore: 0, side: 0 }) {
+    const { x: ahead, z: north } = unit(heading);
+    out.fore = out.side = 0;
+    for (let i = 0; i < vectors.length; i++) {
+      const wave = vectors[i];
+      const rise = wave.z * Math.cos(wave.x * x - wave.y * z - wave.w * time + phases[i]);
+      // Scene −z is north; starboard of a heading (x, z) is (z, −x).
+      const fore = wave.x * ahead - wave.y * north;
+      const side = wave.x * north + wave.y * ahead;
+      out.fore += rise * across(fore, HULL_HALF_LENGTH);
+      out.side += rise * across(side, HULL_HALF_BEAM);
+    }
+    return out;
+  }
+
+  return { vectors, phases, wind, centre, setWind, heightAt, slopeAt };
 }
 
 export const waveVertex = /* glsl */ `
@@ -122,6 +151,7 @@ export const waveVertex = /* glsl */ `
   uniform float time;
   varying vec3 vWaterPosition;
   varying vec3 vWaterNormal;
+  varying float vFold;
 
   void main() {
     vec2 point = position.xz + floor(cameraPosition.xz / GRID_STEP + 0.5) * GRID_STEP;
@@ -148,6 +178,8 @@ export const waveVertex = /* glsl */ `
       tangent -= pinch * mat2(direction * direction.x, direction * direction.y);
       height += amplitude * s;
     }
+    // How far the crests have bunched the surface together: 0 flat, toward 1 as a wave is about to break.
+    vFold = FOLD_GAIN * (1.0 - (tangent[0].x * tangent[1].y - tangent[0].y * tangent[1].x));
     vec3 across = vec3(tangent[0].x, slope.x, tangent[0].y);
     vec3 along = vec3(tangent[1].x, slope.y, tangent[1].y);
     vWaterNormal = cross(along, across);

@@ -55,6 +55,7 @@ import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
 import { adaptForNativeApp } from "./native-app";
+import { createCruise } from "./cruise";
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -211,6 +212,9 @@ let selected = savedBoat();
 // Settle the sail and helm on a reach without advancing the player's race.
 const showcase = createRace({ assistance: "fun", freeWind: 11 });
 for (let i = 0; i < 120; i++) stepRace(showcase);
+/** Then she sails slowly down the river for as long as the home screen is up. */
+const cruise = createCruise(showcase);
+let cruiseClock = 0;
 let race: RaceState = createRace({ player: liveryKey(selected) });
 const views: BoatView[] = [];
 /** Keeps the sailors in the boat models posed tick by tick, for the race sailed and for its replay. */
@@ -776,7 +780,17 @@ function frame(now: number) {
   const shown = preview ? showcase : displayedRace();
   const twoUp = (preview ? sailing.assistance : shown.assistance) === "fun";
   if (!!views[0].crew !== twoUp) showBoat(ownDressed, twoUp);
-  if (preview) poses.sail(showcase);
+  if (preview) {
+    // With reduced motion she stays where she is, and so does the water.
+    cruiseClock = reducedMotion.matches ? 0 : cruiseClock + dt;
+    while (cruiseClock >= TICK) {
+      cruiseClock -= TICK;
+      if (cruise.step()) jump = true;
+      poses.sail(showcase);
+    }
+    poses.sail(showcase);
+  }
+  canvas.classList.toggle("fading", preview && cruise.ending);
   if (!preview && views[1] && !!views[1].crew !== twoUp) syncRivalViews(race, twoUp);
   const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
   const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? shown.tick * TICK : elapsed;
@@ -907,7 +921,10 @@ function frame(now: number) {
   boats.forEach((boat, i) => {
     const drawn = i === 0 && debugHeel !== null ? { ...boat, heel: debugHeel } : boat;
     const cameraDistance = i === 0 || debugCam ? undefined : Math.hypot(boat.x - camX, boat.z - camZ);
-    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : shown.tick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime), cameraDistance });
+    // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
+    const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
+    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : shown.tick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
+      waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (shown.tick - boat.impact.tick) * TICK;
     if (age < 0.15 || age > 1.65) return;

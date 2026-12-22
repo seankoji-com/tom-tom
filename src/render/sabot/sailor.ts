@@ -15,6 +15,7 @@ import { beam, Bucket, floorAt, sheer, stationAt, THWART_AFT_Z, THWART_TOP } fro
 import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
 import { glare, HELM_CROSSING, HIP_ABOVE_SEAT, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
+import { Sway, type DeckMotion } from "./sailor-sway";
 
 export type { SailorKit } from "./sailor-asset";
 
@@ -175,6 +176,9 @@ export class Sailor {
   private tailMaterial: MeshStandardMaterial | null = null;
   private readonly dress?: (mesh: Mesh) => void;
   private readonly phase: number;
+  private readonly swaying: Sway;
+  /** How the ponytail hangs for the tick posed, before the sway swings it. */
+  private readonly hang = new Vector3(0.5, 0, 0);
   /** Whichever of the two has a pose to draw, and the sim tick it was last posed for. */
   private posed: object | null = null;
   private tick = 0;
@@ -184,6 +188,7 @@ export class Sailor {
     const seatAt = cockpitFor(seat);
     this.dress = options.dress;
     this.phase = options.phase ?? 0;
+    this.swaying = new Sway(this.phase);
     this.standIn = new ProceduralSailor(kit, seat);
     this.group.add(this.standIn.group);
     if (!sailorModel.url) return;
@@ -280,7 +285,8 @@ export class Sailor {
     // The ponytail swings back as the boat heels and bounces a little with the chop.
     if (this.tail?.visible) {
       const time = tick / TICK_RATE;
-      this.tail.rotation.set(0.5 + 0.12 * Math.sin(time * 2.6 + this.phase), 0, 0.006 * boat.heel + 0.08 * Math.sin(time * 1.9 + this.phase));
+      this.hang.set(0.5 + 0.12 * Math.sin(time * 2.6 + this.phase), 0, 0.006 * boat.heel + 0.08 * Math.sin(time * 1.9 + this.phase));
+      this.tail.rotation.set(this.hang.x, 0, this.hang.z);
     }
     this.tick = tick;
     this.posed = active;
@@ -294,6 +300,25 @@ export class Sailor {
    */
   ready(boat: Boat, tillerTip: Vector3, sheetBlock: Vector3) {
     if (this.posed !== (this.rigged?.rig ?? this.standIn)) this.step(boat, this.tick, tillerTip, sheetBlock);
+  }
+
+  /**
+   * For the frame being drawn: lets the body carry on as the boat moves under it (./sailor-sway.ts), over the pose
+   * of the last tick. The stand-in, a figure without a spine, does not.
+   */
+  sway(deck: DeckMotion, time: number, dt: number, tillerTip: Vector3) {
+    const rig = this.rigged?.rig;
+    if (!rig || this.posed !== rig) return;
+    const pose = this.swaying.update(deck, time, dt);
+    rig.sway(pose, tillerTip);
+    this.sheetHand.copy(rig.sheetHand);
+    this.tillerHand.copy(rig.tillerHand);
+    if (this.tail?.visible) this.tail.rotation.set(this.hang.x - 1.6 * pose.fore, 0, this.hang.z - 1.6 * pose.side);
+  }
+
+  /** The boat has jumped: the body has no momentum from where it was. */
+  still() {
+    this.swaying.reset();
   }
 
   /** Forgets the poses so far, so the next is drawn afresh: for when the boat is given another race to follow. */
