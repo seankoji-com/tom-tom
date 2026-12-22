@@ -20,6 +20,8 @@ import { bindVoice } from "./coach/voice";
 import { bindGhost } from "./ghost/ghost";
 import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
+import { bindReviewMap, bindRouteCard } from "./route/card";
+import { RouteLog } from "./route/log";
 import { bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
 import { bindFeelMode, spinHud, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
@@ -44,7 +46,7 @@ import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
 import { configureRenderer, createWorld } from "./render/world";
 import {
-  applyEvent, CLUB_RIVALS, createRace, racePlace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
+  applyEvent, CLUB_RIVALS, createRace, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
 import { wreckAge, wreckDuration } from "./sim/wash";
@@ -225,6 +227,13 @@ const voice = bindVoice(document.querySelector("#voice")!);
 const ghost = bindGhost(world.scene, quality, document.querySelector("#ghost")!);
 let coach = new CoachMemory();
 let moments = new MomentLog(race);
+/** Every boat's track through the race being sailed, for the finish card's map and the replay's corner map. */
+let routeLog = new RouteLog();
+/** The river's ground height, once the banks have loaded, so the route maps can draw them. */
+let groundAt: ((x: number, z: number) => number) | undefined;
+const routeCard = bindRouteCard(() => groundAt);
+const resultCard = document.getElementById("result")!;
+const reviewMap = bindReviewMap(() => groundAt);
 const confetti = createConfetti(document.querySelector<HTMLCanvasElement>("#confetti")!);
 /** The most skill stars earned on the course just raced, this race included; undefined for a scripted replay. */
 let courseStars: number | undefined;
@@ -385,6 +394,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   poseSailed();
   coach = new CoachMemory();
   moments = new MomentLog(race);
+  routeLog = new RouteLog();
   confetti.clear();
   courseStars = undefined;
   best = loadTime();
@@ -546,7 +556,10 @@ document.addEventListener("visibilitychange", () => {
 
 function step() {
   if (ladder.menu || ladder.run) { ladder.step(); return; }
-  if (race.mode === "finished") return;
+  if (race.mode === "finished") {
+    sailOnAfterRace(race);
+    return;
+  }
   while (pending.length && pending[0].tick <= race.tick) {
     const event = pending.shift()!;
     if (event.type === "assist") {
@@ -572,6 +585,7 @@ function step() {
     return;
   }
   moments.observe(race);
+  routeLog.observe(race);
   const call = race.assistance === "expert" ? null : updateCoach(race, coach);
   if (call) voice.say(call.say);
   // Crossing the finish line is the moment to celebrate, wherever Tom Tom placed: more paper for a podium.
@@ -646,6 +660,7 @@ const gulls = createGulls(world.scene);
 const fish = createFish(world.scene);
 world.environment.ready.then((data) => {
   onBank = (x, z) => data.ground(x, z) > -0.3;
+  groundAt = (x, z) => data.ground(x, z);
   windArrows.setLand(onBank);
 }, () => {});
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -994,6 +1009,9 @@ function frame(now: number) {
       debrief: shown.mode === "finished" ? { stars: moments.stars(race), ...moments.report(), bestStars: courseStars } : undefined, savedRaces: clubSeries.results.length, challenge: ladder.run, practice,
     });
     hudClock = 0;
+    // The finish card's map starts sailing the race again the first time the card is up for this race.
+    if (!resultCard.hidden && shown === race) routeCard.show(race, routeLog);
+    else if (resultCard.hidden) routeCard.hide();
   }
   const hudMs = telemetry ? performance.now() - hudFrom : 0;
   if (telemetry) {
@@ -1039,6 +1057,8 @@ function frame(now: number) {
       z: shown.boat.z,
     });
   }
+  if (review.state) reviewMap.draw(review.state.tick);
+  else reviewMap.close();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -1050,9 +1070,11 @@ document.querySelector("#practise")!.addEventListener("click", () => {
   const tick = Math.max(0, Math.min(finishTick, review.state.tick) - 5 * 60);
   const playback = new Playback(recorded, raceOptions);
   moments = new MomentLog(playback.state);
+  routeLog = new RouteLog();
   while (playback.state.tick < tick && playback.state.mode === "sailing") {
     playback.step();
     moments.observe(playback.state);
+    routeLog.observe(playback.state);
   }
   race = playback.state;
   recorded = recorded.filter(event => event.tick < race.tick);
@@ -1083,6 +1105,7 @@ document.getElementById("watch")!.addEventListener("click", () => {
   confetti.clear();
   jump = true;
   review.open(recorded, race.tick, moments.list(), moments.goTick, raceOptions);
+  reviewMap.open(race, routeLog);
   hudClock = Infinity;
   voice.clear();
   sound.reset();

@@ -805,15 +805,7 @@ export function updateBoat(
   const before = coursePosition(boat);
   boat.x += velocity.x * dt;
   boat.z += velocity.z * dt;
-  boat.wakeClock += dt;
-  if (boat.wakeClock >= 0.11 && boat.speed > 0.4) {
-    boat.wakeClock = 0;
-    const track = unit(degrees(Math.atan2(velocity.x, velocity.z)));
-    boat.wake.push({
-      x: boat.x - direction.x * 1.2, z: boat.z - direction.z * 1.2, direction: track, time: boat.time, power: boat.speed,
-    });
-  }
-  while (boat.wake.length && boat.time - boat.wake[0].time > 4) boat.wake.shift();
+  trailWake(boat, direction, velocity, dt);
   const progress = trackProgress ? checkRaceProgress(boat, before, dt) : "";
   if (progress) return progress;
   boat.spill = Math.abs(boat.heel) > (tuning?.spill ?? 48) ? boat.spill + dt : Math.max(0, boat.spill - dt * 2);
@@ -826,6 +818,63 @@ export function updateBoat(
     return "Back on the course.";
   }
   return "";
+}
+
+/** Drops a wake point behind the transom every 0.11 s while she has way on, and lets points older than 4 s go. */
+function trailWake(boat: Boat, direction: Point, velocity: Point, dt: number) {
+  boat.wakeClock += dt;
+  if (boat.wakeClock >= 0.11 && boat.speed > 0.4) {
+    boat.wakeClock = 0;
+    const track = unit(degrees(Math.atan2(velocity.x, velocity.z)));
+    boat.wake.push({
+      x: boat.x - direction.x * 1.2, z: boat.z - direction.z * 1.2, direction: track, time: boat.time, power: boat.speed,
+    });
+  }
+  while (boat.wake.length && boat.time - boat.wake[0].time > 4) boat.wake.shift();
+}
+
+/** How far from the middle of her finish line a boat sails on before she slows to a stop, well short of the bank. */
+export const SAIL_ON_DISTANCE = 320;
+/**
+ * The way finished boats sail off: up the reach running west-north-west past the club, toward the upriver mark.
+ * Both finish lines are crossed heading west or north-west, so a boat bears only a little onto it.
+ */
+export const SAIL_ON_HEADING = 284;
+/** The easy pace, in m/s (about 3.5 kn), she settles to once she has finished. */
+const SAIL_ON_PACE = 1.8;
+
+/**
+ * A finished boat sails on through her finish line and away up the river, as boats do, instead of stopping on
+ * it. She eases onto SAIL_ON_HEADING, which has open water well past SAIL_ON_DISTANCE from every finish line
+ * (tests/environment.test.ts), settles to a cruise, and slows to a stop once she is clear. Nothing is scored now:
+ * a finished boat is out of every collision, wind shadow, wash and placing, and keeps her finish time.
+ */
+export function sailOn(boat: Boat, dt: number) {
+  const { centre } = finishLine(boat.course);
+  boat.time += dt;
+  // Pushed over the line while capsized: she comes upright where she is before sailing on.
+  if (boat.recover > 0) {
+    boat.recover = Math.max(0, boat.recover - dt);
+    boat.speed = approach(boat.speed, 0, 3, dt);
+    if (boat.recover > 0) return;
+    // Upright and trimmed, as rightBoat leaves her, but on the heading she has.
+    boat.spill = 0;
+    boat.heel = 0;
+    boat.sheet = sheetForWind(Math.abs(difference(boat.from, boat.heading)));
+    boat.boom = Math.sign(difference(boat.heading, boat.from)) * boomAngle(boat.sheet);
+    boat.trimState = "drawing";
+  }
+  boat.steer = approach(boat.steer, 0, 3, dt);
+  boat.heading = wrap(boat.heading + clamp(difference(SAIL_ON_HEADING, boat.heading), -6 * dt, 6 * dt));
+  const clear = distance(boat.x, boat.z, centre) >= SAIL_ON_DISTANCE;
+  boat.speed = approach(boat.speed, clear ? 0 : SAIL_ON_PACE, clear ? 0.5 : 0.35, dt);
+  boat.leeway = approach(boat.leeway, 0, 2.3, dt);
+  boat.heel = approach(boat.heel, 0, 0.8, dt);
+  const direction = unit(boat.heading);
+  const velocity = { x: direction.x * boat.speed, z: direction.z * boat.speed };
+  boat.x += velocity.x * dt;
+  boat.z += velocity.z * dt;
+  trailWake(boat, direction, velocity, dt);
 }
 
 /** Simple autopilot for rival dinghies: steer to the next race target and trim to the wind. */

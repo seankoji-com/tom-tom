@@ -1,0 +1,87 @@
+/* The finish card is the route map, with the result, the key and the stars laid over it and the tabs below. */
+#result > div.card { padding: 0; overflow: hidden; width: min(880px, 96vw); text-align: left; }
+#route { position: relative; height: clamp(240px, min(66vh, 64vw, 100dvh - 120px), 540px); background: #22628f; }
+#route-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#route-ribbon { position: absolute; left: 12px; top: 12px; z-index: 1; display: flex; align-items: center; gap: 10px;
+  max-width: calc(100% - 210px); padding: 8px 14px 8px 10px; border: 2.5px solid var(--ink); border-radius: 16px;
+  background: #fffef7f2; box-shadow: 0 3px 0 #04305066; }
+#result #route-ribbon .trophy { font-size: 30px; line-height: 1; }
+#result #route-ribbon h1 { display: inline; margin: 0 10px 0 0; font-size: clamp(22px, 3vw, 28px); }
+#result #result-copy { display: inline; font-size: 14px; font-weight: 850; }
+#route-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 11px; margin: 6px 0 0; padding: 0; font-size: 12px; font-weight: 850; }
+#route-legend li { display: flex; align-items: center; gap: 5px; }
+#route-legend li::before { content: ""; width: 16px; height: 4px; border-radius: 2px; background: var(--swatch); box-shadow: 0 0 0 1.5px #042f50aa; }
+#route-legend li.more { color: #4d6478; }
+#route-legend li.more::before { display: none; }
+
+/* The three stars sit along the bottom of the map as chips; the Stats tab opens them out to say why. */
+#result #skill-stars { position: absolute; left: 0; right: 0; bottom: 10px; z-index: 3; display: flex; justify-content: center;
+  gap: 8px; margin: 0; padding: 0 10px; max-width: none; pointer-events: none; }
+#result #skill-stars li { display: flex; flex-direction: row; gap: 5px; padding: 4px 12px 4px 7px; border-radius: 999px; background: #e9eef2;
+  box-shadow: inset 0 0 0 2px #c9d2db, 0 2px 0 #04305066; }
+#result #skill-stars li.earned { background: #fff1b0; box-shadow: inset 0 0 0 2px var(--gold), 0 2px 0 #04305066; }
+#result #skill-stars .skill-badge { font-size: 18px; }
+#result #skill-stars strong { font-size: 14px; }
+#result #skill-stars small { display: none; }
+#result[data-tab=notes] #skill-stars li { flex-direction: column; border-radius: 14px; padding: 6px 10px; max-width: 200px; text-align: center; }
+#result[data-tab=notes] #skill-stars small { display: block; }
+
+.route-panel { position: absolute; left: 12px; right: 12px; top: 12px; bottom: 60px; z-index: 2; overflow: auto;
+  padding: 14px 18px; border: 2.5px solid var(--ink); border-radius: 16px; background: #fffef7; text-align: center; }
+#result:not([data-tab=route]) #route-ribbon { visibility: hidden; }
+#result[data-tab=notes] .route-panel { bottom: 104px; }
+#result .route-panel #logbook { margin: 6px auto; max-width: 60ch; }
+
+#result #route-play { position: absolute; right: 66px; top: 18px; z-index: 1; margin: 0; min-height: 32px; padding: 4px 10px;
+  border: 2px solid var(--ink); border-radius: 11px; background: #fffef7; font-size: 13px; font-variant-numeric: tabular-nums; }
+#route-play .clock { color: #0b5c7d; }
+#result:not([data-tab=route]) #route-play { display: none; }
+
+#result-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 3px solid var(--ink); }
+#result-tabs, #result-tabs > [role=tablist] { display: flex; flex-wrap: wrap; gap: 3px; }
+#result-tabs { padding: 3px; border-radius: 14px; background: #dcefff; }
+#result #result-tabs button { margin: 0; min-height: 40px; padding: 6px 12px; border-radius: 11px; background: none; font-size: 14px; }
+#result #result-tabs [aria-selected=true] { background: var(--ink); color: #fffef7; }
+#result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+#result #result-actions button { margin: 0; }
+#result #result-actions #again { margin-bottom: 5px; }
+
+@media (max-width: 640px) {
+  /* Upright, the map takes the height the narrow card leaves free. */
+  #route { height: clamp(240px, 100dvh - 330px, 520px); }
+  /* The ribbon stops short of the compass and the Skip button below it, however tall it wraps. */
+  #route-ribbon { max-width: calc(100% - 128px); }
+  #result #route-play { right: 10px; top: 84px; }
+  #result-actions { margin-left: 0; width: 100%; justify-content: center; }
+  #result-tabs, #result-tabs > [role=tablist] { justify-content: center; }
+  #result-tabs { width: 100%; }
+  #result #route-ribbon .trophy { display: none; }
+  #result #skill-stars { gap: 4px; }
+  #result #skill-stars li { padding: 3px 8px 3px 5px; }
+  #result #skill-stars strong { font-size: 12px; }
+}
+/* A phone on its side: the tabs and buttons stand in a column beside the map, so the map keeps the full height. */
+@media (max-height: 500px) {
+  #result > div.card { display: flex; width: min(880px, 98vw); }
+  #route { flex: 1; height: calc(100dvh - 26px); }
+  #result #route-ribbon .trophy { display: none; }
+  #route-ribbon { padding: 5px 10px; max-width: calc(100% - 128px); }
+  #result #route-ribbon h1 { font-size: 20px; }
+  #result #result-copy { font-size: 12px; }
+  #result #route-play { right: 10px; top: 76px; }
+  #result-bar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; width: 178px; padding: 8px; border-top: 0;
+    border-left: 3px solid var(--ink); overflow: auto; }
+  #result-tabs, #result-tabs > [role=tablist], #result-actions { flex-direction: column; flex-wrap: nowrap; width: 100%; margin: 0; }
+  #result #result-tabs button, #result #result-actions button { min-height: 36px; padding: 4px 10px; font-size: 14px; }
+  #result #result-actions #again { margin-bottom: 4px; }
+}
+
+/* The replay's corner map, where the race minimap sits while racing. Select it to see it large. */
+#review #review-map { position: absolute; left: 16px; top: clamp(138px, 17vh, 225px); width: clamp(180px, 22vw, 320px); aspect-ratio: 4 / 3;
+  padding: 0; border: 3px solid var(--ink); border-radius: 14px; overflow: hidden; background: #22628f; pointer-events: auto;
+  box-shadow: 0 4px 0 #04305066; }
+#review #review-map.big { left: 50%; top: 45%; translate: -50% -50%; width: min(760px, 92vw, 140dvh); aspect-ratio: 16 / 10; z-index: 2; }
+#review-map canvas { display: block; width: 100%; height: 100%; }
+@media (max-width: 950px) { #review #review-map { left: 8px; top: 112px; width: 170px; } }
+/* A phone on its side keeps the key moments on the left, so the map moves under the wind clock. */
+@media (max-height: 550px) and (orientation: landscape) { #review #review-map:not(.big) { left: auto; right: 8px; top: 108px; width: 150px; } }

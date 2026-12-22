@@ -2,7 +2,7 @@
 // Ported from the prototype's sailingStep/startRace/racePlace (lines 1107-1306).
 // Pure: no DOM, no Three.js. Stepped at a fixed rate by src/sim/loop.ts.
 import {
-  bestSeat, sheetForWind, checkRaceProgress, resetToCourse, coursePoint, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, startLine, steadyWind,
+  bestSeat, sheetForWind, checkRaceProgress, resetToCourse, coursePoint, finishPin, followMark, coursePosition, FORE_SPOT, lapCourse, markPoint, makeBoat, PROTOTYPE_COURSE, raceProgress, raceSeats, rivalEntries, sailOn, startLine, steadyWind,
   updateBoat, waitingHeading, waitingPosition, type Boat, type BoatInput, type Course, type RivalEntry, type Seats, type Wind,
 } from "./boat";
 import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
@@ -369,6 +369,10 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
     driftWreck(boat, state.tick, dt);
     return "";
   }
+  if (boat.finished) {
+    sailOn(boat, dt);
+    return "";
+  }
   const track = !state.freeSail && !club && (boat.phase !== 0 || boat.course === PROTOTYPE_COURSE);
   const event = updateBoat(boat, input, dt, wind, track, state.freeSail);
   // From physics 4 a crash gybe is only one the sailor could have prevented (see GybeRule), and it is a short knock.
@@ -397,6 +401,15 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
     boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
   }
   return event;
+}
+
+/**
+ * Once the race is over, the boats that finished keep sailing away down the river behind the result card. Only
+ * their picture moves: the race, its clock and its results stay as they closed.
+ */
+export function sailOnAfterRace(state: RaceState, dt = TICK) {
+  if (state.mode !== "finished") return;
+  for (const boat of [state.boat, ...state.rivals]) if (boat.finished && !boat.wreck) sailOn(boat, dt);
 }
 
 /** One fixed simulation step. */

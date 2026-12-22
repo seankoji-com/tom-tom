@@ -134,14 +134,6 @@ dialog::backdrop{background:#02244d88}
   #skill-stars small{font-size:11px}
   .skill-badge{font-size:24px}
 }
-/* A Club result adds the six-boat points table. Lay each star tile out as one row so the card fits a laptop screen. */
-@media(min-width:700px){
-  #result.series #skill-stars{margin:10px auto 4px;max-width:540px}
-  #result.series #skill-stars li{display:grid;grid-template-columns:auto 1fr;column-gap:6px;row-gap:0;padding:5px 8px;text-align:left;align-items:center}
-  #result.series .skill-badge{grid-row:span 2;font-size:24px}
-  #result.series #skill-stars strong{font-size:15px}
-  #result.series #logbook{margin:8px auto}
-}
 /* A phone on its side is about 390 px tall: keep the whole card, buttons included, on the screen. */
 @media(max-height:500px){
   #result .card{padding:8px 16px 6px}

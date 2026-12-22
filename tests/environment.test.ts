@@ -12,7 +12,11 @@ import { rowingPose } from "../src/render/traffic";
 import { createTerrain } from "../src/render/environment/terrain";
 import { COCKPIT_STENCIL } from "../src/render/frame";
 import { featherShoreMask, OPEN_WATER, SHORE_BORDER, shoreBorderWeight, type ShoreMask } from "../src/render/water/shore";
-import { coursePoint, finishPin, lineCentre, markPoint, nearMark, RACE_MARKS, RIVER_COURSE, SPRINT, startLine, steadyWind } from "../src/sim/boat";
+import {
+  coursePoint, finishLine, finishPin, lineCentre, makeBoat, markPoint, nearMark, RACE_MARKS, RIVER_COURSE, SAIL_ON_DISTANCE, sailOn,
+  SPRINT, startLine, steadyWind, type Course,
+} from "../src/sim/boat";
+import { TICK } from "../src/sim/race";
 
 const manifestPath = "public/environment/lane-cove.json";
 const binPath = "public/environment/lane-cove.bin";
@@ -115,6 +119,25 @@ describe("baked river", () => {
       }
     }
   });
+
+  it.each([["club", RACE_MARKS], ["full river", RIVER_COURSE], ["sprint", SPRINT]] as const)(
+    "leaves open water for the %s course's boats to sail on after they finish", (_, course) => {
+      const raced: Course = Array.isArray(course) ? { marks: course, laps: 1 } : course as Course;
+      const line = finishLine(raced);
+      // Her heading as she crosses, up to 45° either side of the line's, then straightening onto it.
+      for (const off of [-45, 0, 45]) {
+        const boat = { ...makeBoat(null, raced), ...line.centre, heading: line.heading + off, speed: 2.5, finished: true };
+        for (let t = 0; t < 400; t += TICK) {
+          sailOn(boat, TICK);
+          if (Math.round(t / TICK) % 60) continue;
+          for (let bearing = 0; bearing < 360; bearing += 30) {
+            const x = boat.x + 30 * Math.sin((bearing * Math.PI) / 180), z = boat.z + 30 * Math.cos((bearing * Math.PI) / 180);
+            expect(data.ground(x, z), `ground 30 m from (${boat.x.toFixed(0)}, ${boat.z.toFixed(0)})`).toBeLessThan(0);
+          }
+        }
+        expect(Math.hypot(boat.x - line.centre.x, boat.z - line.centre.z)).toBeGreaterThan(SAIL_ON_DISTANCE - 5);
+      }
+    });
 
   it("keeps the full river course, its long straights included, and 80 m around it on open water", () => {
     const turns = [lineCentre(), ...RIVER_COURSE.marks.map(markPoint), markPoint(RIVER_COURSE.marks[0]), lineCentre()];
