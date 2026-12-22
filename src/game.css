@@ -24,8 +24,8 @@ button svg{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:2.4;strok
 :focus-visible{outline:4px solid #ff703c;outline-offset:4px}
 #scene{position:fixed;inset:0;height:100%;width:100%;display:block}
 .auto-balance #pads-weight,.auto-balance #controls .card:last-child{display:none!important}
-.docked :is(.hud,.pads),.docked #pause,.docked #retry,.docked #home,
-body:not(.docked) #settings,.reviewing #skills,.reviewing .pads{display:none!important}
+.docked :is(.hud,.pads,.helm-touch),.docked #pause,.docked #retry,.docked #home,
+body:not(.docked) #settings,.reviewing #skills,.reviewing :is(.pads,.helm-touch){display:none!important}
 .round{display:flex;align-items:center;justify-content:center;border:solid var(--ink);background:linear-gradient(#fff,#eefaff);
   box-shadow:inset 0 -4px #b8e3f6,0 5px var(--ink),0 8px 9px #00294e44;transition:transform .15s,filter .15s}
 button.primary,#result #again{background:linear-gradient(#ffed71 0%,#ffda33 42%,#ffbf19 100%);color:var(--ink);
@@ -47,9 +47,6 @@ button:enabled:active{transform:translateY(3px) scale(.98)}
 .label{font-size:13px;font-weight:900;color:#366183}
 .value{font:21px/1 var(--display);font-variant-numeric:tabular-nums}
 
-/* Put the sheet under the free thumb when balance is automatic. */
-.auto-balance #pads-helm :is(.up,.down) { position:fixed; left:16px; width:calc(1.5 * var(--pad)); height:var(--pad); bottom:23px }
-.auto-balance #pads-helm .up { bottom:calc(31px + var(--pad)) }
 #top #start-flags{position:absolute;top:calc(100% + 10px);left:0;background:white;padding:6px;border:0;border-radius:10px}
 .flag{display:inline-block;border:1px solid #526775;width:23px;height:15px;vertical-align:middle;margin-right:4px}
 /* Sabot class flags (club sailing instructions 11): 1-up black with a white Sabot, 2-up white with a black one. */
@@ -239,7 +236,42 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   gap:4px;touch-action:none;user-select:none;-webkit-user-select:none}
 .touch .pads{display:grid}
 #pads-weight{left:10px}
-#pads-helm{right:10px}
+/* Touch helm: the tiller across the bottom between the thumbs, the mainsheet hanging down the right-hand side. */
+.touch{--pad:clamp(44px,14vw,56px);--tiller-h:calc(2 * var(--pad) + 8px);--rope-w:var(--pad);
+  --rope-h:clamp(150px,calc(100vh - var(--edge) - var(--dial) - 96px),330px)}
+.helm-touch{display:none;position:fixed;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.touch .helm-touch{display:block}
+/* Both stand clear of the map credit along the bottom edge, so a steering thumb never opens a link. */
+#tiller{left:calc(3 * var(--pad) + 30px);right:calc(var(--rope-w) + 30px);bottom:26px;height:var(--tiller-h)}
+.auto-balance #tiller,.lesson #tiller{left:12px}
+.touch.wind-lab #tiller{left:calc(2 * var(--pad) + 26px)}
+.crew-trim #tiller{right:12px}
+#tiller svg{display:block;width:100%;height:100%;overflow:visible}
+.tiller-track{fill:none;stroke:#fffef7;stroke-opacity:.8;stroke-width:15;stroke-linecap:round}
+.tiller-mid{stroke:var(--ink);stroke-width:3;stroke-linecap:round;opacity:.55}
+.tiller-arm line{stroke:#8a5a2b;stroke-width:9;stroke-linecap:round}
+.tiller-grip{fill:#fffef7;stroke:var(--ink);stroke-width:3}
+#tiller.active .tiller-grip{fill:#ffcf2c}
+.tiller-ghost circle{fill:none;stroke:#fff;stroke-width:2.5;stroke-dasharray:4 4}
+.tiller-head{fill:#30404f;stroke:#fffef7;stroke-width:2.5}
+.helm-touch.lit :is(svg,.rope-tail){filter:drop-shadow(0 0 4px var(--gold)) drop-shadow(0 0 2px var(--gold))}
+#tiller.lit .tiller-grip{fill:var(--gold)}
+.helm-label{position:absolute;font-size:11px;font-weight:900;color:#fff;text-shadow:0 1px 2px #001831;pointer-events:none}
+#tiller .helm-label{left:4px;bottom:0}
+#rope{right:10px;bottom:26px;width:var(--rope-w);height:var(--rope-h);border-radius:18px;background:linear-gradient(#05284400,#05284433)}
+#rope .helm-label{left:50%;top:-17px;transform:translateX(-50%)}
+.rope-block{position:absolute;top:0;left:50%;width:40px;height:48px;transform:translateX(-50%);overflow:visible}
+.rope-block rect{fill:#fffef7;stroke:var(--ink);stroke-width:2.5}
+.rope-sheave{fill:#c9d6df;stroke:var(--ink);stroke-width:2}
+.rope-pin{fill:var(--ink)}
+.rope-lead{stroke:#e2c98d;stroke-width:5;stroke-linecap:round}
+.rope-tail{position:absolute;top:27px;left:calc(50% + 4px);width:8px;border:1.5px solid #6e5427;border-radius:4px;
+  background:repeating-linear-gradient(-55deg,#efdca7 0 4px,#c9a862 4px 7px)}
+.rope-knot{position:absolute;left:50%;bottom:-8px;width:15px;height:13px;transform:translateX(-50%);border-radius:7px;background:#d8bc78;border:2px solid #6e5427}
+#rope.active .rope-tail{box-shadow:0 0 0 3px var(--gold)}
+.rope-trim{position:absolute;left:50%;width:26px;transform:translateX(-50%);border-radius:8px;background:#36c78a;opacity:.9}
+.feel .rope-trim{display:none!important}
+.crew-trim #rope{display:none!important}
 .pad{border-radius:15px;background:#fffffff0;box-shadow:0 3px var(--ink);font-size:12px;line-height:1.1;font-weight:900;touch-action:none}
 .pad[aria-pressed=true],.pad.active{background:#ffcf2c}
 .pad .arrow{display:block;font-size:18px}
@@ -247,7 +279,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .pad.right .arrow{color:#068267}
 .pad.up{grid-area:1/2}.pad.left{grid-area:2/1}.pad.mid{grid-area:2/2}.pad.right{grid-area:2/3}.pad.down{grid-area:3/2}
 .touch #controls{display:none}
-.touch #message{bottom:50px;max-width:min(510px,calc(100% - 390px))}
+.touch #message{bottom:calc(var(--tiller-h) + 36px);max-width:min(510px,calc(100% - 6 * var(--pad) - 60px))}
 .touch #credit{left:50%;right:auto;transform:translateX(-50%);white-space:nowrap}
 /* Keep the dial and control groups in proportion to the river on a big screen. */
 @media(min-width:951px) and (min-height:650px){
@@ -293,9 +325,13 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #controls .card:last-child{display:none}
   #controls .label,#controls .keys{font-size:11px}
   #credit{font-size:9px}
-  .touch #message{bottom:calc(3 * clamp(44px,14vw,56px) + 45px);max-width:94%}
-  .touch #pads-helm{right:6px}
+  /* Narrow screens: the rope is no taller than it needs to be, and the coach line sits above it. */
+  .touch{--rope-h:calc(3 * var(--pad) + 30px)}
+  .touch #message{bottom:calc(var(--rope-h) + 40px);max-width:94%}
+  .touch #rope{right:6px}
   .touch #pads-weight{left:6px}
+  .touch #tiller{left:calc(3 * var(--pad) + 22px);right:calc(var(--rope-w) + 20px)}
+  .touch:is(.auto-balance,.lesson) #tiller{left:8px}
   #result .card{padding:12px}
   #result button{font-size:14px}
 }
@@ -319,8 +355,14 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #skills{font-size:0}
   #skills svg{width:20px;height:20px}
   #bearing{top:59px;font-size:12px;padding:6px 10px}
-  .pads{--pad:44px}
-  #message,.touch #message{bottom:25px;max-width:calc(100% - 315px);font-size:13px}
+  .pads,.touch{--pad:44px}
+  .touch{--tiller-h:72px;--rope-h:clamp(110px,calc(100vh - var(--edge) - var(--dial) - 106px),330px)}
+  /* No height to spare under the tiller: the map credit tucks into the corner under the rope instead. */
+  .touch #credit{left:auto;right:6px;transform:none;width:128px;white-space:normal;text-align:right;font-size:8px}
+  .touch #rope{bottom:60px}
+  .touch #tiller{bottom:8px;right:146px}
+  #message{bottom:25px;max-width:calc(100% - 315px);font-size:13px}
+  .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:13px}
   body:not(.touch) #message{bottom:83px}
   #controls{bottom:19px;padding:5px}
   #controls .card{min-width:0}
@@ -340,13 +382,16 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #top .value{font-size:13px}
   #top .card:first-child{max-width:87px}
   #credit{font-size:8px}
-  .touch #message{font-size:13px;bottom:174px}
+  .touch #message{font-size:13px}
 }
 
 /* Coach lessons: no clock, a camera switch, and each lesson's own panel. */
 .coached #top .card:nth-child(3){display:none}
 #view-toggle,#lab,#balance,#pads-wind{display:none}
 .coached #view-toggle{display:block;top:290px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;font-size:14px}
+/* On touch screens it stands clear of the rope hanging down the right-hand side. */
+.touch.coached #view-toggle{right:calc(var(--rope-w) + 22px)}
+.touch.coached:where(.crew-trim,:has(#predict:not([hidden]))) #view-toggle{right:16px}
 .coached #view-toggle[aria-pressed=true]{background:#ffcf2c;color:var(--ink)}
 .feel.coached #view-toggle{top:127px}
 .coached #bearing:empty{display:none}
@@ -384,7 +429,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
    goes under the bearing cue. The middle stays clear for the boat and the bottom for the instruction and pads. */
 @media(max-width:640px) and (orientation:portrait){
   #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
-  .coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  .coached #view-toggle,.touch.coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
   /* A prediction goes under the readouts it asks about. */
   .coached #predict{top:298px}
 }
@@ -405,18 +450,26 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 @media(max-height:550px) and (orientation:landscape){
   #lab,#balance{top:58px;left:140px;width:calc(100% - 140px - 150px);padding:5px 8px;gap:2px 10px;grid-template-columns:1fr 1fr;align-items:center}
   #balance{grid-template-columns:120px 1fr}
-  /* The coach line and a prediction sit low between the pads, clear of the boat in both views. One vertical anchor,
-     so the line keeps its own height at every landscape width. */
-  .touch.coached #message{top:auto;bottom:16px}
+  /* The coach line sits low between the pads, just above the tiller, and a prediction low between the pads, clear of
+     the boat in both views. One vertical anchor, so the line keeps its own height at every landscape width. */
+  .touch.coached #message{top:auto;bottom:calc(var(--tiller-h) + 18px)}
   .coached #predict{top:auto;bottom:12px;width:calc(100% - 300px);padding:8px 10px}
   .coached #predict p{font-size:13px;margin-bottom:6px}
   .coached .predict-row{gap:6px;margin-bottom:4px}
   .coached .predict-row button{padding:5px 8px;font-size:12px}
   .lab-row .label,#balance-text{font-size:10px}
   .lab-row strong{font-size:12px}
-  .coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  .coached #view-toggle,.touch.coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
   /* Coach lines run long: keep them between the two sets of pads. */
   .touch.coached #message{max-width:calc(100% - 300px)}
+}
+/* The shortest phones on their side: a lower tiller, and the coach line uses the whole gap between the weight pads and
+   the rope so it stays two lines and clear of the boat. */
+@media(max-height:420px) and (orientation:landscape){
+  .touch{--tiller-h:52px}
+  .touch #tiller{bottom:8px}
+  .touch.coached #message{left:calc(3 * var(--pad) + 22px);right:calc(var(--rope-w) + 22px);bottom:calc(var(--tiller-h) + 10px);
+    transform:none;width:auto;max-width:none;font-size:12px;line-height:1.15;padding:4px 10px}
 }
 
 /* Coached steps give their own instructions: keep the airflow arrows, hide the generic trim prompt. */
@@ -433,7 +486,9 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .trim::after{content:"";position:absolute;inset:0 auto 0 -8px;width:5px;background:repeating-linear-gradient(#567993 0 2px,transparent 2px 10%)}
 #good-trim{position:absolute;width:100%;border-radius:6px;background:#36c78a}
 #sheet-mark{position:absolute;left:50%;width:calc(100% + 18px);height:10px;transform:translate(-50%,-50%);border-radius:6px;border:2px solid white;background:var(--ink);box-shadow:0 1px 3px #072f5960}
-.crew-trim .mainsheet,.crew-trim #pads-helm .pad.up,.crew-trim #pads-helm .pad.down{display:none!important}
+.crew-trim .mainsheet{display:none!important}
+/* An open question holds the clock and has the screen to itself. */
+body:has(#predict:not([hidden])) .helm-touch{visibility:hidden}
 .sheet-end{display:flex;gap:.45em;align-items:center;white-space:nowrap}
 .sheet-end kbd{font-size:1.1em;min-width:1.65em}
 #sheet-feel{color:#285779;line-height:1.25;text-wrap:balance}
@@ -486,13 +541,13 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   .windclock-name{top:100%;right:0;font-size:13px}
   body:not(.docked,.feel) #tools,body:not(.feel) #skills{top:136px}
   #top{max-width:calc(100% - 116px)}
-  .coached #view-toggle{right:110px}
+  .coached #view-toggle,.touch.coached #view-toggle{right:110px}
   body:not(.coached) #bearing{max-width:calc(100% - 224px)}
 }
 @media(max-height:550px) and (orientation:landscape){
   :root{--dial:90px}
   .coached .windclock-name{top:64%;right:100%;white-space:normal;text-align:center;font-size:12px;padding:2px 4px}
-  .coached #view-toggle{right:106px}
+  .coached #view-toggle,.touch.coached #view-toggle{right:106px}
   body:not(.docked,.feel) #tools{top:103px}
   body:not(.feel) #skills{top:103px}
 }

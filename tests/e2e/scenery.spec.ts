@@ -138,14 +138,16 @@ test("credit links lead to the licence and the full credits", async ({ page, con
       };
       return {
         links: [...document.querySelectorAll("#credit a")].map(box),
-        pads: [...document.querySelectorAll(".pads")].map(box),
+        // Every touch control on screen: the pads, the tiller and the rope.
+        pads: [...document.querySelectorAll(".pads, .helm-touch")]
+          .filter((element) => getComputedStyle(element).display !== "none").map(box),
         buttons: [...document.querySelectorAll("#feel-toggle, #windclock, #top .card, #controls .card")]
           .filter((element) => getComputedStyle(element).display !== "none" && (element as HTMLElement).offsetParent !== null)
           .map(box),
       };
     });
     expect(boxes.links.length).toBe(2);
-    expect(boxes.pads.length).toBe(2);
+    expect(boxes.pads.length).toBe(2); // the tiller and rope (balance is automatic on the river, so no weight pads)
     const gap = (a: (typeof boxes.links)[number], b: (typeof boxes.links)[number]) =>
       Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
     for (const link of boxes.links) {

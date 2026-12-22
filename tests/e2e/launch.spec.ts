@@ -120,8 +120,8 @@ test("a new sailor can enter the series or practise a challenge", async ({ page 
   await page.goto("/?quality=" + info.project.name + "&touch=1");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#first").click();
-  await expect(page.locator("#message")).toContainText("Hold ▶ Helm");
-  await expect(page.locator("#pads-helm .right")).toHaveClass(/lit/);
+  await expect(page.locator("#message")).toContainText("Push the tiller left");
+  await expect(page.locator("#tiller")).toHaveClass(/lit/);
   await page.locator("#pause").click();
   await expect(page.locator("#options .pad-help")).toBeVisible();
   await expect(page.locator("#options .keys-help")).toBeHidden();
@@ -139,7 +139,7 @@ test("a new sailor can enter the series or practise a challenge", async ({ page 
   await expect(page.locator("#river-dialog")).toContainText("yellow balls");
   await page.getByRole("button", {name:"Set sail"}).click();
   await expect(page.locator("#race-stage")).toHaveText("Points of sail");
-  await expect(page.locator("#pads-helm")).toBeVisible();
+  await expect(page.locator("#tiller")).toBeVisible();
   await page.locator("#pause").click();
   await page.locator("#skills").click();
   await page.getByRole("button", {name:"Back to race"}).click();
@@ -202,7 +202,7 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await expect(open).toContainText("Upbeat · 1490");
   await expect(page.locator("#scene")).toHaveAccessibleName(/Upbeat, sail 1490/);
   await page.locator("#first").click();
-  await expect(page.locator("#message")).toContainText("Helm");
+  await expect(page.locator("#message")).toContainText("Push the tiller left");
   expect(await player()).toBe("Upbeat");
   await expect(page.locator("#scene")).toHaveAccessibleName(/Upbeat, sail 1490/);
   await page.locator("#pause").click();

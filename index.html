@@ -124,9 +124,8 @@
         <dt>B</dt><dd>Raise or lower the centreboard.</dd>
       </dl>
       <dl class="pad-help">
-        <dt>Helm</dt><dd>Hold left or right to steer. Tap Centre to go straight.</dd>
-        <dt>Sheet in</dt><dd>In Easy your crew trims. Otherwise sheet in until it stops flapping.</dd>
-        <dt>Ease</dt><dd>When sailing solo, ease if the sail’s too tight.</dd>
+        <dt>Tiller</dt><dd>Drag it like a real tiller: left to turn right, right to turn left. Let go to go straight.</dd>
+        <dt>Sheet</dt><dd>In Easy your crew trims. Otherwise pull the rope down to sheet in until the sail stops flapping, and push it up to ease. Keep the rope’s end in the green.</dd>
         <dt class="weight-help">Port / Stbd</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>Fwd / Aft</dt><dd>Move forwards or back.</dd>
         <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
@@ -222,12 +221,29 @@
     <button class="pad right" type="button" data-key="d" aria-label="Move weight to starboard"><span class="arrow">▶</span>Stbd</button>
     <button class="pad down" type="button" data-key="s" aria-label="Move weight aft"><span class="arrow">▼</span>Aft</button>
   </div>
-  <div id="pads-helm" class="pads" role="group" aria-label="Helm and mainsheet">
-    <button class="pad up" type="button" data-key="ArrowUp" aria-label="Sheet in"><span class="arrow">▲</span>Sheet in</button>
-    <button class="pad left" type="button" data-key="ArrowLeft" aria-label="Steer to port"><span class="arrow">◀</span>Helm</button>
-    <button class="pad mid" type="button" data-key="c" aria-label="Centre the rudder">Centre</button>
-    <button class="pad right" type="button" data-key="ArrowRight" aria-label="Steer to starboard"><span class="arrow">▶</span>Helm</button>
-    <button class="pad down" type="button" data-key="ArrowDown" aria-label="Ease the sheet"><span class="arrow">▼</span>Ease</button>
+  <!-- Touch helm: drag the tiller (push it left to turn right, let go to centre) and haul the mainsheet. -->
+  <div id="tiller" class="helm-touch" role="group" data-keys="ArrowLeft ArrowRight c"
+    aria-label="Tiller. Drag it left to turn right, right to turn left. Let go to centre the rudder.">
+    <svg viewBox="-92 -100 184 108" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+      <path class="tiller-track" d="M-57.8 -68.9A90 90 0 0 1 57.8 -68.9"/>
+      <line class="tiller-mid" x1="0" y1="-97" x2="0" y2="-83"/>
+      <g class="tiller-ghost" style="display:none"><circle cy="-90" r="13"/></g>
+      <g class="tiller-arm"><line x1="0" y1="4" x2="0" y2="-90"/><circle class="tiller-grip" cy="-90" r="14"/></g>
+      <circle class="tiller-head" r="8"/>
+    </svg>
+    <span class="helm-label">Tiller</span>
+  </div>
+  <div id="rope" class="helm-touch" role="group" data-keys="ArrowUp ArrowDown"
+    aria-label="Mainsheet. Pull the rope down to sheet in, push it up to ease. Let go to cleat it.">
+    <span class="rope-trim"></span>
+    <span class="rope-tail"><span class="rope-knot"></span></span>
+    <svg class="rope-block" viewBox="0 0 40 48" aria-hidden="true">
+      <path class="rope-lead" d="M20 0V9"/>
+      <rect x="6" y="8" width="28" height="34" rx="13"/>
+      <circle class="rope-sheave" cx="20" cy="27" r="9"/>
+      <circle class="rope-pin" cx="20" cy="27" r="2.6"/>
+    </svg>
+    <span class="helm-label">Sheet</span>
   </div>
 
   <div id="pads-wind" class="pads" role="group" aria-label="Wind lab controls">

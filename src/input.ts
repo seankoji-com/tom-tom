@@ -1,6 +1,7 @@
 // Keyboard input → tick-stamped sim events.
 // WASD = body weight (9 spots); ←/→ = helm (holds angle); ↑/↓ = sheet in / ease;
 // Space / C = centre helm; B = raise/lower centreboard; R = restart. Controls never swap with the tack.
+// On touch screens the weight and wind pads come here; the tiller and mainsheet are in touch-helm.ts.
 import { KEYS, type InputEvent, type Key } from "./sim/race";
 
 export interface InputSink {
@@ -24,17 +25,19 @@ function toSimKey(raw: string): Key | null {
 /** Use the same control names in on-water prompts, briefings and spoken instructions. */
 export function controlNames(line: string) {
   if (!document.body.classList.contains("touch")) return line;
-  return line.replace("Hold →", "Hold ▶ Helm").replace("Tap Space to", "Tap Centre to").replace("Tap C to", "Tap Centre to")
+  // A real tiller: pushed to the left, it turns the boat right. Letting go springs it back to the middle.
+  return line.replace(/Hold →/g, "Push the tiller left").replace(/Hold ←/g, "Push the tiller right")
+    .replace(/Tap (Space|C) to/g, "Let go of the tiller to")
     .replace("Hold W, A, S or D (or two together)", "Hold Fwd, Port, Aft or Stbd (or two together)")
     .replace("Tap A ", "Tap Port ").replace("Press R for another go.", "Tap Retry.").replace(/Press R to /g, "Tap Retry to ")
-    .replace("Hold ↓ to ease the sheet.", "Hold Ease to let the sail out.")
-    .replace("with ↑", "with Sheet in").replace(/ \([RHO]\)$/, "")
-    // The coach lessons name keys too: say the pad instead.
-    .replace(/Hold ← /g, "Hold ◀ Helm ").replace(/Hold → /g, "Hold ▶ Helm ").replace("Hold ↑", "Hold Sheet in")
+    .replace("Hold ↓ to ease the sheet.", "Push the rope up to ease the sheet.")
+    .replace("with ↑", "by pulling the rope down").replace(/ \([RHO]\)$/, "")
+    // The coach lessons name keys too: say the tiller and rope instead.
+    .replace("Hold ↑", "Pull the rope down").replace(/ [↑↓](?= |$)/g, "")
     .replace(/\b([Tt]ap|[Hh]old|[Rr]elease) A\b/g, "$1 Port").replace(/\b([Tt]ap|[Hh]old|[Rr]elease) D\b/g, "$1 Stbd")
     .replace(/\b([Tt]ap|[Hh]old|[Rr]elease) W\b/g, "$1 Fwd").replace(/\b([Tt]ap|[Hh]old|[Rr]elease) S\b/g, "$1 Aft")
     .replace(/Q (or|and) E/g, "the Wind ⟲ ⟳ buttons").replace("Z and X", "Lighter and Stronger")
-    .replace("Hold X", "Hold Stronger").replace("Hold Z", "Hold Lighter").replace(/← (and )?→/g, "the Helm pads");
+    .replace("Hold X", "Hold Stronger").replace("Hold Z", "Hold Lighter").replace(/← (and )?→/g, "the tiller");
 }
 
 export function bindKeyboard(sink: InputSink) {
