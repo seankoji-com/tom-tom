@@ -22,10 +22,12 @@ export function foamField(size = SIZE) {
       field[y * size + x] = value;
     }
   }
-  const order = Array.from(field.keys()).sort((a, b) => field[a] - field[b]);
-  const even = new Uint8Array(size * size);
-  order.forEach((at, rank) => { even[at] = Math.floor((rank * 256) / order.length); });
-  return even;
+  // Each value becomes the share of the field below it.
+  const below = new Uint32Array(4097);
+  const bin = (value: number) => Math.floor(Math.min(0.9999, value) * 4096);
+  for (const value of field) below[bin(value) + 1]++;
+  for (let i = 1; i < below.length; i++) below[i] += below[i - 1];
+  return Uint8Array.from(field, (value) => (below[bin(value)] * 255) / field.length);
 }
 
 export function createFoamTexture() {

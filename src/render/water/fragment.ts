@@ -37,21 +37,24 @@ export const waterFragment = /* glsl */ `
   varying vec3 vWaterPosition;
   varying vec3 vWaterNormal;
   varying float vFold;
-  // Hulls near by: middle and bow direction (scene x, z); then the water's level there, speed 0-1, the shift of the
-  // waterline to starboard, and how much of the water round her shows.
+  varying float vHullLift;
+  // Hulls near by: middle and bow direction (scene x, z); then the water's level there, speed 0-1, heel
+  // from -1 (port side low) to 1, and how much of the water round her shows; then her waterline on each side.
   ${hullWaveGLSL}
   // Waves that have broken on the player's hull: place, strength, radius. slapped while any is showing.
   uniform vec4 slaps[${SLAP_PATCHES}];
   uniform bool slapped;
   #include <fog_pars_fragment>
 
-  // Foam covering the given fraction of the water, as lace that thins out as the amount falls. Beyond the distance
-  // where the lace can be made out it is an even tint.
+  // Foam covering the given fraction of the water, as lace that thins out as the amount falls. Further off,
+  // where the lace can't be made out, it is an even tint.
   float lace(float amount, float field, float distanceToEye) {
     float covered = clamp(amount, 0.0, 1.0);
     float soft = 0.13 + 0.12 * covered;
     float broken = smoothstep(1.0 - covered - soft, 1.0 - covered + soft, field) * smoothstep(0.0, 0.12, covered);
-    return mix(broken, covered * 0.8, smoothstep(14.0, 46.0, distanceToEye));
+    // Fine bubbles lie between the strands. They hold a thin trail together where only scraps of the lace are left.
+    float film = covered * mix(0.30, 0.80, smoothstep(5.0, 16.0, distanceToEye));
+    return mix(max(broken, film), film, smoothstep(9.0, 30.0, distanceToEye));
   }
 
   void main() {
@@ -127,36 +130,39 @@ export const waterFragment = /* glsl */ `
       for (int i = 0; i < ${HULLS}; ++i) {
         vec4 state = hullStates[i];
         if (state.w <= 0.0) continue;
-        vec2 at = hullLocal(p, hulls[i], state);
+        vec2 at = hullLocal(p, hulls[i]);
         if (dot(at, at) > 25.0) continue;
         vec2 ahead = hulls[i].zw;
         vec2 starboard = vec2(-ahead.y, ahead.x);
-        float speed = state.y;
-        float off = hullEdge(at);
-        float lift = hullLift(at, speed);
-        vec2 slope = vec2(hullLift(at + vec2(0.03, 0.0), speed) - lift, hullLift(at + vec2(0.0, 0.03), speed) - lift) / 0.03;
+        Hull ship = Hull(hullPort[i], hullStarboard[i], state.y, state.z);
+        float speed = ship.speed;
+        float off = hullEdge(at, ship);
+        float lift = hullLift(at, ship);
+        vec2 slope = vec2(hullLift(at + vec2(0.03, 0.0), ship) - lift, hullLift(at + vec2(0.0, 0.03), ship) - lift) / 0.03;
         float ring = max(off, 0.0);
         if (ring < 1.1) {
-          vec2 away = vec2(hullEdge(at + vec2(0.02, 0.0)) - off, hullEdge(at + vec2(0.0, 0.02)) - off) / 0.02;
+          vec2 away = vec2(hullEdge(at + vec2(0.02, 0.0), ship) - off, hullEdge(at + vec2(0.0, 0.02), ship) - off) / 0.02;
           slope -= away * cos(ring * 19.0 - time * 7.5 + detail.a * 5.0) * (0.10 + 0.10 * speed) * exp(-ring * 2.6)
             * (1.0 - smoothstep(0.6, 1.1, ring));
         }
         microSlope += state.w * (slope.x * ahead + slope.y * starboard);
         hullOff = min(hullOff, off + 0.3 * (1.0 - state.w));
         // A thin broken line where the water laps her, wider where a wave climbs her side and further aft along it.
-        float climb = smoothstep(0.0, 0.07, vWaterPosition.y - lift - state.x);
+        float climb = smoothstep(0.0, 0.07, vWaterPosition.y - vHullLift - state.x);
         float aft = clamp((0.85 - at.x) / 2.0, 0.0, 1.0);
         float width = 0.035 + 0.05 * climb + speed * (0.06 + 0.24 * aft);
-        float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.34 + 0.36 * speed + 0.34 * climb);
-        // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters.
-        vec2 crests = hullCrests(at);
-        float tumble = bump((at.x - 0.80) / 0.26) * exp(-ring * 5.5);
+        float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.24 + 0.46 * speed + 0.34 * climb);
+        // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters, once she has way on.
+        float way = smoothstep(0.08, 0.34, speed);
+        vec2 crests = hullCrests(at, ship);
+        float tumble = bump((at.x - hullBow(ship) + 0.03) / 0.26) * exp(-ring * 5.5);
         float breaking = smoothstep(0.12, 0.85, speed);
-        float white = max(edge, max(tumble * (0.35 + 0.75 * breaking), (crests.x + 0.9 * crests.y) * (0.16 + 0.62 * breaking)));
+        float white = max(edge, way * max(tumble * (0.35 + 0.75 * breaking), (crests.x + 0.9 * crests.y) * (0.16 + 0.62 * breaking)));
         // Water closing in behind the transom.
         float behind = -1.2 - at.x;
-        if (behind > -0.1) white = max(white, bump(at.y / (0.34 + 0.05 * behind)) * exp(-behind * 0.55) * (0.10 + 0.85 * sqrt(speed)) * smoothstep(-0.1, 0.1, behind));
-        churn = max(churn, white * state.w);
+        float centre = 0.5 * (ship.starboard.w - ship.port.w);
+        if (behind > -0.1) white = max(white, way * bump((at.y - centre) / (0.34 + 0.05 * behind)) * exp(-behind * 0.55) * (0.10 + 0.85 * sqrt(speed)) * smoothstep(-0.1, 0.1, behind));
+        churn = max(churn, white * (1.0 + 0.6 * hullLow(at, ship)) * hullReach(at) * state.w);
       }
     }
     // Wake: how much foam is left on the water, and the ridges of its arms.

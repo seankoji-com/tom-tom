@@ -1,46 +1,51 @@
 // The water round a hull: it meets her where her lines say it does, follows the boats near the camera, and leaves foam.
-import { PerspectiveCamera } from "three";
+import { PerspectiveCamera, Vector4 } from "three";
 import { describe, expect, it } from "vitest";
-import { section, zAt } from "../src/render/sabot/hull";
+import { section, stationAt } from "../src/render/sabot/hull";
 import { foamField } from "../src/render/water/foam";
-import { bowWave, createHullWater, hullEdge, HULLS, leeShift } from "../src/render/water/hull-wave";
+import { bowWave, createHullWater, heeledEdges, HULLS, waterline } from "../src/render/water/hull-wave";
 import { makeBoat, type Boat } from "../src/sim/boat";
 
-/** Half the width of the hull where the water crosses it at station t, with the starboard side `heel` degrees low; null if it is clear of the water. */
-function waterline(t: number, heel = 0): { port: number; starboard: number; ahead: number } | null {
-  const points = section(t);
-  const tilt = Math.tan((heel * Math.PI) / 180);
-  // How far each point of a side is above water that slopes up to starboard across the hull.
-  const cross = (side: 1 | -1) => {
-    const above = points.map(([x, y]) => y - side * x * tilt);
-    if (above[0] >= 0) return null;
-    const i = above.findIndex((h) => h >= 0);
-    const f = above[i - 1] / (above[i - 1] - above[i]);
-    return points[i - 1][0] + (points[i][0] - points[i - 1][0]) * f;
-  };
-  const port = cross(-1), starboard = cross(1);
-  return port === null || starboard === null ? null : { port, starboard, ahead: -zAt(t, 0) };
+/** The shader's reading of a waterline between its stations: straight from one to the next. */
+function sideAt(side: Vector4, ahead: number) {
+  const [a, b, c, d] = side.toArray();
+  const mix = (from: number, to: number, near: number, far: number) => from + (to - from) * Math.min(1, Math.max(0, (near - ahead) / (near - far)));
+  return ahead > 0.37 ? mix(a, b, 0.72, 0.37) : ahead > -0.37 ? mix(b, c, 0.37, -0.37) : mix(c, d, -0.37, -1.19);
 }
+const edges = (heel: number) => {
+  const port = new Vector4(), starboard = new Vector4();
+  waterline(heel, port, starboard);
+  return { port, starboard };
+};
 
 describe("the water's edge round a hull", () => {
-  it("follows the Sabot's lines from where the bow lifts clear to the transom", () => {
-    for (let t = 0.2; t <= 0.95; t += 0.05) {
-      const line = waterline(t)!;
-      expect(Math.abs(hullEdge(line.ahead, line.starboard)), `station ${t.toFixed(2)}`).toBeLessThan(0.05);
+  it("follows the Sabot's lines on both sides at every heel she sails at", () => {
+    for (const heel of [0, 7, 15, 22, 25]) {
+      const { port, starboard } = edges(heel);
+      for (let ahead = -1.15; ahead <= 0.7; ahead += 0.05) {
+        const { low, high } = heeledEdges(ahead, heel);
+        expect(Math.abs(sideAt(starboard, ahead) - low), `low side, ${heel} degrees, ${ahead.toFixed(2)} m`).toBeLessThan(0.05);
+        expect(Math.abs(sideAt(port, ahead) - high), `high side, ${heel} degrees, ${ahead.toFixed(2)} m`).toBeLessThan(0.05);
+      }
     }
-    // Under the overhang of the bow, and behind the transom, there is open water.
-    expect(waterline(0.1)).toBeNull();
-    expect(hullEdge(1.15, 0)).toBeGreaterThan(0.2);
-    expect(hullEdge(-1.45, 0)).toBeGreaterThan(0.15);
-    expect(hullEdge(0, 0)).toBeLessThan(-0.2);
   });
 
-  it("moves to the low side as she heels", () => {
-    const { port, starboard } = waterline(0.5, 15)!;
-    expect(leeShift(15)).toBeCloseTo((starboard - port) / 2, 1);
-    expect(leeShift(-15)).toBe(-leeShift(15));
-    expect(leeShift(60)).toBe(leeShift(15));
-    expect(leeShift(0)).toBe(0);
+  it("draws in on the high side as it lifts and spreads on the low one", () => {
+    const upright = edges(0), heeled = edges(25);
+    // Amidships she is 0.48 m a side upright; at 25 degrees the low side is in to 0.65 m and the high one out to 0.22 m.
+    expect(upright.port.z).toBeCloseTo(0.48, 1);
+    expect(upright.starboard.toArray()).toEqual(upright.port.toArray());
+    expect(heeled.starboard.z).toBeCloseTo(0.65, 2);
+    expect(heeled.port.z).toBeCloseTo(0.21, 2);
+  });
+
+  it("is the mirror image on the other tack, and stays put past the gunwale", () => {
+    for (const heel of [12, 25, 38, 70]) {
+      expect(edges(-heel).port.toArray()).toEqual(edges(heel).starboard.toArray());
+      expect(edges(-heel).starboard.toArray()).toEqual(edges(heel).port.toArray());
+    }
+    expect(edges(70).starboard.toArray()).toEqual(edges(40).starboard.toArray());
+    for (const width of [...edges(70).starboard.toArray(), ...edges(70).port.toArray()]) expect(width).toBeGreaterThan(0);
   });
 });
 
@@ -61,6 +66,12 @@ describe("the hulls the shader moves water round", () => {
     for (let i = 2; i < HULLS; i++) expect(water.states[i].w).toBe(0);
     expect(water.states[0].x).toBe(0.02);
     expect(water.states[0].y).toBeCloseTo(0.5);
+    // Which side is low: starboard for a positive heel, all the way by 25 degrees.
+    water.update([at(0, 0, { heel: -10 }), at(3, 0, { heel: 40 })], camera, 0);
+    expect(water.states[0].z).toBeCloseTo(-0.4);
+    expect(water.states[1].z).toBe(1);
+    expect(water.port[0].z).toBeGreaterThan(water.starboard[0].z);
+    expect(water.starboard[1].z).toBeGreaterThan(water.port[1].z);
   });
 
   it("push no water while capsized or wrecked", () => {
@@ -73,6 +84,16 @@ describe("the hulls the shader moves water round", () => {
     expect(bowWave(0)).toBe(0);
     expect(bowWave(1)).toBeLessThan(bowWave(2));
     expect(bowWave(9)).toBeLessThanOrEqual(0.15);
+  });
+
+  it("keep it below the low rail beside the bow when heeled", () => {
+    for (const heel of [0, 10, 20, 25]) {
+      // The rail abreast of the shoulder, turned down with the heel.
+      const [out, up] = section(stationAt(-0.72)).at(-1)!;
+      const rail = up * Math.cos((heel * Math.PI) / 180) - out * Math.sin((heel * Math.PI) / 180);
+      expect(bowWave(2.6, heel), `${heel} degrees`).toBeLessThan(rail);
+      expect(bowWave(2.6, -heel)).toBe(bowWave(2.6, heel));
+    }
   });
 });
 

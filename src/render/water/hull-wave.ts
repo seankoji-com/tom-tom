@@ -5,7 +5,9 @@
 // Places are metres ahead of the middle of the boat and to starboard of her centreline.
 import { Vector4, type Camera } from "three";
 import type { Boat } from "../../sim/boat";
-import { unit } from "../../sim/math";
+import { radians, unit } from "../../sim/math";
+import { section, stationAt } from "../sabot/hull";
+import { smoothstep } from "../sabot/dims";
 
 /** Hulls the shader moves water round at once: the player's and the nearest of the others. */
 export const HULLS = 4;
@@ -14,40 +16,79 @@ const FADE = { start: 22, end: 32 };
 /** Speed at which the bow wave is at its full height, metres per second. */
 const FULL_SPEED = 2.6;
 
-// The Sabot's waterline (the lines are in ../sabot/hull.ts): the pram bow is lifted clear, so the water meets her from
-// 0.83 m ahead of the middle to the transom. A box with rounded corners, drawn in toward the bow.
-const LINE = { middle: -0.195, halfLength: 0.91, halfBeam: 0.37, taper: 0.17, corner: 0.12 };
-/** Heeled, she floats on her low side: how far her waterline moves that way, metres, and the heel that takes it there. */
-const LEE_SHIFT = 0.1;
-const LEE_HEEL = 15;
+/** Metres ahead of the middle at which the waterline is measured: shoulder, midships forward and aft, transom. */
+const STATIONS = [0.72, 0.37, -0.37, -1.19] as const;
+/** The waterline runs from here at the bow, further forward as she heels and dips a corner of the pram bow, to the transom. */
+const BOW = { upright: 0.83, heeled: 1.0 };
+const TRANSOM = -1.22;
+const CORNER = 0.12;
+/** Heel at which the low side takes all it is going to of the bow wave, degrees. */
+const FULL_HEEL = 25;
+/** The waterline is worked out for every other degree of heel up to this, by when the gunwale is under. */
+const MOST_HEEL = 40;
+const STEP = 2;
 
-const step01 = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/** How far her waterline has moved to starboard at a heel in degrees (positive: starboard side low). */
-export const leeShift = (heel: number) => LEE_SHIFT * Math.max(-1, Math.min(1, heel / LEE_HEEL));
-
-/** Metres off the waterline of a hull upright in the water, negative inside it. The shader's hullEdge, for the tests. */
-export function hullEdge(ahead: number, starboard: number) {
-  const along = ahead - LINE.middle;
-  const outX = Math.abs(along) - LINE.halfLength;
-  const outY = Math.abs(starboard) - (LINE.halfBeam - LINE.taper * step01(0.3, 1.05, along));
-  return Math.hypot(Math.max(outX, 0), Math.max(outY, 0)) + Math.min(Math.max(outX, outY), 0) - LINE.corner;
+/**
+ * How far the water's edge is from the centreline on the low and the high side at a station, from the hull's own lines
+ * turned through a heel in degrees. With the gunwale under, the low edge is the gunwale.
+ */
+export function heeledEdges(ahead: number, heel: number) {
+  const half = section(stationAt(-ahead));
+  const cos = Math.cos(radians(heel)), sin = Math.sin(radians(heel));
+  // Round the section from the high gunwale under the keel to the low one: out toward the low side, and height.
+  const ring = [...half.map(([x, y]) => [-x, y]).reverse(), ...half.slice(1)].map(([x, y]) => [x * cos + y * sin, y * cos - x * sin]);
+  let high = 0, low = ring[ring.length - 1][0];
+  for (let i = 1; i < ring.length; i++) {
+    const [x0, y0] = ring[i - 1], [x1, y1] = ring[i];
+    if (y0 < 0 === y1 < 0) continue;
+    const x = x0 + ((x1 - x0) * y0) / (y0 - y1);
+    if (y1 < 0) high = -x;
+    else low = x;
+  }
+  return { low, high };
 }
 
-/** Height of the crest at the bow, metres, at a boat speed in metres per second. */
-export const bowWave = (speed: number) => 0.15 * Math.min(1, Math.max(0, speed / FULL_SPEED)) ** 1.2;
+/** The edges at STATIONS, low side then high, for each STEP of heel. */
+const EDGES = Array.from({ length: MOST_HEEL / STEP + 1 }, (_, i) => {
+  const edges = STATIONS.map((ahead) => heeledEdges(ahead, i * STEP));
+  return [edges.map((edge) => edge.low), edges.map((edge) => edge.high)];
+});
 
-/** Keeps the shader's hulls: `places` are x, z and the way she points (scene axes); `states` are the level of the water she floats on, speed 0–1, the shift of her waterline to starboard, and how much she shows. */
+/** Fills `port` and `starboard` with the distances from the centreline to the water's edge at STATIONS (positive heel: starboard low). */
+export function waterline(heel: number, port: Vector4, starboard: Vector4) {
+  const at = Math.min(MOST_HEEL, Math.abs(heel)) / STEP;
+  const i = Math.min(EDGES.length - 2, Math.floor(at));
+  const [low, high] = heel < 0 ? [port, starboard] : [starboard, port];
+  low.fromArray(EDGES[i][0]).lerp(scratch.fromArray(EDGES[i + 1][0]), at - i);
+  high.fromArray(EDGES[i][1]).lerp(scratch.fromArray(EDGES[i + 1][1]), at - i);
+}
+const scratch = new Vector4();
+
+/** Crest at the bow at full speed, metres, and the share of it left at FULL_HEEL, when her low rail is a hand above the water. */
+const CREST = 0.15;
+const HEELED = 0.5;
+/** How much more of it the low side takes than the middle, and the high side less, at FULL_HEEL. */
+const LOW_SIDE = 0.15;
+
+/** Height of the crest beside the bow on the low side, metres, at a boat speed in metres per second and a heel in degrees. */
+export function bowWave(speed: number, heel = 0) {
+  const heeled = Math.min(1, Math.abs(heel) / FULL_HEEL);
+  return CREST * Math.min(1, Math.max(0, speed / FULL_SPEED)) ** 1.2 * (1 - (1 - HEELED) * heeled) * (1 + LOW_SIDE * heeled);
+}
+
+/**
+ * Keeps the shader's hulls: `places` are x, z and the way she points (scene axes); `states` are the level of the water
+ * she floats on, speed 0–1, heel −1 (port side low) to 1, and how much she shows; `port` and `starboard` her waterline.
+ */
 export function createHullWater(heightAt: (x: number, z: number, time: number) => number) {
-  const places = Array.from({ length: HULLS }, () => new Vector4(0, 0, 0, -1));
-  const states = Array.from({ length: HULLS }, () => new Vector4());
+  const slots = (x: number, y: number, z: number, w: number) => Array.from({ length: HULLS }, () => new Vector4(x, y, z, w));
+  const places = slots(0, 0, 0, -1), states = slots(0, 0, 0, 0), port = slots(0, 0, 0, 0), starboard = slots(0, 0, 0, 0);
   const near: { boat: Boat; away: number }[] = [];
   return {
     places,
     states,
+    port,
+    starboard,
     update(boats: readonly Boat[], camera: Camera, time: number) {
       near.length = 0;
       for (let i = 1; i < boats.length; i++) {
@@ -63,50 +104,77 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
         }
         const ahead = unit(boat.heading);
         places[i].set(boat.x, -boat.z, ahead.x, -ahead.z);
-        states[i].set(heightAt(boat.x, boat.z, time), Math.min(1, Math.max(0, boat.speed / FULL_SPEED)), leeShift(boat.heel),
-          i === 0 ? 1 : 1 - step01(FADE.start, FADE.end, near[i - 1].away));
+        states[i].set(heightAt(boat.x, boat.z, time), Math.min(1, Math.max(0, boat.speed / FULL_SPEED)),
+          Math.min(1, Math.max(-1, boat.heel / FULL_HEEL)), i === 0 ? 1 : 1 - smoothstep(FADE.start, FADE.end, near[i - 1].away));
+        waterline(boat.heel, port[i], starboard[i]);
       }
     },
   };
 }
 
+const glsl = (value: number) => value.toFixed(3);
+
 export const hullWaveGLSL = /* glsl */ `
   uniform vec4 hulls[${HULLS}];
   uniform vec4 hullStates[${HULLS}];
+  uniform vec4 hullPort[${HULLS}];
+  uniform vec4 hullStarboard[${HULLS}];
 
-  // A place in the water as metres ahead of a hull's middle and to starboard of its (heeled) centreline.
-  vec2 hullLocal(vec2 p, vec4 hull, vec4 state) {
-    vec2 from = p - hull.xy;
-    return vec2(dot(from, hull.zw), dot(from, vec2(-hull.w, hull.z)) - state.z);
+  struct Hull { vec4 port; vec4 starboard; float speed; float heel; };
+
+  // A place in the water as metres ahead of a hull's middle and to starboard of its centreline.
+  vec2 hullLocal(vec2 p, vec4 place) {
+    vec2 from = p - place.xy;
+    return vec2(dot(from, place.zw), dot(from, vec2(-place.w, place.z)));
   }
 
+  // Water further than 5 m from a hull is none of its business; its effect dies away before that.
+  float hullReach(vec2 at) { return 1.0 - smoothstep(14.0, 25.0, dot(at, at)); }
+
+  // Between the stations the waterline runs straight.
+  float hullSide(vec4 side, float ahead) {
+    vec3 t = clamp((vec3(${STATIONS.slice(0, 3).map(glsl).join(", ")}) - ahead)
+      / vec3(${[0, 1, 2].map((i) => glsl(STATIONS[i] - STATIONS[i + 1])).join(", ")}), 0.0, 1.0);
+    return mix(mix(mix(side.x, side.y, t.x), side.z, t.y), side.w, t.z);
+  }
+
+  float hullBow(Hull hull) { return mix(${glsl(BOW.upright)}, ${glsl(BOW.heeled)}, abs(hull.heel)); }
+
   // Metres off the waterline, negative inside it.
-  float hullEdge(vec2 at) {
-    at.x -= ${LINE.middle};
-    vec2 outside = abs(at) - vec2(${LINE.halfLength}, ${LINE.halfBeam} - ${LINE.taper} * smoothstep(0.3, 1.05, at.x));
-    return length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - ${LINE.corner};
+  float hullEdge(vec2 at, Hull hull) {
+    float port = hullSide(hull.port, at.x);
+    float starboard = hullSide(hull.starboard, at.x);
+    float bow = hullBow(hull);
+    vec2 outside = vec2(abs(at.x - 0.5 * (bow + ${glsl(TRANSOM)})) - 0.5 * (bow - ${glsl(TRANSOM)}),
+      abs(at.y - 0.5 * (starboard - port)) - 0.5 * (starboard + port)) + ${glsl(CORNER)};
+    return length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - ${glsl(CORNER)};
   }
 
   float bump(float x) { return exp(-x * x); }
 
+  // -1 on the high side of a heeled hull to 1 on the low side, which ploughs the most water.
+  float hullLow(vec2 at, Hull hull) { return hull.heel * clamp(at.y / 0.35, -1.0, 1.0); }
+
   // Crests rolling off the shoulders (x) and the quarters (y), 0-1. They fall away astern as she leaves them behind.
-  vec2 hullCrests(vec2 at) {
-    float side = abs(at.y);
-    float fromBow = 0.72 - at.x;
+  vec2 hullCrests(vec2 at, Hull hull) {
+    float middle = 0.5 * (hull.port.y + hull.starboard.y);
+    float side = abs(at.y - 0.5 * (hull.starboard.y - hull.port.y));
+    float fromBow = hullBow(hull) - 0.11 - at.x;
     float fromStern = -0.95 - at.x;
     return vec2(
-      bump((side - 0.36 - 0.40 * fromBow) / (0.17 + 0.05 * max(fromBow, 0.0))) * smoothstep(-0.1, 0.35, fromBow) * exp(-0.62 * max(fromBow, 0.0)),
-      0.7 * bump((side - 0.42 - 0.34 * fromStern) / (0.17 + 0.05 * max(fromStern, 0.0))) * smoothstep(-0.1, 0.4, fromStern) * exp(-0.55 * max(fromStern, 0.0)));
+      bump((side - 0.82 * middle - 0.40 * fromBow) / (0.17 + 0.05 * max(fromBow, 0.0))) * smoothstep(-0.1, 0.35, fromBow) * exp(-0.62 * max(fromBow, 0.0)),
+      0.7 * bump((side - 0.95 * middle - 0.34 * fromStern) / (0.17 + 0.05 * max(fromStern, 0.0))) * smoothstep(-0.1, 0.4, fromStern) * exp(-0.55 * max(fromStern, 0.0)));
   }
 
-  // How far a hull lifts the water beside it, metres.
-  float hullLift(vec2 at, float speed) {
-    if (speed < 0.02) return 0.0;
-    float ring = max(hullEdge(at), 0.0);
-    float shape = bump((at.x - 0.80) / 0.34) * exp(-ring * 4.2)
-      - 0.42 * bump((at.x + 0.20) / 0.62) * exp(-ring * 3.4)
-      + 0.46 * bump((at.x + 1.75) / 0.36) * bump(at.y / 0.50);
-    vec2 crests = hullCrests(at);
-    return 0.15 * pow(speed, 1.2) * (shape + 0.62 * crests.x + 0.62 * crests.y);
+  // How far a hull lifts the water beside it, metres. Its shapes are broad enough for the mesh close to the camera.
+  float hullLift(vec2 at, Hull hull) {
+    if (hull.speed < 0.02) return 0.0;
+    float ring = max(hullEdge(at, hull), 0.0);
+    float centre = 0.5 * (hull.starboard.w - hull.port.w);
+    float shape = bump((at.x - hullBow(hull) + 0.06) / 0.42) * bump(ring / 0.36)
+      - 0.36 * bump((at.x + 0.25) / 0.62) * bump(ring / 0.42)
+      + 0.46 * bump((at.x + 1.75) / 0.42) * bump((at.y - centre) / 0.50);
+    vec2 crests = hullCrests(at, hull);
+    return ${glsl(CREST)} * pow(hull.speed, 1.2) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
   }
 `;

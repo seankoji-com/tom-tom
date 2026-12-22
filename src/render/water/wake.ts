@@ -70,8 +70,10 @@ export function createWakeMask(quality: Quality) {
           ctx.rotate(heading);
           ctx.translate(-0.16 * age, side * spread);
           ctx.rotate(-side * 0.33);
-          ctx.globalAlpha = 0.82 * fade;
-          const width = 0.14 + age * 0.037;
+          // An arm narrower than a texel would break up into beads: paint it wider and thinner instead.
+          const arm = 0.14 + age * 0.037;
+          const width = Math.max(arm, 1.4 / scale);
+          ctx.globalAlpha = 0.82 * fade * Math.sqrt(arm / width);
           ctx.drawImage(brush, -length / 2, -width / 2, length, width);
         }
         if (age < 1.5) {

@@ -76,18 +76,19 @@ export function createSpray(
     const heading = radians(boat.heading);
     const forwardX = Math.sin(heading);
     const forwardZ = -Math.cos(heading);
-    const reach = splash ? 0.08 : 0.9;
+    // Off the bow wave where it breaks clear of the topsides, just aft of the pram bow.
+    const reach = splash ? 0.08 : 0.78;
     const x = boat.x + forwardX * reach;
     const z = -boat.z + forwardZ * reach;
     // Drops leave the crest of the bow wave, not the water it has risen from.
-    const height = heightAt(x, -z, time) + (splash ? 0 : bowWave(boat.speed));
+    const height = heightAt(x, -z, time) + (splash ? 0 : bowWave(boat.speed, boat.heel));
     const lowSide = Math.sign(boat.heel) || 1;
     for (let i = 0; i < count && droplets.length < capacity; i++) {
       const side = splash || Math.random() < 0.63 ? lowSide : -lowSide;
       const across = side * (0.28 + Math.random() * (splash ? 1.35 : 0.75));
       const fore = splash ? Math.random() * 1.9 - 0.95 : boat.speed * (0.20 + Math.random() * 0.27);
       const launch = splash ? 1.9 : 0.65 + boat.speed * 0.36;
-      const sourceOffset = side * (0.035 + Math.random() * (splash ? 0.38 : 0.12));
+      const sourceOffset = side * (splash ? 0.035 + Math.random() * 0.38 : 0.42 + Math.random() * 0.12);
       droplets.push({
         x: x - forwardZ * sourceOffset,
         y: height + 0.035 + Math.random() * 0.045,

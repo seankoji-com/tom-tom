@@ -124,6 +124,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     gustRange: { value: 0 },
     hulls: { value: [] as Vector4[] },
     hullStates: { value: [] as Vector4[] },
+    hullPort: { value: [] as Vector4[] },
+    hullStarboard: { value: [] as Vector4[] },
     slaps: { value: [] as Vector4[] },
     slapped: { value: false },
   };
@@ -224,6 +226,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const hulls = createHullWater(heightAt);
   uniforms.hulls.value = hulls.places;
   uniforms.hullStates.value = hulls.states;
+  uniforms.hullPort.value = hulls.port;
+  uniforms.hullStarboard.value = hulls.starboard;
   mesh.receiveShadow = quality === "high";
   mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
   scene.add(mesh);
