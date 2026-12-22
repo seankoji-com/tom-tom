@@ -10,7 +10,7 @@
 import { sheetForWind } from "./sim/boat";
 import { clamp, difference } from "./sim/math";
 import { TICK, type Key, type RaceState } from "./sim/race";
-import type { InputSink } from "./input";
+import { INPUT_MODE_EVENT, type InputSink } from "./input";
 import { Keys, STEER_RATE, SteerLoop } from "./gamepad";
 
 /** Degrees the drawn tiller swings at full rudder. */
@@ -301,6 +301,16 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
     tillerEl.classList.remove("active");
     ropeEl.classList.remove("active");
   };
+  /** The keyboard took over and the tiller and rope are hidden: let go of whatever they held, rudder and all. */
+  const standDown = () => {
+    if (!keys.held.size && !helm.holdingTiller && !helm.holdingRope && helm.tillerGoal === null && helm.ropeGoal === null) return;
+    keys.releaseAll();
+    helm.restart();
+    tillerEl.classList.remove("active");
+    ropeEl.classList.remove("active");
+  };
+  // Straight away, before the key that switched modes is pressed in the sim, so letting go never cancels it.
+  window.addEventListener(INPUT_MODE_EVENT, () => { if (!document.body.classList.contains("touch")) standDown(); });
   window.addEventListener("blur", letGo);
   document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
 
@@ -336,7 +346,10 @@ export function bindTouchHelm(sink: InputSink, state: () => RaceState, active: (
 
   function frame() {
     requestAnimationFrame(frame);
-    if (!document.body.classList.contains("touch")) return;
+    if (!document.body.classList.contains("touch")) {
+      standDown();
+      return;
+    }
     const st = state();
     if (st !== seen) {
       seen = st;

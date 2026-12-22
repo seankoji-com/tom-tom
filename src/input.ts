@@ -17,6 +17,35 @@ function normalise(key: string) {
   return key.length === 1 ? key.toLowerCase() : key;
 }
 
+/** Fired on window when touch mode turns on or off, with `detail` "touch" or "keyboard". */
+export const INPUT_MODE_EVENT = "tomtom-inputmode";
+
+/**
+ * Touch mode (the `touch` class on body) shows the on-screen tiller, rope and pads and names them in the coach's
+ * lines. It starts from the device, on when a finger is the main pointer, then follows what the sailor actually uses:
+ * a tap on the screen turns it on and a sailing key on a keyboard turns it off, so a touchscreen laptop gets the
+ * tiller once tapped and an iPad hides it once its keyboard steers. `fixed` (from `?touch=1` or `?touch=0`) pins it.
+ */
+export function bindInputMode(fixed: boolean | null) {
+  const set = (on: boolean) => {
+    if (document.body.classList.contains("touch") === on) return;
+    document.body.classList.toggle("touch", on);
+    window.dispatchEvent(new CustomEvent(INPUT_MODE_EVENT, { detail: on ? "touch" : "keyboard" }));
+  };
+  set(fixed ?? matchMedia("(pointer: coarse)").matches);
+  if (fixed !== null) return;
+  window.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "touch" || event.pointerType === "pen") set(true);
+  }, { capture: true });
+  window.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    // Typing in a field (the studio's) is not sailing.
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select"))) return;
+    if (toSimKey(normalise(event.key))) set(false);
+  }, { capture: true });
+}
+
 function toSimKey(raw: string): Key | null {
   if (raw === " ") return "c";
   return keySet.has(raw) ? (raw as Key) : null;
@@ -96,10 +125,8 @@ export function bindKeyboard(sink: InputSink) {
  * Several fingers can hold different pads at once; a key is released when its last finger lifts.
  * Returns whether touch controls are active.
  */
-export function bindTouch(sink: InputSink, force = false) {
-  const active = force || matchMedia("(pointer: coarse)").matches;
-  if (!active) return false;
-  document.body.classList.add("touch");
+/** The weight and wind pads. They are only shown in touch mode (see bindInputMode), but always wired. */
+export function bindTouch(sink: InputSink) {
   const fingers = new Map<number, { key: Key; pad: HTMLElement }>();
   const holding = (key: Key) => [...fingers.values()].some((finger) => finger.key === key);
   const lift = (pointerId: number) => {
@@ -138,5 +165,6 @@ export function bindTouch(sink: InputSink, force = false) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) releaseAll();
   });
-  return true;
+  // The pads disappear when the keyboard takes over: let go of anything a finger was holding.
+  window.addEventListener(INPUT_MODE_EVENT, releaseAll);
 }

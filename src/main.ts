@@ -22,7 +22,7 @@ import { MomentLog } from "./replay/moments";
 import { bindReview } from "./replay/review";
 import { bindReviewMap, bindRouteCard } from "./route/card";
 import { RouteLog } from "./route/log";
-import { bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
+import { bindInputMode, bindKeyboard, bindTouch, controlNames, type InputSink } from "./input";
 import { bindFeelMode, spinHud, syncHud } from "./hud";
 import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./render/boat";
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
@@ -435,8 +435,10 @@ const inputSink: InputSink = {
     else raceAgain();
   },
 };
+// Touch or keyboard mode: from the device, then whichever the sailor uses. `?touch=1` / `?touch=0` pins it.
+bindInputMode(params.get("touch") === "1" ? true : params.get("touch") === "0" ? false : null);
 bindKeyboard(inputSink);
-const touch = bindTouch(inputSink, params.get("touch") === "1");
+bindTouch(inputSink);
 ladder = bindLadder({
   player: () => selected,
   docked: () => docked,
@@ -472,7 +474,7 @@ const helmActive = () =>
   !docked && !optionsPanel.open && !ladder.menu && !review.state &&
   (ladder.run ? ladder.run.stars === null : !replaying && race.mode === "sailing" && !race.boat.finished);
 bindGamepad(analogueSink, displayedRace, pause, helmActive);
-if (touch) bindTouchHelm(analogueSink, displayedRace, helmActive, () => ladder?.run?.lesson === true,
+bindTouchHelm(analogueSink, displayedRace, helmActive, () => ladder?.run?.lesson === true,
   () => ladder?.run?.coached === true);
 
 /**
