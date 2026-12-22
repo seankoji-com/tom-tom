@@ -85,3 +85,61 @@ test("drag the tiller and the rope together, and the tiller springs back when le
   await page.screenshot({ path: ".artifacts/screens/touch-phone.png" });
   expect(errors).toEqual([]);
 });
+
+test("switches to the keyboard on a sailing key and back to touch on a tap", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await startRiver(page);
+  await page.waitForFunction(() => window.__tomtom?.frames() > 10);
+  await page.waitForFunction(() => window.__tomtom.state().tick > 10, undefined, { timeout: 10_000 });
+  const touchMode = () => page.evaluate(() => document.body.classList.contains("touch"));
+  const cdp = await page.context().newCDPSession(page);
+  const tap = async (x: number, y: number) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const viewport = page.viewportSize()!;
+
+  // A sailing key hands over to the keyboard: the on-screen helm goes.
+  await page.keyboard.press("ArrowDown");
+  expect(await touchMode()).toBe(false);
+  await expect(page.locator("#tiller")).toBeHidden();
+  // A tap on the screen brings it back.
+  await tap(viewport.width / 2, viewport.height * 0.45);
+  expect(await touchMode()).toBe(true);
+  await expect(page.locator("#tiller")).toBeVisible();
+
+  // The tiller is still swinging the rudder over (holding → in the sim) when the same key goes down on the keyboard:
+  // the tiller lets go first, so its release never cancels the key, and the key keeps steering.
+  const box = (await page.locator("#tiller").boundingBox())!;
+  const grip = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...grip, id: 2 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: grip.x - 200, y: grip.y, id: 2 }] });
+  await page.waitForFunction(() => window.__tomtom.state().held.has("ArrowRight"));
+  await page.keyboard.down("ArrowRight");
+  expect(await touchMode()).toBe(false);
+  await page.waitForTimeout(600);
+  const steering = await page.evaluate(() => {
+    const state = window.__tomtom.state();
+    return { steer: state.boat.steer, held: [...state.held] };
+  });
+  expect(steering.held).toEqual(["ArrowRight"]);
+  expect(steering.steer).toBe(1);
+  await page.keyboard.up("ArrowRight");
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => [...window.__tomtom.state().held])).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("?touch=1 and ?touch=0 pin the controls", async ({ page }) => {
+  await page.goto("/?touch=1");
+  await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+  await page.keyboard.press("ArrowDown");
+  expect(await page.evaluate(() => document.body.classList.contains("touch"))).toBe(true);
+  await page.goto("/?touch=0");
+  await page.waitForFunction(() => window.__tomtom?.frames() > 0);
+  await page.touchscreen.tap(200, 200);
+  expect(await page.evaluate(() => document.body.classList.contains("touch"))).toBe(false);
+});

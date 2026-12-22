@@ -101,7 +101,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 | Pause and see controls | Escape | Pause button |
 | Restart | R | Pause, then Restart |
 
-Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. Touch pads appear on touch screens; `?touch=1` forces them on.
+Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. The on-screen tiller, rope and pads appear on touch screens, then follow what you use: a tap on the screen shows them and a sailing key on a keyboard hides them. `?touch=1` or `?touch=0` pins them on or off.
 
 ## How it is built
 
