@@ -29,7 +29,14 @@ const PACE = 0.52;
 interface Watch {
   climb: number[];
   quiet: number[];
+  /** Where and on which side the hull was last watched, and in which update. */
+  x: number;
+  z: number;
+  side: number;
+  update: number;
 }
+/** A hull that moves further than this between frames, metres, has been put somewhere else. */
+const JUMP = 2;
 
 /** Watches the water against each near hull. `patches` are x, z (scene axes), strength and radius for the shader. */
 export function createSlaps(heightAt: (x: number, z: number, time: number) => number) {
@@ -38,6 +45,7 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
   const patches = Array.from({ length: SLAP_PATCHES }, () => new Vector4());
   const born = patches.map(() => ({ at: -Infinity, strength: 0 }));
   let next = 0;
+  let updates = 0;
   let player: Boat | undefined;
   return {
     patches,
@@ -48,13 +56,19 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
         for (const b of born) b.at = -Infinity;
       }
       if (dt > 0) {
+        updates++;
         for (const boat of boats) {
           if (boat.wreck || boat.recover > 0 || Math.hypot(boat.x - cameraX, -boat.z - cameraZ) > NEAR) continue;
           let watch = watches.get(boat);
-          const fresh = !watch;
-          if (!watch) watches.set(boat, watch = { climb: PLACES.map(() => 0), quiet: PLACES.map(() => 0) });
+          if (!watch) watches.set(boat, watch = { climb: PLACES.map(() => 0), quiet: PLACES.map(() => 0), x: boat.x, z: boat.z, side: 0, update: -1 });
           const ahead = unit(boat.heading);
           const side = difference(boat.from, boat.heading) < 0 ? -1 : 1;
+          // How fast the water climbs is known only from the same place on the same side a frame ago: not after a tack,
+          // a jump, or a while capsized or too far off to watch.
+          const jumped = Math.hypot(boat.x - watch.x, boat.z - watch.z) > JUMP;
+          const fresh = jumped || watch.update !== updates - 1 || watch.side !== side;
+          if (jumped && boat === player) for (const b of born) b.at = -Infinity;
+          Object.assign(watch, { x: boat.x, z: boat.z, side, update: updates });
           // Starboard of a heading (x, z) is (z, −x) with z north.
           const out = { x: side * ahead.z, z: -side * ahead.x };
           const level = heightAt(boat.x, boat.z, time);
@@ -63,9 +77,9 @@ export function createSlaps(heightAt: (x: number, z: number, time: number) => nu
             const z = boat.z + ahead.z * fore + out.z * across;
             const climb = heightAt(x, z, time) - level;
             const pace = fresh ? 0 : (climb - watch.climb[i]) / dt;
-            const crossed = watch.climb[i] < CLIMB && climb >= CLIMB;
+            const crossed = !fresh && watch.climb[i] < CLIMB && climb >= CLIMB;
             watch.climb[i] = climb;
-            watch.quiet[i] -= dt;
+            watch.quiet[i] = Math.max(0, watch.quiet[i] - dt);
             if (!crossed || pace < PACE || watch.quiet[i] > 0) continue;
             watch.quiet[i] = 1.2;
             const strength = Math.min(1, 0.2 + (pace - PACE) * 1.2 + 0.08 * boat.speed);

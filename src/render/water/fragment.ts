@@ -35,7 +35,8 @@ export const waterFragment = /* glsl */ `
   varying vec3 vWaterPosition;
   varying vec3 vWaterNormal;
   varying float vFold;
-  // The player's hull: middle and bow direction (scene x, z); then the water's level there, her speed 0-1, and 1 when afloat.
+  // The player's hull: middle and bow direction (scene x, z); then the water's level there, her speed 0-1, 1 when
+  // afloat, and 1 while any of the patches below is showing.
   uniform vec4 hull;
   uniform vec4 hullWash;
   // Waves that have broken on her: place, strength, radius.
@@ -186,20 +187,23 @@ export const waterFragment = /* glsl */ `
     }
     // Water breaking on the player's hull: a broken line of foam along it, wider and whiter where a wave climbs the
     // side, streaming aft as she sails; and the patches left by waves that burst on her.
+    // She sails on and leaves those behind, several metres by the time they have faded.
     float hullFoam = 0.0;
-    if (hullOff < 1.2) {
+    float burst = 0.0;
+    if (hullWash.w > 0.0 && dot(fromHull, fromHull) < 81.0) {
+      for (int i = 0; i < ${SLAP_PATCHES}; ++i) {
+        vec4 slap = slaps[i];
+        burst = max(burst, slap.z * (1.0 - smoothstep(0.35 * slap.w, slap.w, distance(p, slap.xy))));
+      }
+    }
+    if (hullOff < 1.2 || burst > 0.0) {
       // Bubbles: the breakup noise again, finer.
       float froth = 0.55 * detail.b + 0.45 * textureLod(rippleMap, p.yx * 2.7, log2(max(1.0, distanceToEye * 0.5))).b;
       float climb = smoothstep(0.0, 0.07, vWaterPosition.y - hullWash.x);
       float width = 0.05 + 0.07 * hullWash.y + 0.17 * climb;
       float lap = (1.0 - smoothstep(0.0, width, hullOff)) * (0.42 + 0.30 * hullWash.y + 0.55 * climb);
-      hullFoam = lap * smoothstep(0.60 - 0.36 * lap, 0.74 - 0.30 * lap, froth + 0.08 * ripple.x);
-      for (int i = 0; i < ${SLAP_PATCHES}; ++i) {
-        vec4 slap = slaps[i];
-        if (slap.z <= 0.0) continue;
-        float fill = slap.z * (1.0 - smoothstep(0.35 * slap.w, slap.w, distance(p, slap.xy)));
-        hullFoam += fill * smoothstep(0.62 - 0.42 * fill, 0.77 - 0.34 * fill, froth + 0.07 * ripple.y);
-      }
+      hullFoam = lap * smoothstep(0.60 - 0.36 * lap, 0.74 - 0.30 * lap, froth + 0.08 * ripple.x)
+        + burst * smoothstep(0.62 - 0.42 * burst, 0.77 - 0.34 * burst, froth + 0.07 * ripple.y);
     }
     // Gentle animated water-edge foam lapping along the sandstone banks and jetties.
     float shoreLap = 0.0;

@@ -90,8 +90,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   };
   if (hasCubemap) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
-  // Low quality adds up half as many waves, so its crests bunch up less before they should break.
-  defines.FOLD_GAIN = quality === "high" ? "1.0" : "1.6";
+  // Low quality adds up only the four longest waves, so its crests bunch up less: by 1.29, root mean square.
+  defines.FOLD_GAIN = quality === "high" ? "1.0" : "1.29";
   // Open water until setShore is called: far from any bank, no shelter.
   let shore = shoreTexture(new Uint8Array(OPEN_WATER), 1, 1);
   let pass: Pass | null = null;
@@ -231,10 +231,12 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
       // The player's hull, for the water that laps, breaks and spreads around it.
       const boat = frame.boats[0];
-      if (boat && !boat.wreck && !(boat.recover > 0)) {
+      if (boat) {
         const ahead = unit(boat.heading);
         uniforms.hull.value.set(boat.x, -boat.z, ahead.x, -ahead.z);
-        uniforms.hullWash.value.set(heightAt(boat.x, boat.z, time), Math.min(1, boat.speed / 2.6), 1, 0);
+        const afloat = !boat.wreck && !(boat.recover > 0);
+        uniforms.hullWash.value.set(heightAt(boat.x, boat.z, time), Math.min(1, boat.speed / 2.6), afloat ? 1 : 0,
+          slaps.patches.some(patch => patch.z > 0) ? 1 : 0);
       } else uniforms.hullWash.value.set(0, 0, 0, 0);
     },
     heightAt,

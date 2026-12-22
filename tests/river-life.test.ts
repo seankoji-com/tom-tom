@@ -211,12 +211,74 @@ describe("waves breaking on a hull", () => {
     expect(watch(1, 30).seen).toHaveLength(0);
   });
 
-  it("leaves foam that fades, and none while the picture is held still or she is over", () => {
+  it("leaves foam that stays in the water and fades, and breaks nothing on a hull held still or capsized", () => {
     const { slaps, boat } = watch(11, 60);
-    expect(slaps.patches.some((patch) => patch.z > 0)).toBe(true);
+    const showing = () => slaps.patches.filter((patch) => patch.z > 0).map((patch) => ({ x: patch.x, y: patch.y, z: patch.z }));
+    const before = showing();
+    expect(before.length).toBeGreaterThan(0);
     expect(slaps.update([boat], boat.x, -boat.z, 60, 0)).toHaveLength(0);
+    // Over she goes: no new bursts, whatever the waves do, and the foam already down fades where it lies.
     boat.recover = 1;
-    expect(slaps.update([boat], boat.x, -boat.z, 65, TICK)).toHaveLength(0);
-    expect(slaps.patches.every((patch) => patch.z === 0)).toBe(true);
+    slaps.update([boat], boat.x, -boat.z, 60.05, 0.05);
+    showing().forEach((patch) => {
+      const was = before.find((b) => b.x === patch.x && b.y === patch.y)!;
+      expect(patch.z).toBeLessThan(was.z);
+    });
+    for (let i = 0; i < 20 / TICK; i++) expect(slaps.update([boat], boat.x, -boat.z, 60.05 + i * TICK, TICK)).toHaveLength(0);
+    expect(showing()).toHaveLength(0);
+  });
+
+  it("is not set off by a tack, a jump, a righting or a boat coming back into view", () => {
+    // Water a hand higher on the port side and to the east, and quite still: nothing ever climbs a hull.
+    const slaps = createSlaps((x) => (x < 0 ? 0.2 * Math.min(1, -x) : x > 50 ? 0.2 * (x - 100) : 0));
+    const { boat } = showcase();
+    Object.assign(boat, { x: 0, z: 0, heading: 0, from: 45, recover: 0 });
+    let time = 0;
+    const see = (camera = 0) => slaps.update([boat], camera, 0, (time += TICK), TICK).length;
+    expect(see() + see()).toBe(0);
+    boat.from = 315; // tacked: the weather side is now the high one
+    expect(see() + see()).toBe(0);
+    boat.from = 45;
+    expect(see()).toBe(0);
+    boat.recover = 1;
+    see();
+    boat.recover = 0;
+    boat.from = 315;
+    expect(see() + see()).toBe(0);
+    boat.from = 45;
+    see(500); // out of sight
+    boat.from = 315;
+    expect(see() + see()).toBe(0);
+    boat.from = 45;
+    see();
+    boat.x = 100; // put somewhere else
+    expect(see(100) + see(100)).toBe(0);
+  });
+});
+
+describe("whitecaps", () => {
+  it("cover about as much of the river at low quality as at high", () => {
+    // How far the crests bunch the surface together, as the vertex shader works it out (vFold), over open water.
+    const cover = (quality: "high" | "low", gain: number) => {
+      const chop = createChop(quality);
+      chop.setWind(30, 9);
+      let breaking = 0;
+      const points = 40000;
+      for (let n = 0; n < points; n++) {
+        const x = (n % 200) * 1.37, z = Math.floor(n / 200) * 1.91;
+        let xx = 1, xz = 0, zz = 1;
+        chop.vectors.forEach((wave, i) => {
+          const k = Math.hypot(wave.x, wave.y), dx = wave.x / k, dz = wave.y / k;
+          const pinch = 0.68 * wave.z * k * Math.sin(wave.x * x + wave.y * z + chop.phases[i]);
+          xx -= pinch * dx * dx; xz -= pinch * dx * dz; zz -= pinch * dz * dz;
+        });
+        if (gain * (1 - (xx * zz - xz * xz)) > 0.28) breaking++;
+      }
+      return breaking / points;
+    };
+    const high = cover("high", 1), low = cover("low", 1.29);
+    expect(high).toBeGreaterThan(0.005);
+    expect(low / high).toBeGreaterThan(0.5);
+    expect(low / high).toBeLessThan(1.6);
   });
 });

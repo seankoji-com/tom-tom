@@ -1204,7 +1204,6 @@ export class SailorRig {
   sway(sway: SwayPose, tillerTip: Vector3) {
     if (!this.started || !this.cockpit) return;
     if (!this.swayed) {
-      this.swayed = true;
       this.stillTiller.copy(this.tillerHand);
       this.stillSheet.copy(this.sheetHand);
       this.stillHead.copy(this.headTop);
@@ -1212,6 +1211,9 @@ export class SailorRig {
     // Not under the boom, where the head has no room, nor on the way in or out of the water.
     const room = smoothstep(BOOM_OVERHEAD + 0.02, 0.5, boomDistance(this.stillHead.x, this.stillHead.z, this.lastBoom, this.cockpit));
     const much = room * (1 - smoothstep(0, 0.4, this.duck)) * (1 - smoothstep(0, 0.1, this.swim)) * smoothstep(0.6, 1, this.state.seat);
+    // All of that is the tick's, so with no sway in this tick the pose it wrote still stands.
+    if (much === 0) return;
+    this.swayed = true;
     for (let i = 0; i < this.bones.length; i++) {
       this.q[i].copy(this.shownQ[i]);
       this.p[i].copy(this.shownP[i]);
@@ -1246,6 +1248,12 @@ export class SailorRig {
       handTarget.copy(tip).addScaledVector(moved, lerp(0.35, 0.12, steers));
       const free = much * (1 - steers) * (this.crew && i === 1 ? 0.7 : 1);
       handTarget.addScaledVector(Y, sway.handUp * free).addScaledVector(chestForward, -sway.handIn * free);
+      if (steers > 0) {
+        // The extension is only so long: the hand on it stops where it ends.
+        v2.copy(this.stillTiller).add(handTarget).sub(tip).sub(tillerTip);
+        const over = v2.length() - EXTENSION_LEN;
+        if (over > 0) handTarget.addScaledVector(v2.normalize(), -over * steers);
+      }
       // The elbow keeps the side it had, wandering a little. The carried direction settles it for a straight arm.
       alongArm.copy(tip).sub(this.shownP[arm.root]).normalize();
       pole.copy(this.shownP[arm.middle]).sub(this.shownP[arm.root]);
@@ -1259,9 +1267,6 @@ export class SailorRig {
     const mix = this.crew ? 1 : this.handsMix;
     this.tillerHand.copy(this.stillTiller).add(v1.copy(palms[0]).lerp(palms[1], mix));
     this.sheetHand.copy(this.stillSheet).add(v1.copy(palms[1]).lerp(palms[0], mix));
-    if (!this.crew && this.tillerHand.distanceTo(tillerTip) > EXTENSION_LEN) {
-      this.tillerHand.sub(tillerTip).setLength(EXTENSION_LEN).add(tillerTip);
-    }
     this.writePose(this.joint("pelvis"));
   }
 
