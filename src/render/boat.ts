@@ -53,6 +53,8 @@ export interface BoatFrame {
   dt: number;
   /** Water height under the boat, metres, if the water module provides one. */
   waterHeight?: number;
+  /** Slope of the water under the hull, up toward the bow and up toward starboard, for boats near enough to see it. */
+  waterSlope?: { fore: number; side: number };
   /** Distance from camera in metres, used for rival detail LOD (omitted in art-check views). */
   cameraDistance?: number;
 }
@@ -540,6 +542,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // Smoothed motion that is purely visual.
   let pitch = 0;
   let roll = 0;
+  /** How fast she is rolling and pitching on the waves, radians per second. */
+  let rollPace = 0;
+  let pitchPace = 0;
+  const deck = { roll: 0, pitch: 0, height: 0, speed: 0 };
   let lastWater: number | null = null;
   let heave = 0;
   let wasRecovering = false;
@@ -619,8 +625,13 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         // Rising water lifts the bow first; the rate of change stands in for the wave slope.
         if (lastWater !== null && dt > 0) heave = ease(heave, (frame.waterHeight - lastWater) / dt, 6, dt);
         lastWater = frame.waterHeight;
-        pitchTarget += Math.max(-0.07, Math.min(0.07, heave * 0.12));
-        rollTarget += Math.max(-0.05, Math.min(0.05, heave * 0.05 * Math.sin(time * 0.9 + phase)));
+        if (frame.waterSlope) {
+          pitchTarget += Math.max(-0.08, Math.min(0.08, frame.waterSlope.fore * 0.6));
+          rollTarget += Math.max(-0.07, Math.min(0.07, frame.waterSlope.side * 0.6));
+        } else {
+          pitchTarget += Math.max(-0.07, Math.min(0.07, heave * 0.12));
+          rollTarget += Math.max(-0.05, Math.min(0.05, heave * 0.05 * Math.sin(time * 0.9 + phase)));
+        }
       }
       // Capsize: the sim holds the heel just past the spill angle; lay her right over, then bring her back up.
       const recovering = boat.recover > 0;
@@ -634,11 +645,32 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         // The sailor reads the same roll to stay upright in the water (./sabot/sailor-pose.ts).
         rollTarget += heelFor(capsizeRoll(boat.heel, boat.recover) - boat.heel);
         roll = ease(roll, rollTarget, 14, dt);
+        rollPace = 0;
+      } else if (frame.waterSlope) {
+        // A hull has weight: she rolls late to a wave, a little past it, and back.
+        const steps = Math.ceil(dt * 60 - 1e-6), step = steps ? dt / steps : 0;
+        for (let i = 0; i < steps; i++) {
+          rollPace += (22 * (rollTarget - roll) - 4.2 * rollPace) * step;
+          roll += rollPace * step;
+        }
       } else {
         roll = ease(roll, rollTarget, 5, dt);
+        rollPace = 0;
       }
-      pitch = ease(pitch, pitchTarget, 4, dt);
+      if (frame.waterSlope) {
+        const steps = Math.ceil(dt * 60 - 1e-6), step = steps ? dt / steps : 0;
+        for (let i = 0; i < steps; i++) {
+          pitchPace += (34 * (pitchTarget - pitch) - 6.5 * pitchPace) * step;
+          pitch += pitchPace * step;
+        }
+      } else {
+        pitch = ease(pitch, pitchTarget, 4, dt);
+        pitchPace = 0;
+      }
       if (frame.jump) {
+        rollPace = pitchPace = 0;
+        sailor.still();
+        crew?.still();
         roll = rollTarget;
         pitch = pitchTarget;
       }
@@ -664,6 +696,15 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       gear(boat);
       sailor.ready(boat, tillerTip, ratchet);
       crew?.ready(boat, tillerTip, ratchet);
+      // Bodies sway where they can be seen to; not with reduced motion, which draws without a tick.
+      if (frame.waterSlope && frame.tick !== undefined && !boat.wreck && !recovering) {
+        deck.roll = group.rotation.z + rig.rotation.z;
+        deck.pitch = rig.rotation.x;
+        deck.height = group.position.y;
+        deck.speed = boat.speed;
+        sailor.sway(deck, time, dt, tillerTip);
+        crew?.sway(deck, time, dt, tillerTip);
+      }
 
       // Rival distance LOD: hide sub-pixel ropes/fittings/cockpit-mask on distant boats to save draw calls and GPU uploads.
       const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;

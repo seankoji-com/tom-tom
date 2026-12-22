@@ -247,3 +247,18 @@ export function glance(time: number): Glance {
   const t = ((time % 9) + 9) % 9;
   return t < 3.6 ? "telltales" : t < 6.4 ? "mark" : "ahead";
 }
+
+/**
+ * Two times in three, a sailor due to look ahead has a look around instead: at the bank, another boat, whatever is
+ * out there. How far round from where the chest faces, radians, and how far up or down; null when not looking about.
+ */
+export function lookAround(time: number): { turn: number; lift: number } | null {
+  if (glance(time) !== "ahead") return null;
+  const cycle = Math.floor(time / 9);
+  const roll = (seed: number) => {
+    const s = Math.sin(cycle * 12.9898 + seed) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  if (roll(1.7) > 0.67) return null;
+  return { turn: (roll(4.1) < 0.5 ? -1 : 1) * (0.55 + 0.6 * roll(7.3)), lift: 0.16 * roll(9.9) - 0.06 };
+}

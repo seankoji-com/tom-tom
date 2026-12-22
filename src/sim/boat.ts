@@ -821,7 +821,7 @@ export function updateBoat(
 }
 
 /** Drops a wake point behind the transom every 0.11 s while she has way on, and lets points older than 4 s go. */
-function trailWake(boat: Boat, direction: Point, velocity: Point, dt: number) {
+export function trailWake(boat: Boat, direction: Point, velocity: Point, dt: number) {
   boat.wakeClock += dt;
   if (boat.wakeClock >= 0.11 && boat.speed > 0.4) {
     boat.wakeClock = 0;

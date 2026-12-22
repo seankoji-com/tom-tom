@@ -13,6 +13,7 @@ import { createRippleTexture } from "./water/detail";
 import { waterFragment } from "./water/fragment";
 import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
+import { createSlaps, type Slap } from "./water/slap";
 import { createWakeMask } from "./water/wake";
 
 export interface WaterFrame {
@@ -29,6 +30,8 @@ export interface WaterFrame {
   gusts?: GustField | null;
   raceSeconds?: number;
   pass?: Pass | null;
+  /** Waves that broke on a hull this frame, filled in by WaterView.update for the spray. */
+  slaps?: readonly Slap[];
 }
 
 export type { ShoreMask } from "./water/shore";
@@ -49,6 +52,8 @@ export interface WaterView {
   invalidateReflectCache(): void;
   /** Water surface height in metres at a sim-space position and render time. */
   heightAt(x: number, z: number, time: number): number;
+  /** Slope of the water a hull sits on at a sim-space position and heading: rise per metre toward the bow and starboard. */
+  slopeAt(x: number, z: number, heading: number, time: number): { fore: number; side: number };
   dispose(): void;
 }
 
@@ -85,6 +90,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   };
   if (hasCubemap) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
+  // Low quality adds up only the four longest waves, so its crests bunch up less: by 1.29, root mean square.
+  defines.FOLD_GAIN = quality === "high" ? "1.0" : "1.29";
   // Open water until setShore is called: far from any bank, no shelter.
   let shore = shoreTexture(new Uint8Array(OPEN_WATER), 1, 1);
   let pass: Pass | null = null;
@@ -111,6 +118,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     wakeOrigin: { value: wake.origin },
     gustPatches: { value: Array.from({ length: GUST_PATCHES }, () => new Vector4()) },
     gustRange: { value: 0 },
+    hull: { value: new Vector4(0, 0, 0, -1) },
+    hullWash: { value: new Vector4() },
+    slaps: { value: [] as Vector4[] },
   };
   const patches: PatchState[] = [];
   const material = new ShaderMaterial({
@@ -194,6 +204,12 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       }
     };
   }
+  const heightAt = (x: number, z: number, time: number) => {
+    const wave = pass && washAt(pass, { x, z, heading: 0 });
+    return chop.heightAt(x, z, time) + 0.22 * (wave?.strength ?? 0);
+  };
+  const slaps = createSlaps(heightAt);
+  uniforms.slaps.value = slaps.patches;
   mesh.receiveShadow = quality === "high";
   mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
   scene.add(mesh);
@@ -212,10 +228,28 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       chop.centre.copy(camera.position);
       wake.update(frame.boats, camera.position.x, camera.position.z, time);
       setGustUniforms(uniforms, frame.gusts ?? null, frame.raceSeconds ?? 0, patches);
+      frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
+      // The player's hull, for the water that laps, breaks and spreads around it.
+      const boat = frame.boats[0];
+      if (boat) {
+        const ahead = unit(boat.heading);
+        uniforms.hull.value.set(boat.x, -boat.z, ahead.x, -ahead.z);
+        const afloat = !boat.wreck && !(boat.recover > 0);
+        uniforms.hullWash.value.set(heightAt(boat.x, boat.z, time), Math.min(1, boat.speed / 2.6), afloat ? 1 : 0,
+          slaps.patches.some(patch => patch.z > 0) ? 1 : 0);
+      } else uniforms.hullWash.value.set(0, 0, 0, 0);
     },
-    heightAt(x, z, time) {
-      const wave = pass && washAt(pass, { x, z, heading: 0 });
-      return chop.heightAt(x, z, time) + 0.22 * (wave?.strength ?? 0);
+    heightAt,
+    slopeAt(x, z, heading, time) {
+      const slope = chop.slopeAt(x, z, heading, time);
+      if (pass) {
+        const { x: fx, z: fz } = unit(heading);
+        const wash = (fore: number, side: number) =>
+          0.22 * (washAt(pass!, { x: x + fx * fore + fz * side, z: z + fz * fore - fx * side, heading: 0 })?.strength ?? 0);
+        slope.fore += (wash(0.9, 0) - wash(-0.9, 0)) / 1.8;
+        slope.side += wash(0, 0.5) - wash(0, -0.5);
+      }
+      return slope;
     },
     setShore(mask) {
       shore.dispose();

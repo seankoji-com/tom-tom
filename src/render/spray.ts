@@ -3,6 +3,7 @@ import type { Boat } from "../sim/boat";
 import { radians } from "../sim/math";
 import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
 import type { WaterFrame, WaterView } from "./water";
+import type { Slap } from "./water/slap";
 
 interface Droplet {
   x: number;
@@ -14,6 +15,8 @@ interface Droplet {
   life: number;
   age: number;
   size: number;
+  /** How readily the wind takes it: 1 mist, less for solid water. */
+  light: number;
 }
 
 export function createSpray(
@@ -93,6 +96,31 @@ export function createSpray(
         age: 0,
         life: 0.24 + Math.random() * (splash ? 0.56 : 0.44),
         size: (splash ? 0.021 : 0.012) + Math.random() * 0.032,
+        light: 1,
+      });
+    }
+  }
+
+  /** A wave bursting on a hull: up the side in a fan, most of it falling back beside her. */
+  function burst(slap: Slap, time: number) {
+    const count = Math.round((quality === "high" ? 46 : 18) * slap.strength);
+    const height = heightAt(slap.x, slap.z, time);
+    const { out } = slap;
+    for (let i = 0; i < count && droplets.length < capacity; i++) {
+      // Along the hull's side, both ways from where it struck.
+      const along = (Math.random() - 0.5) * 2;
+      const away = 0.15 + Math.random() * 0.75;
+      droplets.push({
+        x: slap.x + out.x * 0.05 - out.z * along * 0.22,
+        y: height + 0.02 + Math.random() * 0.05,
+        z: -(slap.z + out.z * 0.05 + out.x * along * 0.22),
+        vx: out.x * away - out.z * along * 0.55,
+        vy: (1.15 + 1.7 * slap.strength) * (0.4 + Math.random() * 0.8),
+        vz: -(out.z * away + out.x * along * 0.55),
+        age: 0,
+        life: 0.35 + Math.random() * 0.45,
+        size: 0.014 + Math.random() ** 2 * 0.05,
+        light: 0.3,
       });
     }
   }
@@ -115,8 +143,8 @@ export function createSpray(
           droplets.pop();
           continue;
         }
-        drop.vx += (wind.x * 0.48 - drop.vx) * drag;
-        drop.vz += (wind.z * 0.48 - drop.vz) * drag;
+        drop.vx += (wind.x * 0.48 - drop.vx) * drag * drop.light;
+        drop.vz += (wind.z * 0.48 - drop.vz) * drag * drop.light;
         drop.x += drop.vx * dt;
         drop.z += drop.vz * dt;
         drop.y += (drop.vy - 3.3 * dt) * dt;
@@ -142,6 +170,8 @@ export function createSpray(
         emitter.time = boat.time;
         emitter.recovering = recovering;
       }
+
+      for (const slap of frame.slaps ?? []) burst(slap, time);
 
       const pixelRatio = getPixelRatio ? getPixelRatio() : Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1);
       material.uniforms.viewportHeight.value = 0.5 * window.innerHeight * pixelRatio;
