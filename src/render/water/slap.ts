@@ -21,7 +21,7 @@ const PATCH_LIFE = 2.2;
 /** Boats further than this from the camera are not watched, metres. */
 const NEAR = 32;
 /** Places on the weather side that waves strike, metres ahead of the middle and out from the centreline. */
-const PLACES = [[1.02, 0.36], [0.1, 0.6]] as const;
+const PLACES = [[0.74, 0.4], [0.1, 0.6]] as const;
 /** How far up a hull, and how fast, a wave climbs before it breaks: metres, metres per second. */
 const CLIMB = 0.055;
 const PACE = 0.52;

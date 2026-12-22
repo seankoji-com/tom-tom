@@ -2,15 +2,17 @@ import { unit } from "../sim/math";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { washAt, type Pass } from "../sim/wash";
 import {
-  ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter, Mesh,
-  NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
+  ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
+  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
   type ColorRepresentation, type Object3D, type Scene,
 } from "three";
 import type { Boat } from "../sim/boat";
 import { GUST_PATCHES, GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/gusts";
 import { COCKPIT_STENCIL, type Quality } from "./frame";
 import { createRippleTexture } from "./water/detail";
+import { createFoamTexture } from "./water/foam";
 import { waterFragment } from "./water/fragment";
+import { createHullWater } from "./water/hull-wave";
 import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createSlaps, type Slap } from "./water/slap";
@@ -79,6 +81,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const geometry = createWaterGrid(quality, study);
   const chop = createChop(quality, study);
   const ripple = createRippleTexture();
+  const foam = createFoamTexture();
   const wake = createWakeMask(quality);
   const sky = scene.environment;
   const hasCubemap = sky instanceof CubeTexture;
@@ -114,13 +117,17 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     shoreRange: { value: 48 },
     bankReflection: { value: new Color(0x2c3b27) },
     rippleMap: { value: ripple },
+    foamMap: { value: foam },
     wakeMap: { value: wake.texture },
     wakeOrigin: { value: wake.origin },
     gustPatches: { value: Array.from({ length: GUST_PATCHES }, () => new Vector4()) },
     gustRange: { value: 0 },
-    hull: { value: new Vector4(0, 0, 0, -1) },
-    hullWash: { value: new Vector4() },
+    hulls: { value: [] as Vector4[] },
+    hullStates: { value: [] as Vector4[] },
+    hullPort: { value: [] as Vector4[] },
+    hullStarboard: { value: [] as Vector4[] },
     slaps: { value: [] as Vector4[] },
+    slapped: { value: false },
   };
   const patches: PatchState[] = [];
   const material = new ShaderMaterial({
@@ -168,8 +175,14 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   if (mirror) {
     mirror.rotation.x = -Math.PI / 2;
     mirror.updateMatrixWorld();
+    // Smaller copies of the picture, for the blur a breeze puts on it.
+    const picture = mirror.getRenderTarget().texture;
+    picture.generateMipmaps = true;
+    picture.minFilter = LinearMipmapLinearFilter;
+    // A ripple at the edge of the screen can reflect what is just past it: near enough the same as what is just inside.
+    picture.wrapS = picture.wrapT = MirroredRepeatWrapping;
     material.defines.RIVER_MIRROR = 1;
-    material.uniforms.riverMap = { value: mirror.getRenderTarget().texture };
+    material.uniforms.riverMap = { value: picture };
     material.uniforms.riverMatrix = (mirror.material as ShaderMaterial).uniforms.textureMatrix;
     // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
     // reflections jump each time it catches up, several times a second while the boat moves.
@@ -210,6 +223,11 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   };
   const slaps = createSlaps(heightAt);
   uniforms.slaps.value = slaps.patches;
+  const hulls = createHullWater(heightAt);
+  uniforms.hulls.value = hulls.places;
+  uniforms.hullStates.value = hulls.states;
+  uniforms.hullPort.value = hulls.port;
+  uniforms.hullStarboard.value = hulls.starboard;
   mesh.receiveShadow = quality === "high";
   mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
   scene.add(mesh);
@@ -229,15 +247,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       wake.update(frame.boats, camera.position.x, camera.position.z, time);
       setGustUniforms(uniforms, frame.gusts ?? null, frame.raceSeconds ?? 0, patches);
       frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
-      // The player's hull, for the water that laps, breaks and spreads around it.
-      const boat = frame.boats[0];
-      if (boat) {
-        const ahead = unit(boat.heading);
-        uniforms.hull.value.set(boat.x, -boat.z, ahead.x, -ahead.z);
-        const afloat = !boat.wreck && !(boat.recover > 0);
-        uniforms.hullWash.value.set(heightAt(boat.x, boat.z, time), Math.min(1, boat.speed / 2.6), afloat ? 1 : 0,
-          slaps.patches.some(patch => patch.z > 0) ? 1 : 0);
-      } else uniforms.hullWash.value.set(0, 0, 0, 0);
+      uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
+      hulls.update(frame.boats, camera, time);
     },
     heightAt,
     slopeAt(x, z, heading, time) {
@@ -268,6 +279,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       geometry.dispose();
       material.dispose();
       ripple.dispose();
+      foam.dispose();
       shore.dispose();
       wake.texture.dispose();
     },

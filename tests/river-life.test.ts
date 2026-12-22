@@ -38,7 +38,8 @@ describe("the home screen's boat", () => {
       if (cruise.step()) {
         returns++;
         expect(faded).toBe(true);
-        for (const point of boat.wake) expect(Math.hypot(point.x - boat.x, point.z - boat.z)).toBeLessThan(6);
+        // Her wake came with her: four seconds of it, from just behind the transom.
+        for (const point of boat.wake) expect(Math.hypot(point.x - boat.x, point.z - boat.z)).toBeLessThan(4 * CRUISE_SPEED + 2);
       } else expect(Math.hypot(boat.x - x, boat.z - z)).toBeCloseTo(CRUISE_SPEED * TICK, 6);
       if (i % 60) continue;
       for (const [dx, dz] of [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8]]) expect(river.ground(boat.x + dx, boat.z + dz)).toBeLessThan(-0.3);
