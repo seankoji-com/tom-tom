@@ -6,17 +6,23 @@ import { windToward, type Quality } from "../frame";
 
 // Wavelength (m), amplitude (m), propagation offset (degrees), initial phase.
 // Longest waves only appear as centimetres of sheltered-river chop.
+// Together with the ripples drawn on them (./fragment.ts) they are as steep as water measured at sea in 9 knots.
 const CHOP = [
-  [4.7, 0.052, -7, 0.6],
-  [2.8, 0.044, 24, 2.4],
-  [1.65, 0.036, -29, 5.1],
-  [0.92, 0.022, 9, 3.7],
-  [3.6, 0.027, -32, 4.2],
-  [1.21, 0.021, 32, 0.2],
-  [0.68, 0.012, -16, 2.8],
-  [0.48, 0.008, 19, 1.6],
+  [4.7, 0.050, -7, 0.6],
+  [2.8, 0.038, 24, 2.4],
+  [1.65, 0.024, -29, 5.1],
+  [0.92, 0.011, 9, 3.7],
+  [3.6, 0.028, -32, 4.2],
+  [1.21, 0.013, 32, 0.2],
+  [0.68, 0.006, -16, 2.8],
+  [0.48, 0.003, 19, 1.6],
 ] as const;
 const HORIZONTAL = 0.68;
+/**
+ * How far the crests are taken to bunch up for a given wave, so that the steepest few of these low ones break. Low
+ * quality adds up only the four longest waves, whose crests bunch up less.
+ */
+export const FOLD_GAIN: Record<Quality, number> = { high: 1.7, low: 2.03 };
 const NEAR_SPAN = 15;
 const LOD = { start: 10, end: 18, startByWavelength: 4, endByWavelength: 15 };
 

@@ -153,18 +153,23 @@ function quad(scene: Scene, strip: number) {
   };
 }
 
-// Translucent bells with four pale rings just breaking the surface.
+// Translucent bells with four pale rings, seen through the top of the water.
 function jellyfish(scene: Scene) {
   const bells = new InstancedMesh(new SphereGeometry(1,12,6), new MeshBasicMaterial({
-    color: 0xb5edff, transparent: true, opacity: .53, depthWrite: false,
+    color: 0x5f8f86, transparent: true, opacity: .34, depthWrite: false,
   }), 96);
   const rings = new MeshBuilder();
   for (let lobe = 0; lobe < 4; lobe++) {
     const a = lobe * Math.PI / 2;
     const point = (i: number, r: number) => new Vector3(.32*Math.cos(a)+r*Math.cos(i*Math.PI/5),.93,.32*Math.sin(a)+r*Math.sin(i*Math.PI/5));
-    for (let i = 0; i < 10; i++) rings.quad(point(i,.15),point(i,.25),point(i+1,.25),point(i+1,.15),0xffebfc);
+    for (let i = 0; i < 10; i++) rings.quad(point(i,.15),point(i,.25),point(i+1,.25),point(i+1,.15),0x9db8ae);
   }
-  const petals = new InstancedMesh(rings.build(), sceneryMaterial({ doubleSided:true }), bells.count);
+  const rim = sceneryMaterial({ doubleSided: true });
+  rim.transparent = true;
+  rim.opacity = .3;
+  rim.depthWrite = false;
+  rim.forceSinglePass = true;
+  const petals = new InstancedMesh(rings.build(), rim, bells.count);
   bells.userData.noReflect = true;
   petals.userData.noReflect = true;
   scene.add(bells, petals);

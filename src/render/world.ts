@@ -2,7 +2,7 @@
 // The far bank used to be a photo wrapped on a cylinder; it is now modelled in 3D from open
 // map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
-  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, Matrix4, Mesh, MeshBasicMaterial,
+  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial,
   UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
@@ -109,9 +109,10 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     // Baked once at startup (zero ongoing per-frame cost): 1024px per face gives crisp clouds & reflections.
     const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 1024 : 256, {
       type: halfFloat ? HalfFloatType : UnsignedByteType,
-      minFilter: LinearFilter,
+      // Smaller copies for the water, whose ripples blur the sky they mirror.
+      minFilter: LinearMipmapLinearFilter,
       magFilter: LinearFilter,
-      generateMipmaps: false,
+      generateMipmaps: true,
       depthBuffer: false,
       stencilBuffer: false,
     });

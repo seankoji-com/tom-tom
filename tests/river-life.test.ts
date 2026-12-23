@@ -10,7 +10,7 @@ import { cockpitFor, type Seat } from "../src/render/sabot/sailor";
 import { SailorRig } from "../src/render/sabot/sailor-rig";
 import { Sway, SWAY_LIMIT, type DeckMotion } from "../src/render/sabot/sailor-sway";
 import { createSlaps } from "../src/render/water/slap";
-import { createChop } from "../src/render/water/surface";
+import { createChop, FOLD_GAIN } from "../src/render/water/surface";
 import { createRace, stepRace, TICK } from "../src/sim/race";
 import { gearPoints, measures, sheetFor, skeleton } from "./helpers/sailor-harness";
 
@@ -260,7 +260,8 @@ describe("waves breaking on a hull", () => {
 describe("whitecaps", () => {
   it("cover about as much of the river at low quality as at high", () => {
     // How far the crests bunch the surface together, as the vertex shader works it out (vFold), over open water.
-    const cover = (quality: "high" | "low", gain: number) => {
+    const cover = (quality: "high" | "low") => {
+      const gain = FOLD_GAIN[quality];
       const chop = createChop(quality);
       chop.setWind(30, 9);
       let breaking = 0;
@@ -277,7 +278,7 @@ describe("whitecaps", () => {
       }
       return breaking / points;
     };
-    const high = cover("high", 1), low = cover("low", 1.29);
+    const high = cover("high"), low = cover("low");
     expect(high).toBeGreaterThan(0.005);
     expect(low / high).toBeGreaterThan(0.5);
     expect(low / high).toBeLessThan(1.6);
