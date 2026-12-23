@@ -12,7 +12,7 @@ export const washGLSL = /* glsl */ `
     float inset = ${SLOPE} * back - across;
     float crest = clamp(floor(inset / ${SPACING} + 0.5), 0.0, ${CRESTS - 1}.0);
     float wave = max(0.0, 1.0 - abs(inset - crest * ${SPACING}) / 1.2);
-    float churn = (1.0 - smoothstep(0.2, 1.3 + back * 0.07, across)) * (1.0 - smoothstep(3.0, 30.0, back));
+    float churn = (1.0 - smoothstep(0.4 + back * 0.03, 1.5 + back * 0.13, across)) * (1.0 - smoothstep(4.0, 42.0, back));
     return vec2(wave * min(1.0, (${TRAIL}.0 - back) / 15.0), churn);
   }
 `;

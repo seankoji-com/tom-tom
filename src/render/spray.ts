@@ -19,6 +19,8 @@ interface Droplet {
   size: number;
   /** How readily the wind takes it: 1 mist, less for solid water. */
   light: number;
+  /** How much of what is behind it a veil of fine spray hides, for one: a drop hides it all. */
+  veil?: number;
 }
 
 export function createSpray(
@@ -43,7 +45,7 @@ export function createSpray(
         vec4 eye = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * eye;
         float size = particle.x * projectionMatrix[1][1] * viewportHeight / max(0.2, -eye.z);
-        gl_PointSize = clamp(size, 1.0, 16.0);
+        gl_PointSize = clamp(size, 1.0, 72.0);
         vOpacity = particle.y * min(1.0, size);
       }
     `,
@@ -149,8 +151,10 @@ export function createSpray(
       const away = astern ? out * 0.5 : side * (1.1 + 1.5 * Math.random());
       droplets.push({
         x, y: heightAt(x, z, time) + 0.05, z: -z,
-        vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : 2.7) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
-        age: 0, life: 0.35 + 0.45 * Math.random(), size: 0.09 + 0.3 * Math.random() ** 2.5, light: 0.35,
+        vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : 3.3) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
+        age: 0, life: 0.35 + 0.45 * Math.random(), light: 0.35,
+        // Mostly sheets too fine to pick the drops out of, with drops flung clear of them.
+        ...(Math.random() < 0.45 ? { size: 0.45 + 0.75 * Math.random(), veil: 0.5 } : { size: 0.05 + 0.12 * Math.random() }),
       });
     }
   }
@@ -208,7 +212,7 @@ export function createSpray(
       material.uniforms.viewportHeight.value = 0.5 * window.innerHeight * pixelRatio;
       for (const [i, drop] of droplets.entries()) {
         position.setXYZ(i, drop.x, drop.y, drop.z);
-        particle.setXY(i, drop.size, 0.86 * (1 - (drop.age / drop.life) ** 1.6));
+        particle.setXY(i, drop.size, 0.86 * (drop.veil ?? 1) * (1 - (drop.age / drop.life) ** 1.6));
       }
       geometry.setDrawRange(0, droplets.length);
       position.needsUpdate = particle.needsUpdate = true;

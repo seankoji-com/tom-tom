@@ -156,7 +156,7 @@ function quad(scene: Scene, strip: number) {
 // Translucent bells with four pale rings, seen through the top of the water.
 function jellyfish(scene: Scene) {
   const bells = new InstancedMesh(new SphereGeometry(1,12,6), new MeshBasicMaterial({
-    color: 0x5f8f86, transparent: true, opacity: .34, depthWrite: false,
+    color: 0x64807c, transparent: true, opacity: .22, depthWrite: false,
   }), 96);
   const rings = new MeshBuilder();
   for (let lobe = 0; lobe < 4; lobe++) {
@@ -166,7 +166,7 @@ function jellyfish(scene: Scene) {
   }
   const rim = sceneryMaterial({ doubleSided: true });
   rim.transparent = true;
-  rim.opacity = .3;
+  rim.opacity = .2;
   rim.depthWrite = false;
   rim.forceSinglePass = true;
   const petals = new InstancedMesh(rings.build(), rim, bells.count);
