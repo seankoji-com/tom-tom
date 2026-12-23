@@ -337,7 +337,7 @@ function poseSailed() {
 /** Takes down where a sim step left the boats, for the picture to be drawn between steps. */
 function noteSailed() {
   const run = ladder.run;
-  if (run) glide.note(run.state, [run.state.boat, ...run.rivals]);
+  if (run) glide.note(run.state, [run.state.boat, ...run.rivals], run.state.pass);
   else glide.note(race, [race.boat, ...race.rivals], race.pass);
 }
 poseSailed();
@@ -757,7 +757,7 @@ function frame(now: number) {
     hudClock = 0;
   }
   if (paused && !preview) {
-    accumulator = 0;
+    // The part of a tick already drawn is kept, or the boats would slip back by it as the race goes on.
     scaler.resetWindow();
     if (hudClock === Infinity || !frames) {
       syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, practice });
@@ -983,7 +983,7 @@ function frame(now: number) {
   if (protest.hidden && rowingTime !== null && !preview && !debugCam && shown.mode === "sailing" && !shown.boat.recover) {
     const hit = shown.boat.impact;
     if (hit?.rower !== undefined) {
-      const age = (shown.tick - hit.tick) * TICK;
+      const age = (drawnTick - hit.tick) * TICK;
       if (age >= 0 && age <= 1.65) {
         const quad = rowingPose(rowingTime, ROWING_LANES[hit.rower]);
         chase.camera.updateMatrixWorld();

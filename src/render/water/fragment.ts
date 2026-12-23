@@ -124,7 +124,7 @@ export const waterFragment = /* glsl */ `
     vec4 sceneAlong(vec2 p, vec3 ray, float reach, float pictureLod) {
       vec3 at = vec3(p.x, 0.0, p.y) + ray * reach;
       vec4 projected = riverMatrix * vec4(at.x, -at.z, at.y, 1.0);
-      vec2 uv = projected.xy / projected.w;
+      vec2 uv = projected.xy / max(projected.w, 1e-4);
       // Past the top of the picture there is only sky.
       float inside = projected.w > 0.0 ? 1.0 - smoothstep(1.0, 1.05, uv.y) : 0.0;
       return textureLod(riverMap, uv, pictureLod) * inside;
