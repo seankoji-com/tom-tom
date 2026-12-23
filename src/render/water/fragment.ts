@@ -70,30 +70,37 @@ export const waterFragment = /* glsl */ `
     return (slope.x * heading + slope.y * side) * RIPPLE_SPAN;
   }
 
-  // What the water shows in the direction it mirrors: the banks and boats from the mirror's picture, the sky round them.
-  vec3 mirrored(vec2 p, vec3 ray, float reach, float skyLod, float pictureLod) {
-    // A ray that dips goes on to another wave, which shows it the sky just over the horizon. Eased, so it leaves no line.
+  // The way a face of the water sends the eye. A ray that dips goes on to another wave, which shows it the sky just over
+  // the horizon. Eased, so it leaves no line.
+  vec3 bounce(vec3 view, vec2 face) {
+    vec3 ray = reflect(-view, normalize(vec3(face.x, 1.0, face.y)));
     ray.y = 0.5 * (ray.y + sqrt(ray.y * ray.y + 0.0035));
+    return ray;
+  }
+
+  vec3 skyAlong(vec3 ray, float skyLod) {
     #ifdef HAS_SKY
       vec3 light = textureLod(skyMap, ray, skyLod).rgb;
       // Ripples too fine to draw take the edge off a bright cloud. The sun's own glare is left to the glitter.
-      light /= 1.0 + 0.16 * max(light.r, max(light.g, light.b));
+      return light / (1.0 + 0.16 * max(light.r, max(light.g, light.b)));
     #else
-      vec3 light = mix(horizon, horizon * vec3(0.55, 0.72, 0.95), smoothstep(0.0, 0.6, ray.y));
+      return mix(horizon, horizon * vec3(0.55, 0.72, 0.95), smoothstep(0.0, 0.6, ray.y));
     #endif
-    #ifdef RIVER_MIRROR
-      // The mirror's picture is of everything in the directions water can reflect, from where its camera stood. Where
-      // the ray gets to, a little way off, says which part of it to look at. Its plane has y pointing north (scene -z).
+  }
+
+  #ifdef RIVER_MIRROR
+    // The banks and boats a ray from the water meets, and how much of the sky they hide. The mirror's picture is of
+    // everything in the directions water can reflect, from where its camera stood. Where the ray gets to, a little way
+    // off, says which part of it to look at. Its plane has y pointing north (scene -z).
+    vec4 sceneAlong(vec2 p, vec3 ray, float reach, float pictureLod) {
       vec3 at = vec3(p.x, 0.0, p.y) + ray * reach;
       vec4 projected = riverMatrix * vec4(at.x, -at.z, at.y, 1.0);
       vec2 uv = projected.xy / projected.w;
-      vec4 seen = textureLod(riverMap, uv, pictureLod);
       // Past the top of the picture there is only sky.
       float inside = projected.w > 0.0 ? 1.0 - smoothstep(1.0, 1.05, uv.y) : 0.0;
-      light = light * (1.0 - seen.a * inside) + seen.rgb * inside;
-    #endif
-    return light;
-  }
+      return textureLod(riverMap, uv, pictureLod) * inside;
+    }
+  #endif
 
   void main() {
     vec2 p = vWaterPosition.xz;
@@ -225,19 +232,17 @@ export const waterFragment = /* glsl */ `
       float skyLod = 0.0;
     #endif
     float pictureLod = clamp(log2(512.0 * rough * 0.55), 0.0, 4.0);
-    vec3 reflection = vec3(0.0);
-    float weight = 0.0;
-    #ifdef HIGH_QUALITY
-      for (int i = -1; i <= 1; ++i) {
-        vec2 face = seen + toward * rough * 1.15 * float(i);
-        vec3 leaning = normalize(vec3(face.x, 1.0, face.y));
-        float share = (i == 0 ? 0.42 : 0.29) * max(0.05, dot(leaning, view));
-        reflection += share * mirrored(p, reflect(-view, leaning), reach, skyLod, pictureLod);
-        weight += share;
+    vec3 ray = bounce(view, seen);
+    vec3 reflection = skyAlong(ray, skyLod);
+    #ifdef RIVER_MIRROR
+      vec4 scenery = sceneAlong(p, ray, reach, pictureLod);
+      // Close to, where every ripple is drawn, one look is enough.
+      if (rough > 0.045) {
+        vec2 further = toward * rough * 1.15;
+        scenery = 0.42 * scenery + 0.29 * sceneAlong(p, bounce(view, seen - further), reach, pictureLod)
+          + 0.29 * sceneAlong(p, bounce(view, seen + further), reach, pictureLod);
       }
-      reflection /= weight;
-    #else
-      reflection = mirrored(p, reflect(-view, normalize(vec3(seen.x, 1.0, seen.y))), reach, skyLod, pictureLod);
+      reflection = reflection * (1.0 - scenery.a) + scenery.rgb;
     #endif
 
     // Light that went into the water and came back out: green-brown over the shallows, and brighter through the thin
