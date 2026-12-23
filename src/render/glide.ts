@@ -25,6 +25,12 @@ function keep(into: number[], at: number, boat: Placed) {
   into[at + 4] = boat.trimPitch ?? 0;
 }
 
+/** Whether a boat is no longer where she was taken down: something other than a step has moved, turned or righted her. */
+function moved(boat: Placed, now: number[], at: number) {
+  return boat.x !== now[at] || boat.z !== now[at + 1] || boat.heading !== now[at + 2] || boat.heel !== now[at + 3]
+    || (boat.trimPitch ?? 0) !== now[at + 4];
+}
+
 /** Puts a boat `t` of the way from where she was to where she is, unless she jumped. */
 function between(boat: Placed, was: number[], now: number[], at: number, t: number) {
   const dx = now[at] - was[at], dz = now[at + 1] - was[at + 1];
@@ -80,10 +86,22 @@ export class Glide {
     this.restore();
     if (state !== this.state || state.tick !== this.tick || boats.length !== this.count || !(fraction < 1)) return state.tick;
     const t = Math.max(0, fraction);
-    for (let i = 0; i < boats.length; i++) between(boats[i], this.was, this.now, i * FIELDS, t);
+    for (let i = 0; i < boats.length; i++) {
+      const at = i * FIELDS;
+      // Changed between steps: she is drawn as she now stands, and `restore` must not undo it.
+      if (moved(boats[i], this.now, at)) {
+        keep(this.now, at, boats[i]);
+        keep(this.was, at, boats[i]);
+      }
+      between(boats[i], this.was, this.now, at, t);
+    }
     this.placed = boats;
     if (pass && pass === this.pass) {
       const { passWas: a, passNow: b } = this;
+      if (pass.x !== b.x || pass.z !== b.z || pass.age !== b.age) {
+        Object.assign(b, { x: pass.x, z: pass.z, age: pass.age });
+        Object.assign(a, b);
+      }
       pass.x = a.x + (b.x - a.x) * t;
       pass.z = a.z + (b.z - a.z) * t;
       pass.age = a.age + (b.age - a.age) * t;

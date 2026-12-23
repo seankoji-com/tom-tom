@@ -78,6 +78,26 @@ describe("drawing between ticks", () => {
     expect(boat.x).toBe(x);
   });
 
+  // Found by the browser tests, which set the boat's heading between frames: a frame with no step in it put the old one back.
+  it("keeps a change made to a boat between steps", () => {
+    const boat = makeBoat(), state = { tick: 1 };
+    const glide = new Glide();
+    glide.note(state, [boat]);
+    boat.x += 0.03;
+    state.tick = 2;
+    glide.note(state, [boat]);
+    glide.place(state, [boat], 0.4);
+    glide.restore();
+    boat.heading = 120;
+    // Two more frames before the next step.
+    for (const fraction of [0.6, 0.9]) {
+      glide.place(state, [boat], fraction);
+      expect(boat.heading).toBe(120);
+      glide.restore();
+      expect(boat.heading).toBe(120);
+    }
+  });
+
   it("does not join a race to the one before it, or a replay to where it jumped from", () => {
     const boat = makeBoat(), state = { tick: 10 };
     const glide = new Glide();
