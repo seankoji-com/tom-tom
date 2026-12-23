@@ -98,8 +98,8 @@ export function cabinLaunch(): BufferGeometry {
     beam: (t) => 1.15 * Math.sin((Math.PI / 2) * Math.min(1, t / 0.45)) ** 0.7 * (1 - 0.1 * smoothstep(0.6, 1, t)),
     chine: (t) => 0.98 * Math.sin((Math.PI / 2) * Math.min(1, t / 0.55)) * (1 - 0.1 * smoothstep(0.6, 1, t)),
     sheer: (t) => 0.72 + 0.3 * (1 - t) ** 2,
-    chineY: (t) => 0.04 + 0.4 * (1 - t) ** 2.6,
-    keel: (t) => -0.35 + 0.7 * Math.max(0, 1 - t / 0.4) ** 2.2,
+    chineY: (t) => 0.04 + 0.3 * (1 - t) ** 2.6,
+    keel: (t) => -0.35 + 0.3 * Math.max(0, 1 - t / 0.4) ** 2.2,
   };
   band(b, 0x1c3152, lines, 0, 0.44);
   band(b, WHITE, lines, 0.44, 0.84);
@@ -125,5 +125,6 @@ export function cabinLaunch(): BufferGeometry {
     for (const z of [-0.6, 1.2]) b.add(new SphereGeometry(1, 10, 8).scale(0.08, 0.22, 0.08).translate(side * 1.2, 0.44, z), 0xf4f4f0);
   }
   mould(b, 0xd9d2bf, [0, 0.62, 2.6], [1.5, 0.14, 0.5], 0.05);
-  return b.build();
+  // Down to her marks: only a strip of the dark bottom paint shows above the water.
+  return b.build().translate(0, -0.2, 0);
 }

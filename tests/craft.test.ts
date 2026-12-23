@@ -93,3 +93,18 @@ it("the club's boats sit on the deck or in the water, bow toward -z, coloured an
     expect(Array.from(model.attributes.normal.array).every(Number.isFinite)).toBe(true);
   }
 });
+
+it("the club's cabin launch floats with her bow in the water, not over it", () => {
+  const model = cabinLaunch(), { position } = model.attributes;
+  model.computeBoundingBox();
+  const stem = model.boundingBox!.min.z;
+  // Her lowest point in each half metre back from the stem's foot.
+  for (let from = 0.5; from < 6; from += 0.5) {
+    let low = Infinity;
+    for (let i = 0; i < position.count; i++) {
+      const back = position.getZ(i) - stem;
+      if (back >= from && back < from + 0.5) low = Math.min(low, position.getY(i));
+    }
+    expect(low, `${from} m back from the stem`).toBeLessThan(-0.1);
+  }
+});
