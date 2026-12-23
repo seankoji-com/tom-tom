@@ -8,6 +8,7 @@ import { seeded } from "./sabot/dims";
 import { Bucket } from "./sabot/hull";
 import { dimSkyLight } from "./sabot/skylight";
 import { courseHeading, coursePoint, startLine, type RaceLine } from "../sim/boat";
+import { clothNormals } from "./cloth-normals";
 import { toWorld, yawFor } from "./frame";
 
 /** A low ribbon between the pins. Depth testing keeps it behind passing hulls. */
@@ -247,7 +248,7 @@ function flagStaff(group: Group, top: number, flag: { color?: number; map?: Canv
         position.setZ(i, u * .056 * Math.sin(phase));
       }
       position.needsUpdate = true;
-      cloth.geometry.computeVertexNormals();
+      clothNormals(cloth.geometry);
     };
   }
   cloth.position.set(size[0] / 2 + 0.01, top + 0.85 - size[1] / 2, 0);

@@ -3,8 +3,8 @@ import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
-  type ColorRepresentation, type Object3D, type Scene,
+  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Group, type Camera,
+  type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
 import type { Boat } from "../sim/boat";
 import { GUST_PATCHES, GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/gusts";
@@ -48,6 +48,8 @@ export interface WaterLook {
 
 export interface WaterView {
   update(frame: WaterFrame): void;
+  /** Draws what the river mirrors. Call it before each render of the scene, with the same camera. */
+  reflect(renderer: WebGLRenderer, camera: PerspectiveCamera): void;
   /** Tells the water where the banks are. Without it the whole river is treated as open water. */
   setShore(mask: ShoreMask): void;
   /** Marks the cached reflection skip-list stale after scene-graph changes (environment load or fleet rebuild). */
@@ -158,6 +160,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const cachedSkip: Object3D[] = [];
   const cachedRivals: { obj: Object3D; maxDistSq: number }[] = [];
   const hiddenScratch: Object3D[] = [];
+  const noGroup = new Group();
   const refreshReflectCache = (renderScene: Scene) => {
     cachedSkip.length = 0;
     cachedRivals.length = 0;
@@ -184,10 +187,16 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     material.defines.RIVER_MIRROR = 1;
     material.uniforms.riverMap = { value: picture };
     material.uniforms.riverMatrix = (mirror.material as ShaderMaterial).uniforms.textureMatrix;
-    // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
-    // reflections jump each time it catches up, several times a second while the boat moves.
-    mesh.onBeforeRender = (renderer, renderScene, camera, ...rest) => {
-      if (reflectDirty) refreshReflectCache(renderScene);
+  }
+  // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
+  // reflections jump each time it catches up, several times a second while the boat moves.
+  // It is drawn ahead of the picture, not from the water's onBeforeRender: a render inside a render has lights of its
+  // own in three, so every lit material would look its program up again twice a frame, and the picture's own pass
+  // would be broken in two.
+  const reflect = (renderer: WebGLRenderer, camera: PerspectiveCamera) => {
+    if (mirror) {
+      if (reflectDirty) refreshReflectCache(scene);
+      camera.updateMatrixWorld();
       hiddenScratch.length = 0;
       for (let i = 0; i < cachedSkip.length; i++) {
         const obj = cachedSkip[i];
@@ -208,15 +217,19 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         }
       }
       mesh.visible = false;
+      // The shadows are the picture's to draw, with everything hidden from the mirror casting one.
+      const shadowsDue = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
       try {
-        mirror.onBeforeRender(renderer, renderScene, camera, ...rest);
+        mirror.onBeforeRender(renderer, scene, camera, mirror.geometry, mirror.material as ShaderMaterial, noGroup);
       } finally {
+        renderer.shadowMap.needsUpdate = shadowsDue;
         mesh.visible = true;
         for (let i = 0; i < hiddenScratch.length; i++) hiddenScratch[i].visible = true;
         hiddenScratch.length = 0;
       }
-    };
-  }
+    }
+  };
   const heightAt = (x: number, z: number, time: number) => {
     const wave = pass && washAt(pass, { x, z, heading: 0 });
     return chop.heightAt(x, z, time) + 0.22 * (wave?.strength ?? 0);
@@ -250,6 +263,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
       hulls.update(frame.boats, camera, time);
     },
+    reflect,
     heightAt,
     slopeAt(x, z, heading, time) {
       const slope = chop.slopeAt(x, z, heading, time);

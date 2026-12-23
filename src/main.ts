@@ -31,6 +31,7 @@ import { PoseTrack } from "./render/pose-track";
 import { toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel, type SailorLook } from "./render/sabot/sailor";
+import { Glide } from "./render/glide";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
 import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
@@ -219,12 +220,20 @@ let race: RaceState = createRace({ player: liveryKey(selected) });
 const views: BoatView[] = [];
 /** Keeps the sailors in the boat models posed tick by tick, for the race sailed and for its replay. */
 const poses = new PoseTrack(() => views);
+/** Draws whatever is being sailed between its ticks, so it moves evenly at any display rate. */
+const glide = new Glide();
 let jump = true;
 const review = bindReview(canvas, chase, () => restart(), () => {
   jump = true;
   hudClock = Infinity;
   sound.reset();
-}, poses.replay);
+}, {
+  see(state) {
+    poses.replay.see(state);
+    glide.note(state, [state.boat, ...state.rivals], state.pass);
+  },
+  resume: poses.replay.resume,
+});
 const displayedRace = (): RaceState => ladder?.run?.state ?? review.state ?? race;
 const sound = bindAudio(quality, displayedRace);
 const voice = bindVoice(document.querySelector("#voice")!);
@@ -316,6 +325,12 @@ function poseSailed() {
   const run = ladder?.run;
   if (run) poses.sail(run.state, run.rivals);
   else poses.sail(race, race.rivals, true);
+}
+/** Takes down where a sim step left the boats, for the picture to be drawn between steps. */
+function noteSailed() {
+  const run = ladder.run;
+  if (run) glide.note(run.state, [run.state.boat, ...run.rivals]);
+  else glide.note(race, [race.boat, ...race.rivals], race.pass);
 }
 poseSailed();
 
@@ -651,12 +666,14 @@ let elapsed = 0;
 /** Scene time the rowing quads were last drawn at, or null while they are off the water. */
 let rowingTime: number | null = null;
 let hudClock = 0;
+/** Where the player's boat was last drawn, sim metres: between two ticks (./render/glide.ts). */
+const drawnAt = { x: 0, z: 0 };
 let frames = 0;
 /** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
 let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
 let renderMs = 0;
-let lastShownTick = 0;
+let lastDrawnTick = 0;
 const protest = document.querySelector<HTMLElement>("#protest")!;
 const protestText = document.querySelector<HTMLElement>("#protest-text")!;
 const guide = document.querySelector<HTMLElement>("#guide")!;
@@ -708,9 +725,14 @@ if (telemetryEnabled) {
   });
 }
 
+function drawScene() {
+  water.reflect(renderer, chase.camera);
+  renderer.render(world.scene, chase.camera);
+}
+
 function frame(now: number) {
-  // The local multiplayer game renders its own scene. Limit the dock to 30 fps.
-  if (docked && (couch.isOpen || (!resized && !jump && now - previous < 32))) {
+  // The local multiplayer game renders its own scene. The dock is drawn no more than 60 times a second, 30 on low quality.
+  if (docked && (couch.isOpen || (!resized && !jump && now - previous < (quality === "high" ? 15 : 32)))) {
     requestAnimationFrame(frame);
     return;
   }
@@ -736,7 +758,7 @@ function frame(now: number) {
     if (frames) {
       // setSize clears the drawing buffer. Repaint the last pose without advancing time.
       if (resized && !docked) {
-        renderer.render(world.scene, chase.camera);
+        drawScene();
         frames++;
         resized = false;
       }
@@ -768,6 +790,7 @@ function frame(now: number) {
     step();
     // The sailors are posed for every sim tick, not once a frame, so a pose never depends on the display rate.
     poseSailed();
+    noteSailed();
     accumulator -= TICK;
     simTicks++;
   }
@@ -787,15 +810,19 @@ function frame(now: number) {
       cruiseClock -= TICK;
       if (cruise.step()) jump = true;
       poses.sail(showcase);
+      glide.note(showcase, [showcase.boat]);
     }
     poses.sail(showcase);
   }
   canvas.classList.toggle("fading", preview && cruise.ending);
   if (!preview && views[1] && !!views[1].crew !== twoUp) syncRivalViews(race, twoUp);
   const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
-  const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? shown.tick * TICK : elapsed;
-  const sceneDt = review.state ? Math.min(0.25, Math.abs(shown.tick - lastShownTick) * TICK) : dt;
-  lastShownTick = shown.tick;
+  const boats = [shown.boat, ...rivals];
+  // From here until it is drawn the race stands between its last two ticks; `drawnTick` is when, in ticks.
+  const drawnTick = glide.place(shown, boats, preview ? cruiseClock / TICK : review.state ? review.fraction : accumulator / TICK, shown.pass);
+  const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? drawnTick * TICK : elapsed;
+  const sceneDt = review.state ? Math.min(0.25, Math.abs(drawnTick - lastDrawnTick) * TICK) : dt;
+  lastDrawnTick = drawnTick;
   const heading = review.orbitHeading();
   const overhead = !preview && heading === undefined && !debugCam && lessonView() === "overhead";
   // The compass heading at the top of the overhead picture, so the HUD's wind arrow agrees with the screen.
@@ -807,7 +834,7 @@ function frame(now: number) {
     viewButton.textContent = viewLabel;
   }
   // A wreck is watched from where she was struck, the camera turning to look the way the pieces are thrown.
-  const wreckAt = !preview && shown.boat.wreck ? (shown.tick - shown.boat.wreck.tick) * TICK : null;
+  const wreckAt = !preview && shown.boat.wreck ? Math.max(0, drawnTick - shown.boat.wreck.tick) * TICK : null;
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
     chase.update(wreckAt === null ? shown.boat : { ...shown.boat, ...wreckView(shown.boat, wreckAt) },
@@ -887,16 +914,15 @@ function frame(now: number) {
   }
   // The rowing quads are on the water whenever ./render/traffic.ts draws them, positioned on sim time so
   // visuals, audio shouts and hull collisions line up exactly.
-  const rowerTime = shown.tick * TICK;
+  const rowerTime = drawnTick * TICK;
   rowingTime = !preview && !ladder.run ? rowerTime : null;
   sound.update(chase.camera, rowingTime);
   // The ghost is a learn-mode best race; it doesn't line up with a club start.
   const ghostVisible = !race.freeSail && !preview && !ladder.run && !review.state && race.mode === "sailing" && race.startMode === "learn";
-  ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt);
+  ghost.update(race.tick, ghostVisible, elapsed, dt, water.heightAt, 1 + drawnTick - shown.tick);
   const camMs = telemetry ? performance.now() - camFrom : 0;
   const envFrom1 = telemetry ? performance.now() : 0;
   world.follow(shown.boat.x, shown.boat.z, sceneTime);
-  const boats = [shown.boat, ...rivals];
   views.forEach((view, i) => { view.group.visible = i < boats.length; });
   drawTargets(preview ? null : ladder.run ?? shown.outing ?? null, sceneTime);
   const envMs1 = telemetry ? performance.now() - envFrom1 : 0;
@@ -905,7 +931,7 @@ function frame(now: number) {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass,
-    gusts: preview ? null : shown.gusts, raceSeconds: shown.tick * TICK,
+    gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK,
   };
   traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime);
   if (studio) {
@@ -923,10 +949,10 @@ function frame(now: number) {
     const cameraDistance = i === 0 || debugCam ? undefined : Math.hypot(boat.x - camX, boat.z - camZ);
     // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
     const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
-    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : shown.tick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
+    views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : drawnTick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
       waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
-    const age = (shown.tick - boat.impact.tick) * TICK;
+    const age = (drawnTick - boat.impact.tick) * TICK;
     if (age < 0.15 || age > 1.65) return;
     // Anchor the protest to the other helm's cap as the hull rolls and turns.
     const view = views[i];
@@ -995,7 +1021,7 @@ function frame(now: number) {
     if (reducedMotion.matches) continue;
     for (const { impact } of boats) {
       if (buoy < 0 || impact?.buoy !== buoy) continue;
-      const age = (shown.tick - impact.tick) * TICK;
+      const age = (drawnTick - impact.tick) * TICK;
       if (age < 0 || age > 2) continue;
       const lean = impact.strength * Math.sin(age * 11) * Math.exp(-age * 2.6);
       bob.mesh.rotation.z -= lean * impact.normal.x;
@@ -1007,9 +1033,14 @@ function frame(now: number) {
   const envMs = telemetry ? envMs1 + (performance.now() - envFrom2) : 0;
   const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 3 === 0;
   if (shadowUpdated) renderer.shadowMap.needsUpdate = true;
+  else if (riverStudy) world.carryShadow();
   const renderFrom = performance.now();
-  if (gpuTimer) gpuTimer.measure(() => renderer.render(world.scene, chase.camera));
-  else renderer.render(world.scene, chase.camera);
+  if (gpuTimer) gpuTimer.measure(drawScene);
+  else drawScene();
+  if (shadowUpdated) world.keepShadow();
+  drawnAt.x = shown.boat.x;
+  drawnAt.z = shown.boat.z;
+  glide.restore();
   studio?.sample(now);
   const renderDur = performance.now() - renderFrom;
   renderMs += (renderDur - renderMs) * 0.05;
@@ -1153,6 +1184,8 @@ declare global {
       /** Current active renderer pixel ratio (may step down dynamically on GPU-bound devices). */
       pixelRatio: () => number;
       state: () => RaceState;
+      /** Where the player's boat was last drawn, between two sim ticks (sim metres). */
+      drawn: () => { x: number; z: number };
       cameraHeading: () => number;
       replay: (events: InputEvent[], options?: RaceOptions) => void;
       replayRig: (events: InputEvent[], assistance?: RaceOptions["assistance"]) => void;
@@ -1260,6 +1293,7 @@ window.__tomtom = {
   quality,
   pixelRatio: () => renderer.getPixelRatio(),
   state: displayedRace,
+  drawn: () => ({ ...drawnAt }),
   cameraHeading: () => chase.heading,
   replay: (events, options) => restart(events, options),
   // The recorded rig manoeuvres use the prototype start pose and tick 163.
@@ -1333,7 +1367,7 @@ window.__tomtom = {
     const height = pixel(top, gl.drawingBufferHeight) - y;
     if (width <= 0 || height <= 0) return { pixels: 0, box: 0 };
     const draw = () => {
-      renderer.render(world.scene, chase.camera);
+      drawScene();
       const pixels = new Uint8Array(width * height * 4);
       gl.readPixels(x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       return pixels;

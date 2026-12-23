@@ -10,6 +10,7 @@ import {
   saveIfBest, seriesOver, seriesWinner, stepCouchRace, TICK, type CouchRace, type CourseId, type Ghost, type GhostStore,
   type RaceResult, type Series,
 } from "./match";
+import { Glide } from "../render/glide";
 import { LAND_BOUNDS, loadLand } from "./terrain";
 import { CouchView } from "./view";
 
@@ -118,6 +119,7 @@ export class CouchApp {
   private raf = 0;
   private last = 0;
   private accumulator = 0;
+  private readonly glide = new Glide();
   private lost: (0 | 1)[] = [];
   private observer: ResizeObserver | null = null;
   private cleanups: (() => void)[] = [];
@@ -278,8 +280,11 @@ export class CouchApp {
     this.pollPads();
     this.padMenus(now / 1000);
     if (this.screen === "race") this.simulate(dt);
+    // Drawn between two sim ticks, so the boats move evenly at any display rate.
+    const tick = this.glide.place(this.race, this.race.racers.map((racer) => racer.boat), this.screen === "race" ? this.accumulator / TICK : 1);
     this.view.draw({
       race: this.race,
+      tick,
       follow: this.race.racers.map((_, i) => i),
       players: this.racerTags(),
       ghosts: this.ghostList(),
@@ -287,6 +292,7 @@ export class CouchApp {
       time: now / 1000,
       dt,
     });
+    this.glide.restore();
     this.raf = requestAnimationFrame(this.frame);
   };
 
@@ -310,6 +316,7 @@ export class CouchApp {
         return boatInput(racer.boat, this.intent(player.control), player.assists);
       });
       stepCouchRace(this.race, inputs);
+      this.glide.note(this.race, this.race.racers.map((racer) => racer.boat));
       if (this.trial) recordGhost(this.frames, this.race);
       if (this.race.status === "finished") {
         this.finishRace();
