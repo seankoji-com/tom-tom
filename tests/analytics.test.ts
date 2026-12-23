@@ -3,11 +3,19 @@ import { startAnalytics } from "../src/analytics";
 
 function page(hostname: string, readyState: DocumentReadyState = "complete") {
   const scripts: { src?: string; async?: boolean }[] = [];
-  const listeners: (() => void)[] = [];
+  const listeners: { type: string; listener: () => void; once?: boolean }[] = [];
+  const fire = (type: string) => {
+    for (const entry of [...listeners]) {
+      if (entry.type !== type) continue;
+      if (entry.once) listeners.splice(listeners.indexOf(entry), 1);
+      entry.listener();
+    }
+  };
   const host = {
     location: { hostname, origin: `https://${hostname}`, pathname: "/" },
     dataLayer: undefined as unknown[] | undefined,
-    addEventListener: (_type: string, listener: () => void) => void listeners.push(listener),
+    addEventListener: (type: string, listener: () => void, options?: { once?: boolean }) =>
+      void listeners.push({ type, listener, once: options?.once }),
   };
   const doc = {
     readyState,
@@ -16,7 +24,7 @@ function page(hostname: string, readyState: DocumentReadyState = "complete") {
     head: { append: (node: { src?: string }) => void scripts.push(node) },
   };
   startAnalytics(host as never, doc as never);
-  return { host, scripts, listeners };
+  return { host, scripts, listeners, fire };
 }
 
 const entries = (layer: unknown[] | undefined) => (layer ?? []).map((entry) => Array.from(entry as ArrayLike<unknown>));
@@ -47,12 +55,14 @@ describe("analytics", () => {
     expect(scripts).toEqual([{ async: true, src: "https://www.googletagmanager.com/gtag/js?id=G-MB898FFD6J" }]);
   });
 
-  it("waits for the page to load", () => {
-    const { host, scripts, listeners } = page("tomtom.seankoji.com", "interactive");
+  it("waits for the page to load, and loads the tag only once", () => {
+    const { host, scripts, fire } = page("tomtom.seankoji.com", "interactive");
     expect(scripts).toEqual([]);
     expect(host.dataLayer).toBeUndefined();
-    listeners.forEach((listener) => listener());
+    fire("load");
+    fire("load");
     expect(scripts).toHaveLength(1);
+    expect(host.dataLayer).toHaveLength(3);
   });
 
   // "localhost" is also the iPad app, served from capacitor://localhost.
