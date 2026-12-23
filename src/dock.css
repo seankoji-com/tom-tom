@@ -23,8 +23,6 @@ body.docked:not(.choosing) #scene {
   background:linear-gradient(145deg,#103f59,#05283f 65%,#062338);
   box-shadow:8px 0 30px #012b4326;
 }
-.launch header { display:flex; gap:.8em; align-items:center; font-size:.78em; line-height:1.12; color:#c2e3ef }
-.launch header svg { width:2.6em; height:auto; filter:drop-shadow(0 0 1px white) }
 .launch h1 { margin:3vh 0 4vh; width:min(100%,49vh); transform:rotate(-2deg); font-size:inherit }
 .launch h1 svg { display:block; width:100%; height:auto; fill:white; font:400 93px var(--display); letter-spacing:-3px }
 #dock button:focus-visible { outline:3px solid #fff; outline-offset:2px }
@@ -102,7 +100,6 @@ body.docked:not(.choosing) #scene {
   #dock { grid-template-columns:100%; grid-template-rows:var(--stage-height) 1fr }
   .river-view { grid-row:1 }
   .launch { padding:8px 6% max(8px,env(safe-area-inset-bottom)) }
-  .launch header { display:none }
   .launch h1 { filter:drop-shadow(0 2px 3px #012d4caa); position:absolute; top:16px; left:5%; width:min(30vw,180px); margin:0 }
   #choose-boat { font-size:16px; bottom:3%; left:4%; right:4% }
   #difficulty { margin-top:1.6vh }
@@ -112,7 +109,6 @@ body.docked:not(.choosing) #scene {
 @media(max-height:610px) and (orientation:landscape) {
   body.docked { --menu:max(266px,42vw) }
   .launch { padding:4px 6%; font-size:15px }
-  .launch header { display:none }
   .launch h1 { width:min(38vh,60%); margin:0 auto 6px }
   .launch nav { grid-template-columns:1fr 1fr; gap:0 10px }
   #sail,#difficulty,#club { grid-column:1/-1 }

@@ -10,7 +10,7 @@ export const DEM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium"
 
 /**
  * Sim origin (course start), WGS84. On the Lane Cove River off Longueville, about 150 m
- * south-south-east of the Lane Cove 12ft Sailing Skiff Club (OSM way 1531189174).
+ * south-south-east of the sailing clubhouse (OSM way 1531189174).
  * Sim +x is true east and +z is true north from here, in metres.
  */
 export const ORIGIN = { lat: -33.83725, lon: 151.1699 };

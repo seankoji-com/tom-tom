@@ -45,7 +45,7 @@ The bake reads the extracts from the archive and stops if any extract or tile di
 
 ## Place
 
-The sim origin (course start) is at 33.83725° S, 151.16990° E, on the Lane Cove River about 150 m south-south-east of the Lane Cove 12ft Sailing Skiff Club at Longueville. Sim +x is true east and +z is true north, so the 085° course and the 030° breeze keep their compass meaning. The nearest bank is 126 m from the start, the line marks and the turning mark.
+The sim origin (course start) is at 33.83725° S, 151.16990° E, on the Lane Cove River about 150 m south-south-east of the sailing clubhouse at Longueville. Sim +x is true east and +z is true north, so the 085° course and the 030° breeze keep their compass meaning. The nearest bank is 126 m from the start, the line marks and the turning mark.
 
 ## What is mapped and what is made up
 
@@ -73,7 +73,7 @@ The mid-river photo informed the afternoon water, tree colours and details on th
 
 The following photos served as modelling references only.
 
-- [LC12ftSSC Clubhouse 01](https://commons.wikimedia.org/wiki/File:LC12ftSSC_Clubhouse_01.jpg) and [Longueville Wharf](https://commons.wikimedia.org/wiki/File:LonguevilleWharf.JPG) on Wikimedia Commons.
+- A clubhouse photo and [Longueville Wharf](https://commons.wikimedia.org/wiki/File:LonguevilleWharf.JPG) on Wikimedia Commons.
 
 The start screen uses `public/lane-cove-river-view.jpg`, a generated view of Lane Cove based on the owner’s photos.
 

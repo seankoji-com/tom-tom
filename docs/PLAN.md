@@ -10,7 +10,7 @@ Status: READY for M1. Two readiness rounds by Sol 6.2, 2026-12-11 AEDT: round 1 
 
 ## Goal
 
-Turn the 2D canvas prototype (`.tom-tom-sim-94ed8d92.log/Tom-Tom-Harbour.html`, ignored, ~63 KB code) into a 3D browser sailing race that feels authentic and satisfying for Toby, age 10, a keen but learning sailor in an Australian Sabot (sail 7000, hull 9, "TOM TOM" livery) on the Lane Cove River outside the Lane Cove 12ft Sailing Skiff Club.
+Turn the 2D canvas prototype (`.tom-tom-sim-94ed8d92.log/Tom-Tom-Harbour.html`, ignored, ~63 KB code) into a 3D browser sailing race that feels authentic and satisfying for Toby, age 10, a keen but learning sailor in an Australian Sabot (sail 7000, hull 9, "TOM TOM" livery) on the Lane Cove River.
 
 ## Settled decisions
 

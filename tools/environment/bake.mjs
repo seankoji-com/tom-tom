@@ -21,7 +21,7 @@ import { area, boundingRectangle, centroid, isClosed, loadOsm, pointInRing, poin
 import { encodePng } from "./png.mjs";
 import { blur, distanceTransform, flood, Grid, seeded, valueNoise } from "./raster.mjs";
 
-const CLUB_WAY = 1531189174; // Lane Cove 12ft Sailing Skiff Club
+const CLUB_WAY = 1531189174; // the sailing clubhouse
 const WHARF_WAY = 586147015; // Longueville Wharf
 /** The Port Jackson relation repeats every bank of its component waters (Lane Cove River, Parramatta River, …). */
 const PORT_JACKSON = 15522136;
@@ -849,7 +849,7 @@ section("shoreMask", shoreBytes, { ...MASK_EXTENT, cell: SHORE_CELL, width: SW, 
 
 const manifest = {
   version: 1,
-  about: "Lane Cove River around the Lane Cove 12ft Sailing Skiff Club, baked by tools/environment/bake.mjs. See docs/CREDITS-environment.md.",
+  about: "Lane Cove River at Longueville, baked by tools/environment/bake.mjs. See docs/CREDITS-environment.md.",
   origin: ORIGIN,
   axes: "x east, z north, metres from the origin (the sim's course start); heights in metres above the water",
   sources: {
