@@ -6,6 +6,7 @@ import {
   Sphere, Vector3, type Texture,
 } from "three";
 import type { Boat } from "../../sim/boat";
+import { clothNormals } from "../cloth-normals";
 import { NUMBER_CENTRE } from "./club-sail";
 import { ease, SAIL, sailChord } from "./dims";
 
@@ -33,7 +34,9 @@ export function sailMaterial(texture: Texture, opaqueNumbers = false, study = fa
   });
   // Keep front/back winding available to the shader. Three flips the winding
   // on its second transparent pass, making both sides appear front-facing.
-  material.forceSinglePass = opaqueNumbers;
+  // One pass is also half the drawing, and saves three working the program out afresh for each pass, every frame. The
+  // cloth writes depth and hardly ever overlaps itself, so the order of its two sides does not show.
+  material.forceSinglePass = true;
   material.onBeforeCompile = (shader) => {
     if (study) {
       // Tension creases run out from the clew. Fade them before they get subpixel.
@@ -290,7 +293,7 @@ export class Sail {
       }
     }
     this.geometry.attributes.position.needsUpdate = true;
-    this.geometry.computeVertexNormals();
+    clothNormals(this.geometry);
     if (this.tellPosition) this.updateTelltales(state, time, dt);
   }
 

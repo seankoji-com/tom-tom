@@ -3,22 +3,23 @@ import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatW
 const SIZE = 256;
 
 /**
- * Foam as it lies on water: a lace of bubble rafts round open holes, finer inside coarse. The values are spread evenly
- * from 0 to 1, so foam drawn where they pass 1 − a covers the fraction a of the water, and thins out from solid white to
- * lace to a few scraps as a falls.
+ * Foam as it lies on water: torn rafts of bubbles, ragged at every size down to the bubbles themselves, with a few
+ * strands between them. The values are spread evenly from 0 to 1, so foam drawn where they pass 1 − a covers the
+ * fraction a of the water, and thins out from solid white to rafts to a few scraps as a falls.
  */
 export function foamField(size = SIZE) {
   const field = new Float32Array(size * size);
   const turn = 2 * Math.PI;
-  const layers = [[8, 0.36], [19, 0.34], [43, 0.30]].map(([cells, weight]) => ({ cells, weight, points: scatter(cells) }));
+  const strands = scatter(17), bubbles = scatter(61), froth = scatter(37);
+  const rafts = [[7, 0.20], [15, 0.22], [29, 0.20]].map(([cells, weight]) => ({ cells, weight, points: scatter(cells + 100) }));
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       // Pull the bubbles about, so their walls curl and no two rafts look alike.
       const u = x / size, v = y / size;
       const bentU = u + 0.021 * Math.sin(turn * (2 * v + Math.sin(turn * u) * 0.3)) + 0.009 * Math.sin(turn * (5 * v + 2 * u));
       const bentV = v + 0.021 * Math.sin(turn * (2 * u + 0.4 + Math.sin(turn * v) * 0.3)) + 0.009 * Math.sin(turn * (5 * u - 3 * v));
-      let value = 0;
-      for (const { cells, weight, points } of layers) value += weight * wall(bentU, bentV, cells, points);
+      let value = 0.24 * wall(bentU, bentV, 17, strands) + 0.14 * bubble(bentU, bentV, 37, froth) + 0.13 * bubble(u, v, 61, bubbles);
+      for (const { cells, weight, points } of rafts) value += weight * swell(bentU, bentV, cells, points);
       field[y * size + x] = value;
     }
   }
@@ -51,20 +52,47 @@ function scatter(cells: number) {
   return points;
 }
 
+/** Smooth random hills, one to a cell: 0 to 1. */
+function swell(u: number, v: number, cells: number, points: Float32Array) {
+  const x = (u - Math.floor(u)) * cells, y = (v - Math.floor(v)) * cells;
+  const cx = Math.floor(x), cy = Math.floor(y);
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  const tx = ease(x - cx), ty = ease(y - cy);
+  const height = (i: number, j: number) => points[2 * (((j + cells) % cells) * cells + ((i + cells) % cells))];
+  return (height(cx, cy) * (1 - tx) + height(cx + 1, cy) * tx) * (1 - ty) + (height(cx, cy + 1) * (1 - tx) + height(cx + 1, cy + 1) * tx) * ty;
+}
+
+/** 1 in the middle of a bubble, 0 at its edge and between them. */
+function bubble(u: number, v: number, cells: number, points: Float32Array) {
+  const x = (u - Math.floor(u)) * cells, y = (v - Math.floor(v)) * cells;
+  const cx = Math.floor(x), cy = Math.floor(y);
+  let nearest = 81;
+  for (let j = cy - 1; j <= cy + 1; j++) {
+    for (let i = cx - 1; i <= cx + 1; i++) {
+      const cell = 2 * (((j + cells) % cells) * cells + ((i + cells) % cells));
+      const dx = i + points[cell] - x, dy = j + points[cell + 1] - y;
+      nearest = Math.min(nearest, dx * dx + dy * dy);
+    }
+  }
+  return Math.max(0, 1 - 1.5 * Math.sqrt(nearest));
+}
+
 /** 1 on the wall between two bubbles, falling to 0 inside them. */
 function wall(u: number, v: number, cells: number, points: Float32Array) {
   const x = (u - Math.floor(u)) * cells, y = (v - Math.floor(v)) * cells;
   const cx = Math.floor(x), cy = Math.floor(y);
-  let first = 9, second = 9;
+  // Squares of the distances to the two nearest.
+  let first = 81, second = 81;
   for (let j = cy - 1; j <= cy + 1; j++) {
     for (let i = cx - 1; i <= cx + 1; i++) {
       const cell = 2 * (((j + cells) % cells) * cells + ((i + cells) % cells));
-      const away = Math.hypot(i + points[cell] - x, j + points[cell + 1] - y);
+      const dx = i + points[cell] - x, dy = j + points[cell + 1] - y;
+      const away = dx * dx + dy * dy;
       if (away < first) {
         second = first;
         first = away;
       } else if (away < second) second = away;
     }
   }
-  return Math.max(0, 1 - (second - first) * 1.6);
+  return Math.max(0, 1 - (Math.sqrt(second) - Math.sqrt(first)) * 1.6);
 }

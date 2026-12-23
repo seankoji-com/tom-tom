@@ -339,8 +339,22 @@ function cruiser(study: boolean) {
   return builder.build();
 }
 
+/** A moored boat near the camera, for the water to meet: middle in sim metres, compass heading, half length and half beam. */
+export interface MooredHull {
+  x: number;
+  z: number;
+  heading: number;
+  length: number;
+  beam: number;
+}
+
+/** Moored hulls further off than this meet the water in less than a pixel. */
+const MEET_DISTANCE = 95;
+
 export interface Yachts {
   group: Group;
+  /** Those near enough to see where they meet the water, as last updated. */
+  near: MooredHull[];
   /** Swings every boat to the breeze and culls/switches LOD against `camera` when provided. */
   update(time: number, from: number, camera?: Camera): void;
 }
@@ -446,8 +460,10 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
   const lastCamQuat = new Quaternion();
   let lastTime = -Infinity;
   let lastFrom = NaN;
+  const close: MooredHull[] = [];
   return {
     group,
+    near: close,
     update(time, from, camera) {
       const swayDue = from !== lastFrom || time < lastTime || time - lastTime >= 0.1;
       const camJumped = !!camera && (
@@ -467,6 +483,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
         lastCamPos.copy(camera.position);
         lastCamQuat.copy(camera.quaternion);
       }
+      close.length = 0;
       for (const { near, far, boats, colours } of fleets) {
         let nearCount = 0;
         let farCount = 0;
@@ -487,6 +504,9 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
             if (!frustum.intersectsSphere(sphere)) continue;
           }
           position.set(wx, wy, wz);
+          if (camera && position.distanceTo(camera.position) < MEET_DISTANCE) {
+            close.push({ x: wx, z: -wz, heading: heading * 180 / Math.PI, length: 0.45 * boat.length, beam: (boat.motor ? 0.16 : 0.14) * boat.length });
+          }
           turn.setFromAxisAngle(up, -heading);
           matrix.compose(position, turn, scale.setScalar(boat.length));
           const useFar = far !== null && camera !== undefined &&

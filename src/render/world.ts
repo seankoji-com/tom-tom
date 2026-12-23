@@ -2,7 +2,7 @@
 // The far bank used to be a photo wrapped on a cylinder; it is now modelled in 3D from open
 // map and elevation data (see ./environment and docs/CREDITS-environment.md).
 import {
-  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, Mesh, MeshBasicMaterial,
+  ACESFilmicToneMapping, Color, CubeCamera, DirectionalLight, FogExp2, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial,
   UnsignedByteType, Vector3, HemisphereLight, PMREMGenerator, Scene, SRGBColorSpace, WebGLCubeRenderTarget, WebGLRenderer,
 } from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
@@ -22,6 +22,12 @@ export interface World {
   environment: Environment;
   /** Keeps the sun's shadow camera centred on the player. */
   follow(x: number, z: number, time: number): void;
+  /**
+   * The shadows are drawn every few frames. Call `keepShadow` after a frame that drew them, and `carryShadow` before
+   * one that does not: the shadow goes along with the player's boat, rather than wait on the water and catch up.
+   */
+  keepShadow(): void;
+  carryShadow(): void;
   markBobs: { mesh: Group; phase: number }[];
 }
 
@@ -103,9 +109,10 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     // Baked once at startup (zero ongoing per-frame cost): 1024px per face gives crisp clouds & reflections.
     const skyTarget = new WebGLCubeRenderTarget(quality === "high" ? 1024 : 256, {
       type: halfFloat ? HalfFloatType : UnsignedByteType,
-      minFilter: LinearFilter,
+      // Smaller copies for the water, whose ripples blur the sky they mirror.
+      minFilter: LinearMipmapLinearFilter,
       magFilter: LinearFilter,
-      generateMipmaps: false,
+      generateMipmaps: true,
       depthBuffer: false,
       stencilBuffer: false,
     });
@@ -138,6 +145,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
 
   const environment = createEnvironment(scene, quality, lighting, riverStudy);
   const markBobs = addMarks(scene, quality, riverStudy);
+  const shadowAt = new Vector3(), shadowKept = new Matrix4(), carried = new Matrix4();
+  let shadowDrawn = false;
 
   return {
     scene,
@@ -150,6 +159,16 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
       const centre = toWorld(x, z);
       sun.target.position.copy(centre);
       sun.position.copy(sunDirection).multiplyScalar(80).add(centre);
+    },
+    keepShadow() {
+      shadowKept.copy(sun.shadow.matrix);
+      shadowAt.copy(sun.target.position);
+      shadowDrawn = true;
+    },
+    carryShadow() {
+      if (!shadowDrawn) return;
+      const { x, z } = sun.target.position;
+      sun.shadow.matrix.multiplyMatrices(shadowKept, carried.makeTranslation(shadowAt.x - x, 0, shadowAt.z - z));
     },
   };
 }

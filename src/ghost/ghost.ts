@@ -4,6 +4,7 @@ import { courseSave, type Boat, type Course } from "../sim/boat";
 import { fleetBoat, type FleetBoat } from "../sim/fleet";
 import { createBoatModel, fleetLivery, type BoatView } from "../render/boat";
 import type { Quality } from "../render/frame";
+import { Glide } from "../render/glide";
 import type { Playback } from "../replay/playback";
 import { ghostPlayback, loadBest, storeBest, type BestRace } from "./record";
 
@@ -52,6 +53,13 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   const stride = 3;
   let shown = 0, requested = 0, done = false;
   let pose: Boat | undefined;
+  // The ghost, like the boats in the race, is drawn between its ticks.
+  const glide = new Glide();
+  let clock = { tick: 0 };
+  function note(boat: Boat, tick: number) {
+    clock.tick = tick;
+    glide.note(clock, [boat]);
+  }
   const ahead = new Map<number, Boat>();
   let enabled = true;
   let cpu = 0, samples = 0;
@@ -92,8 +100,13 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
     }
     view?.restart();
     // Continue at the same cadence even while hidden so toggling never jumps.
-    run = best ? ghostPlayback(best, course,
-      { see: (state) => { if (state.tick % stride === 0) view?.step(state.boat, state.tick, stride); } }) : undefined;
+    clock = { tick: 0 };
+    run = best ? ghostPlayback(best, course, {
+      see: (state) => {
+        if (state.tick % stride === 0) view?.step(state.boat, state.tick, stride);
+        note(state.boat, state.tick);
+      },
+    }) : undefined;
     worker?.terminate();
     worker = undefined;
     ahead.clear();
@@ -126,7 +139,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
   return {
     reset,
     save(race: BestRace) { best = storeBest(best, { ...race, buoyContacts: true }, undefined, key); },
-    update(tick: number, visible: boolean, time: number, dt: number, heightAt: (x: number, z: number, time: number) => number) {
+    update(tick: number, visible: boolean, time: number, dt: number, heightAt: (x: number, z: number, time: number) => number, fraction = 1) {
       if (!run || !view) return;
       view.group.visible = visible && enabled;
       if (!visible) return;
@@ -137,6 +150,7 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
         while (shown < tick && ahead.has(shown + 1)) {
           pose = ahead.get(++shown)!;
           ahead.delete(shown);
+          note(pose, shown);
           if (shown % stride === 0) view.step(pose, shown, stride);
         }
       } else {
@@ -148,7 +162,9 @@ export function bindGhost(scene: Scene, quality: Quality, button: HTMLButtonElem
       samples++;
       if (!enabled) return;
       const boat = pose!;
+      glide.place(clock, [boat], fraction);
       view.update(boat, { dt, time, waterHeight: heightAt(boat.x, boat.z, time) });
+      glide.restore();
     },
     status: () => ({ visible: view?.group.visible ?? false, tick: shown, ms: samples ? cpu / samples : 0 }),
     /** The ghost's boat as it is drawn, while it is shown. */

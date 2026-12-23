@@ -750,7 +750,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       }
 
       // A tick tells how long ago she was hit; without one (a still picture) she is drawn as the wreck ends.
-      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : (frame.tick - boat.wreck.tick) * TICK, time);
+      if (boat.wreck) drawWreck(boat, frame.tick === undefined ? STILL_WRECK_SECONDS : Math.max(0, frame.tick - boat.wreck.tick) * TICK, time);
       else restore();
     },
     dispose() {

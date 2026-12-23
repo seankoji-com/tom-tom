@@ -64,6 +64,8 @@ export interface PlayerTag { colour: string; tag: string }
 
 export interface SceneFrame {
   race: CouchRace;
+  /** The tick drawn, which falls between two of the race's (../render/glide.ts). */
+  tick: number;
   /** Racer index each view follows, in view order. */
   follow: readonly number[];
   players: readonly PlayerTag[];
@@ -151,7 +153,7 @@ export class CouchView {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = "#041e40";
     ctx.fillRect(0, 0, this.width, this.height);
-    if (frame.race.gusts) patchState(frame.race.gusts, frame.race.tick * TICK, this.patches);
+    if (frame.race.gusts) patchState(frame.race.gusts, frame.tick * TICK, this.patches);
     const views = splitViewports(this.width, this.height, frame.follow.length);
     views.forEach((view, i) => {
       const racer = frame.race.racers[frame.follow[i]];
@@ -187,7 +189,7 @@ export class CouchView {
     this.drawCourse(race, follow, frame.time, frame.players[follow]);
     for (const racer of race.racers) this.drawWake(racer.boat);
     for (const { ghost } of frame.ghosts) {
-      const pose = sampleGhost(ghost, race.tick);
+      const pose = sampleGhost(ghost, frame.tick);
       if (pose) this.drawGhost(pose, ghost.colour);
     }
     for (const racer of race.racers) this.drawBoat(racer.boat, racer.fleet.livery, frame.time, racer.bumpTick > race.tick - 20);
@@ -195,7 +197,7 @@ export class CouchView {
     // Screen space.
     race.racers.forEach((racer, i) => this.drawTag(camera, view, racer.boat, frame.players[i], i === follow));
     frame.ghosts.forEach(({ ghost, label }) => {
-      const pose = sampleGhost(ghost, race.tick);
+      const pose = sampleGhost(ghost, frame.tick);
       if (pose) this.drawGhostTag(camera, view, pose, label);
     });
     this.drawHud(frame, view, camera, follow);

@@ -9,8 +9,14 @@ export interface GullPose { x: number; z: number; y: number; heading: number; ba
 const BIRDS = 6;
 /** Half the wingspan in metres. A silver gull spans about 0.95 m; drawn half as big again, it reads from a dinghy. */
 const WING = 0.74;
-/** Points per bird: a body of two triangles, and an inner and outer panel on each wing. */
-const POINTS = 6 + 4 * 6;
+/** Rings along the body and points round each; ribs along each wing and points across each. */
+const RINGS = 9, ROUND = 8, RIBS = 7, CHORD = 3;
+const BODY = RINGS * ROUND, POINTS = BODY + 2 * RIBS * CHORD;
+/** The body from the tip of the bill to the end of the tail: how far along, how thick, and how high it rides. */
+const PROFILE = [
+  [0.33, 0.004, -0.006], [0.27, 0.014, 0], [0.24, 0.034, 0.008], [0.19, 0.042, 0.012], [0.12, 0.056, 0.004],
+  [0, 0.07, -0.008], [-0.14, 0.05, -0.004], [-0.24, 0.026, 0.004], [-0.36, 0.05, 0.008],
+] as const;
 
 /**
  * Where gull `index` is at `time` seconds, circling `centre`. Pure, and a function of time alone: a replay sees
@@ -42,22 +48,31 @@ export function createGulls(scene: Scene) {
   const positions = new Float32Array(BIRDS * POINTS * 3);
   const colours = new Float32Array(BIRDS * POINTS * 3);
   const normals = new Float32Array(BIRDS * POINTS * 3);
-  const white = [0.97, 0.97, 0.95], grey = [0.66, 0.7, 0.74], tip = [0.13, 0.14, 0.16];
+  const index: number[] = [];
+  const white = [0.97, 0.97, 0.95], grey = [0.62, 0.66, 0.71], tip = [0.09, 0.1, 0.12], bill = [0.78, 0.17, 0.1];
   for (let bird = 0; bird < BIRDS; bird++) {
-    // The body is white, the wings pale grey, and the outer wing panels end in black tips.
-    const paint = [white, white, white, white, white, white,
-      grey, grey, grey, grey, grey, grey, grey, tip, grey, grey, tip, tip,
-      grey, grey, grey, grey, grey, grey, grey, tip, grey, grey, tip, tip];
-    paint.forEach((colour, point) => colours.set(colour, (bird * POINTS + point) * 3));
-    // Lit from above whichever way a wing faces, so the flock never flickers dark as it banks.
-    for (let point = 0; point < POINTS; point++) normals.set([0, 1, 0], (bird * POINTS + point) * 3);
+    const first = bird * POINTS;
+    for (let ring = 0; ring < RINGS; ring++) for (let k = 0; k < ROUND; k++) {
+      colours.set(ring < 2 ? bill : white, (first + ring * ROUND + k) * 3);
+      if (ring + 1 === RINGS) continue;
+      const a = first + ring * ROUND + k, b = first + ring * ROUND + (k + 1) % ROUND;
+      index.push(a, a + ROUND, b, b, a + ROUND, b + ROUND);
+    }
+    for (let wing = 0; wing < 2; wing++) for (let rib = 0; rib < RIBS; rib++) for (let k = 0; k < CHORD; k++) {
+      const at = first + BODY + (wing * RIBS + rib) * CHORD + k;
+      // Pale grey wings with a white leading edge out to black tips.
+      colours.set(rib >= RIBS - 1 ? tip : rib === RIBS - 2 && k > 0 ? tip : k === 0 && rib > 2 ? white : grey, at * 3);
+      if (rib + 1 < RIBS && k + 1 < CHORD) index.push(at, at + CHORD, at + 1, at + 1, at + CHORD, at + CHORD + 1);
+    }
   }
   const geometry = new BufferGeometry();
-  const position = new BufferAttribute(positions, 3);
+  geometry.setIndex(index);
+  const position = new BufferAttribute(positions, 3), normal = new BufferAttribute(normals, 3);
   position.setUsage(DynamicDrawUsage);
+  normal.setUsage(DynamicDrawUsage);
   geometry.setAttribute("position", position);
   geometry.setAttribute("color", new BufferAttribute(colours, 3));
-  geometry.setAttribute("normal", new BufferAttribute(normals, 3));
+  geometry.setAttribute("normal", normal);
   const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
   mesh.name = "gulls";
   mesh.userData.noReflect = true;
@@ -70,12 +85,11 @@ export function createGulls(scene: Scene) {
   const centre = { x: 0, z: 0 };
   let placed = false;
 
-  /** Writes a point given along the bird (forward), across it (out along a wing) and up, in metres. */
-  function put(slot: number, along: number, across: number, lift: number) {
-    p.copy(at).addScaledVector(forward, along).addScaledVector(right, across).addScaledVector(up, lift);
-    positions[slot * 3] = p.x;
-    positions[slot * 3 + 1] = p.y;
-    positions[slot * 3 + 2] = p.z;
+  /** Writes a point given along the bird (forward), across it (out along a wing) and up, in metres, and which way it faces. */
+  function put(slot: number, along: number, across: number, lift: number, outX: number, outY: number) {
+    p.copy(at).addScaledVector(forward, along).addScaledVector(right, across).addScaledVector(up, lift).toArray(positions, slot * 3);
+    // Lit mostly from above whichever way a wing faces, so the flock never flickers dark as it banks.
+    p.copy(right).multiplyScalar(outX).addScaledVector(up, outY).normalize().toArray(normals, slot * 3);
   }
 
   return {
@@ -106,20 +120,33 @@ export function createGulls(scene: Scene) {
         forward.set(Math.sin(heading), 0, -Math.cos(heading));
         right.set(-forward.z, 0, forward.x);
         let slot = bird * POINTS;
-        // Body: a slim diamond from bill to tail.
-        put(slot++, 0.3, 0, 0); put(slot++, 0, 0.07, 0); put(slot++, 0, -0.07, 0);
-        put(slot++, -0.34, 0, 0.02); put(slot++, 0, -0.07, 0); put(slot++, 0, 0.07, 0);
+        PROFILE.forEach(([along, thick, ride], ring) => {
+          // The tail is a flat fan.
+          const flat = ring === RINGS - 1 ? 0.14 : 1;
+          for (let k = 0; k < ROUND; k++) {
+            const a = k / ROUND * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+            put(slot++, along, x * thick, ride + y * thick * flat, x * 0.8, 0.45 + y);
+          }
+        });
         for (const side of [1, -1]) {
           // The inner wing lifts with the beat and the outer panel lifts further, so the wing bends at the wrist.
           // Banking raises the outside wing and drops the inside one.
           const lean = pose.bank * side;
-          const elbow = WING * 0.5, wrist = (pose.flap - lean) * elbow * 0.9, end = (pose.flap * 1.9 - lean) * WING * 0.8;
-          put(slot++, 0.14, 0, 0); put(slot++, 0.12, side * elbow, wrist); put(slot++, -0.13, 0, 0);
-          put(slot++, -0.13, 0, 0); put(slot++, 0.12, side * elbow, wrist); put(slot++, -0.1, side * elbow, wrist);
-          put(slot++, 0.12, side * elbow, wrist); put(slot++, 0.02, side * WING, end); put(slot++, -0.1, side * elbow, wrist);
-          put(slot++, -0.1, side * elbow, wrist); put(slot++, 0.02, side * WING, end); put(slot++, -0.07, side * WING * 0.92, end);
+          const wrist = (pose.flap - lean) * WING * 0.45, end = (pose.flap * 1.9 - lean) * WING * 0.8;
+          for (let rib = 0; rib < RIBS; rib++) {
+            const out = rib / (RIBS - 1), hand = Math.max(0, out * 2 - 1), arm = Math.min(1, out * 2);
+            const lift = 0.02 + wrist * arm ** 1.2 + (end - wrist) * hand;
+            // Forward to the wrist, then swept back to a point.
+            const lead = 0.1 + 0.07 * Math.sin(arm * Math.PI / 2) - 0.2 * hand ** 1.4;
+            const chord = (0.2 - 0.03 * arm) * (1 - hand ** 2.2) + 0.012;
+            for (let k = 0; k < CHORD; k++) {
+              const back = k / (CHORD - 1);
+              put(slot++, lead - chord * back, side * (0.03 + (WING - 0.03) * out), lift + 0.09 * chord * Math.sin(Math.PI * back * 0.8), 0, 1);
+            }
+          }
         }
       }
+      normal.needsUpdate = true;
       position.needsUpdate = true;
     },
   };

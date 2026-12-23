@@ -2,7 +2,8 @@
 // Wharf next door, modelled from club photos on the mapped footprints: looking inland from the
 // river, boatshed -> angled launch area -> long rigging platform -> shallow slip -> second
 // platform -> two-storey brick clubhouse with pale grey over-water extension -> Longueville Wharf.
-import { ShapeUtils, Vector2, Vector3 } from "three";
+import { type BufferGeometry, Matrix4, ShapeUtils, Vector2, Vector3 } from "three";
+import { cabinLaunch, dinghy, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
 import type { EnvironmentData } from "./data";
 
@@ -33,7 +34,6 @@ const ROOF = 0xb8bec0;
 const SANDSTONE = 0xc2a87c;
 const CREAM = 0xe4dcc4;
 const TILE = 0x9c4a2e;
-const BLACK_RUB = 0x1e2022;
 
 /** Height of the clubhouse floor and decks above the water. */
 const FLOOR = 1.6;
@@ -83,8 +83,6 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   /** Box given by its centre in the local frame and its size along u, up and f. */
   const box = (u: number, y: number, f: number, su: number, sy: number, sf: number, tone: number, top?: number) =>
     builder.box(at(u, y, f), new Vector3(su, sy, sf), bearing(f), tone, top);
-  const rotBox = (u: number, y: number, f: number, su: number, sy: number, sf: number, deltaYaw: number, tone: number, top?: number) =>
-    builder.box(at(u, y, f), new Vector3(su, sy, sf), bearing(f) + deltaYaw, tone, top);
   const groundAt = (u: number, f: number) => {
     const p = at(u, 0, f);
     return data.ground(p.x, -p.z);
@@ -526,81 +524,19 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   }
 
   // ============================================================================
-  // 6. STAGED DINGHIES & SKIFFS (8 boats: tapered white hulls, recessed
-  //    cockpits, wheeled dollies, masts, booms, rudders, mixed training &
-  //    dark skiff sails with projecting bowsprits)
+  // 6. STAGED DINGHIES & SKIFFS (8 boats, ../craft/club-fleet.ts)
   // ============================================================================
   type SailKind = "white" | "red" | "blue" | "green" | "striped" | "skiff";
-  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, sail: SailKind) => {
-    const skiff = sail === "skiff";
-    const len = skiff ? 3.55 : 2.45;
-    const beam = skiff ? 1.36 : 1.12;
-    const mastH = skiff ? 4.9 : 3.65;
-    const cos = Math.cos(deltaYaw);
-    const sin = Math.sin(deltaYaw);
-    const pt = (lu: number, ly: number, lf: number) => at(u + lu * cos - lf * sin, y + ly, f + lu * sin + lf * cos);
-
-    // Small wheeled dolly under the hull.
-    rotBox(u, y + 0.14, f, len * 0.62, 0.06, 0.12, deltaYaw, STEEL);
-    rotBox(u, y + 0.14, f, 0.08, 0.06, beam * 0.84, deltaYaw, STEEL);
-    for (const side of [-1, 1]) {
-      builder.cylinder(pt(0, 0.12, side * (beam * 0.46)), 0.12, 0.09, BLACK_RUB, 6);
-    }
-
-    // Tapered open white hull: aft square transom box + tapered bow wedge + recessed dark cockpit.
-    const hullY = y + 0.34;
-    rotBox(u - len * 0.12 * cos, hullY, f - len * 0.12 * sin, len * 0.58, 0.28, beam, deltaYaw, WHITE);
-    // Tapered bow prism (open top).
-    const bowTip = pt(len * 0.5, 0.46, 0);
-    const bowKeel = pt(len * 0.42, 0.22, 0);
-    const bowPTop = pt(len * 0.16, 0.48, -beam * 0.5);
-    const bowSTop = pt(len * 0.16, 0.48, beam * 0.5);
-    const bowPBot = pt(len * 0.16, 0.2, -beam * 0.42);
-    const bowSBot = pt(len * 0.16, 0.2, beam * 0.42);
-    builder.quad(bowPBot, bowKeel, bowTip, bowPTop, WHITE);
-    builder.quad(bowKeel, bowSBot, bowSTop, bowTip, WHITE);
-    builder.tri(bowPTop, bowTip, bowSTop, 0xdce0de, up);
-    // Recessed cockpit floor & rudder blade on transom.
-    rotBox(u - len * 0.1 * cos, hullY + 0.11, f - len * 0.1 * sin, len * 0.46, 0.08, beam * 0.68, deltaYaw, 0x3b4852);
-    rotBox(u - len * 0.45 * cos, hullY + 0.02, f - len * 0.45 * sin, 0.24, 0.38, 0.04, deltaYaw, DARK_TIMBER);
-
-    // Projecting bowsprit for 12ft skiffs.
-    if (skiff) {
-      rotBox(u + len * 0.68 * cos, y + 0.48, f + len * 0.68 * sin, 1.35, 0.05, 0.05, deltaYaw, BLACK_RUB);
-    }
-
-    // Thin mast & boom.
-    const mastBase = pt(len * 0.24, 0.38, 0);
-    builder.cylinder(mastBase, 0.028, mastH, STEEL, 5);
-    rotBox(u - len * 0.06 * cos, y + 1.02, f - len * 0.06 * sin, len * 0.66, 0.045, 0.045, deltaYaw, STEEL);
-
-    // Sail triangle/panel (with 3-band training stripes for "striped").
-    const luffBot = pt(len * 0.22, 1.05, 0);
-    const luffTop = pt(len * 0.22, 0.38 + mastH, 0);
-    const clew = pt(-len * 0.36, 1.05, 0.14);
-    const head = pt(len * 0.1, 0.38 + mastH - 0.18, 0.04);
-    if (sail === "striped") {
-      const band = (t0: number, t1: number, col: number) => {
-        const a = luffBot.clone().lerp(luffTop, t0);
-        const b = clew.clone().lerp(head, t0);
-        const c = clew.clone().lerp(head, t1);
-        const dP = luffBot.clone().lerp(luffTop, t1);
-        builder.quad(a, b, c, dP, col);
-      };
-      band(0.0, 0.34, 0x245aa6);
-      band(0.34, 0.67, 0xf2c929);
-      band(0.67, 1.0, 0xc8372d);
-    } else {
-      const sailColour: Record<Exclude<SailKind, "striped">, number> = {
-        white: 0xf4f4ee,
-        red: 0xc8372d,
-        blue: 0x265c99,
-        green: 0x2d7a4f,
-        skiff: 0x262c34,
-      };
-      builder.quad(luffBot, clew, head, luffTop, sailColour[sail]);
-    }
+  const sails: Record<SailKind, readonly number[]> = {
+    white: [0xf4f4ee], red: [0xc8372d], blue: [0x265c99], green: [0x2d7a4f], skiff: [0x262c34], striped: [0x245aa6, 0xf2c929, 0xc8372d],
   };
+  /** Puts a boat down with her bow along +u, turned by `deltaYaw`. */
+  const moor = (model: BufferGeometry, u: number, y: number, f: number, deltaYaw: number) => {
+    const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2);
+    builder.graft(model, place.setPosition(at(u, y, f)));
+  };
+  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, sail: SailKind) =>
+    moor(dinghy(sails[sail], sail === "skiff"), u, y, f, deltaYaw);
 
   // 3 dinghies/skiffs on the clubhouse rigging deck
   addDinghy(deckFrom + deckSide * 2.2, deckF - 1.6, FLOOR, 0.18, "skiff");
@@ -617,45 +553,8 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // ============================================================================
   // 7. SAFETY RIBS (3) & WHITE CABIN LAUNCH (1) MOORED OFF THE PLATFORMS
   // ============================================================================
-  const addRib = (u: number, f: number, deltaYaw: number, tubeColour: number, withConsole: boolean) => {
-    const len = withConsole ? 4.8 : 3.9;
-    const beam = withConsole ? 2.05 : 1.75;
-    const tubeR = withConsole ? 0.34 : 0.28;
-    const cos = Math.cos(deltaYaw);
-    const sin = Math.sin(deltaYaw);
-    const pt = (lu: number, ly: number, lf: number) => at(u + lu * cos - lf * sin, ly, f + lu * sin + lf * cos);
-
-    // Pale rigid bottom & cockpit floor.
-    rotBox(u, 0.08, f, len * 0.78, 0.26, beam - tubeR * 1.4, deltaYaw, 0xd8dad6);
-    // Rounded inflatable side tubes + tapered bow collar + black rubbing strips.
-    for (const side of [-1, 1]) {
-      const sf = side * (beam / 2 - tubeR * 0.55);
-      rotBox(u - len * 0.06 * cos - sf * sin, 0.24, f - len * 0.06 * sin + sf * cos, len * 0.76, tubeR * 1.55, tubeR * 1.55, deltaYaw, tubeColour);
-      const rubF = side * (beam / 2 + 0.02);
-      rotBox(u - len * 0.06 * cos - rubF * sin, 0.24, f - len * 0.06 * sin + rubF * cos, len * 0.74, 0.09, 0.07, deltaYaw, BLACK_RUB);
-    }
-    // Bow inflatable nose & rubbing strip.
-    rotBox(u + len * 0.38 * cos, 0.26, f + len * 0.38 * sin, tubeR * 1.9, tubeR * 1.55, beam * 0.74, deltaYaw, tubeColour);
-    rotBox(u + len * 0.45 * cos, 0.26, f + len * 0.45 * sin, 0.09, 0.09, beam * 0.62, deltaYaw, BLACK_RUB);
-
-    // Exposed outboard motor at the transom.
-    rotBox(u - len * 0.48 * cos, 0.46, f - len * 0.48 * sin, 0.42, 0.52, 0.32, deltaYaw, 0x25282c);
-    rotBox(u - len * 0.49 * cos, 0.08, f - len * 0.49 * sin, 0.16, 0.45, 0.14, deltaYaw, 0x383d42);
-
-    // Tow line & orange/yellow buoy float on the bow/stern.
-    builder.cylinder(pt(len * 0.22, 0.26, beam * 0.2), 0.11, 0.14, 0xff8c1a, 6);
-    builder.cylinder(pt(-len * 0.28, 0.24, -beam * 0.22), 0.09, 0.12, SAFETY_YELLOW, 6);
-
-    if (withConsole) {
-      // White centre console, tinted windscreen and stainless grab rails.
-      rotBox(u + 0.25 * cos, 0.62, f + 0.25 * sin, 0.72, 0.84, 0.66, deltaYaw, WHITE);
-      rotBox(u + 0.42 * cos, 1.14, f + 0.42 * sin, 0.12, 0.36, 0.62, deltaYaw, GLASS_TINT);
-      for (const side of [-1, 1]) {
-        builder.cylinder(pt(0.32, 0.96, side * 0.34), 0.022, 0.44, STEEL, 5);
-      }
-      rotBox(u + 0.32 * cos, 1.4, f + 0.32 * sin, 0.04, 0.04, 0.7, deltaYaw, STEEL);
-    }
-  };
+  const addRib = (u: number, f: number, deltaYaw: number, tubeColour: number, withConsole: boolean) =>
+    moor(supportRib(tubeColour, withConsole), u, 0, f, deltaYaw);
 
   // Larger console RIB (navy) moored off the second shoreline platform.
   addRib(p2U0 + deckSide * 1.8, p2F0 + 3.6, 1.54, 0x1b3252, true);
@@ -667,10 +566,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // Occasional white cabin launch moored off the outer end of the clubhouse deck.
   const launchU = deckEnd + deckSide * 2.6;
   const launchF = deckF - 1.2;
-  rotBox(launchU, 0.32, launchF, 2.3, 0.78, 6.4, 0.05, WHITE);
-  rotBox(launchU, 0.56, launchF, 2.34, 0.12, 6.35, 0.05, 0x1c3152);
-  rotBox(launchU, 1.05, launchF + 0.85, 1.88, 0.86, 3.1, 0.05, WHITE, CREAM);
-  rotBox(launchU, 1.12, launchF + 1.1, 1.94, 0.42, 2.4, 0.05, GLASS_TINT);
+  moor(cabinLaunch(), launchU, 0, launchF, 0.05 + Math.PI / 2);
 
   // ============================================================================
   // North Shore Rowing Club across the intervening beach. Approximate

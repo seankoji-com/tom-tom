@@ -102,6 +102,10 @@ const at = (x: number, y: number, z: number) => new Matrix4().makeTranslation(x,
 export class Bucket {
   private parts: BufferGeometry[] = [];
 
+  get empty() {
+    return this.parts.length === 0;
+  }
+
   add(source: BufferGeometry, colour: number | string | Color, matrix?: Matrix4, region: UvRect = ATLAS.white) {
     const geometry = source.index ? source.toNonIndexed() : source;
     if (geometry !== source) source.dispose();

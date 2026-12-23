@@ -1,20 +1,20 @@
-import { unit } from "../sim/math";
+import { difference, unit, wrap } from "../sim/math";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
-import { washAt, type Pass } from "../sim/wash";
+import { passBeam, washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, type Camera,
-  type ColorRepresentation, type Object3D, type Scene,
+  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
+  type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
 import type { Boat } from "../sim/boat";
 import { GUST_PATCHES, GUST_RANGE, patchState, type GustField, type PatchState } from "../sim/gusts";
 import { COCKPIT_STENCIL, type Quality } from "./frame";
-import { createRippleTexture } from "./water/detail";
+import { createRippleTexture, RIPPLE_SPAN } from "./water/detail";
 import { createFoamTexture } from "./water/foam";
-import { waterFragment } from "./water/fragment";
+import { FLOATS, waterFragment } from "./water/fragment";
 import { createHullWater } from "./water/hull-wave";
 import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
-import { createChop, createWaterGrid, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
+import { createChop, createWaterGrid, FOLD_GAIN, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createSlaps, type Slap } from "./water/slap";
 import { createWakeMask } from "./water/wake";
 
@@ -32,6 +32,8 @@ export interface WaterFrame {
   gusts?: GustField | null;
   raceSeconds?: number;
   pass?: Pass | null;
+  /** Buoys and moored boats, in sim metres and compass degrees: half their length and half their beam at the waterline. */
+  floats?: readonly { x: number; z: number; heading: number; length: number; beam: number }[];
   /** Waves that broke on a hull this frame, filled in by WaterView.update for the spray. */
   slaps?: readonly Slap[];
 }
@@ -48,6 +50,8 @@ export interface WaterLook {
 
 export interface WaterView {
   update(frame: WaterFrame): void;
+  /** Draws what the river mirrors. Call it before each render of the scene, with the same camera. */
+  reflect(renderer: WebGLRenderer, camera: PerspectiveCamera): void;
   /** Tells the water where the banks are. Without it the whole river is treated as open water. */
   setShore(mask: ShoreMask): void;
   /** Marks the cached reflection skip-list stale after scene-graph changes (environment load or fleet rebuild). */
@@ -76,25 +80,31 @@ function shoreTexture(data: Uint8Array, width: number, height: number) {
   return texture;
 }
 
+/** Degrees the breeze may shift before the waves turn with it: more than it does in a race. */
+const WAVE_HOLD = 8;
+
 export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}): WaterView {
   const study = !!look.reflections;
   const geometry = createWaterGrid(quality, study);
   const chop = createChop(quality, study);
-  const ripple = createRippleTexture();
+  // How many times its width the sampler follows a pixel along the water.
+  const rippleReach = quality === "high" ? 4 : 1;
+  const ripple = createRippleTexture(rippleReach);
   const foam = createFoamTexture();
   const wake = createWakeMask(quality);
-  const sky = scene.environment;
-  const hasCubemap = sky instanceof CubeTexture;
+  // The sky as drawn behind everything, clouds and all (../world.ts).
+  const sky = scene.background instanceof CubeTexture ? scene.background : null;
   const sun = scene.children.find((object) => object instanceof DirectionalLight);
   const sunDirection = new Vector3(-0.68, 0.62, -0.39).normalize();
   const defines: Record<string, number | string> = {
     WAVE_COUNT: chop.vectors.length,
+    RIPPLE_SPAN: RIPPLE_SPAN.toFixed(3),
+    RIPPLE_REACH: rippleReach.toFixed(1),
     GRID_STEP: gridStep(quality, study).toFixed(6),
   };
-  if (hasCubemap) defines.HAS_SKY = 1;
+  if (sky) defines.HAS_SKY = 1;
   if (quality === "high") defines.HIGH_QUALITY = 1;
-  // Low quality adds up only the four longest waves, so its crests bunch up less: by 1.29, root mean square.
-  defines.FOLD_GAIN = quality === "high" ? "1.0" : "1.29";
+  defines.FOLD_GAIN = FOLD_GAIN[quality].toFixed(3);
   // Open water until setShore is called: far from any bank, no shelter.
   let shore = shoreTexture(new Uint8Array(OPEN_WATER), 1, 1);
   let pass: Pass | null = null;
@@ -103,15 +113,17 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     ...UniformsUtils.clone(UniformsLib.lights),
     ...UniformsUtils.clone(UniformsLib.fog),
     time: { value: 0 },
+    drift: { value: 0 },
     sunDirection: { value: sunDirection },
     waves: { value: chop.vectors },
     phases: { value: chop.phases },
     downwind: { value: chop.wind },
     windStrength: { value: 1 },
+    sunLight: { value: new Color(0xfff0dc).multiplyScalar(3) },
     skyMap: { value: sky },
-    skyMaxLod: { value: Math.max(0, (sky?.mipmaps.length ?? 1) - 1) },
+    skySize: { value: quality === "high" ? 1024 : 256 },
     horizon: { value: new Color(look.horizon ?? RIVER_HORIZON) },
-    subsurface: { value: new Color(look.body ?? 0x596b57) },
+    subsurface: { value: new Color(look.body ?? 0x2f4a48) },
     shoreMap: { value: shore },
     shoreRect: { value: new Vector4(0, 0, 1, 1) },
     shoreRange: { value: 48 },
@@ -128,8 +140,14 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     hullStarboard: { value: [] as Vector4[] },
     slaps: { value: [] as Vector4[] },
     slapped: { value: false },
+    floats: { value: Array.from({ length: FLOATS }, () => new Vector4()) },
+    floatSizes: { value: Array.from({ length: FLOATS }, () => new Vector2()) },
+    floatSpan: { value: new Vector2() },
+    motorHull: { value: new Vector2(1, 1) },
   };
   const patches: PatchState[] = [];
+  let lastTime = 0;
+  let waveFrom = NaN;
   const material = new ShaderMaterial({
     uniforms,
     defines,
@@ -149,15 +167,17 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const mesh = new Mesh(geometry, material);
   // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
   // Skipping non-reflective details (42 skinned sailors, ropes, cockpit lids, particles, distant rivals)
-  // cuts reflection draw calls in half, allowing 4× sharper 512×288 planar river reflections for less CPU time.
+  // cuts reflection draw calls in half, allowing sharper 640×360 planar river reflections for less CPU time.
   const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
-    textureWidth: 512, textureHeight: 288, multisample: 0,
+    textureWidth: 640, textureHeight: 360, multisample: 0,
   }) : null;
   const REFLECT_SKIP = new Set(["shore-boulders", "house-trim", "far-water", "riverside-scrub"]);
   let reflectDirty = true;
   const cachedSkip: Object3D[] = [];
   const cachedRivals: { obj: Object3D; maxDistSq: number }[] = [];
   const hiddenScratch: Object3D[] = [];
+  const noGroup = new Group();
+  const clearColour = new Color();
   const refreshReflectCache = (renderScene: Scene) => {
     cachedSkip.length = 0;
     cachedRivals.length = 0;
@@ -184,10 +204,16 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     material.defines.RIVER_MIRROR = 1;
     material.uniforms.riverMap = { value: picture };
     material.uniforms.riverMatrix = (mirror.material as ShaderMaterial).uniforms.textureMatrix;
-    // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
-    // reflections jump each time it catches up, several times a second while the boat moves.
-    mesh.onBeforeRender = (renderer, renderScene, camera, ...rest) => {
-      if (reflectDirty) refreshReflectCache(renderScene);
+  }
+  // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
+  // reflections jump each time it catches up, several times a second while the boat moves.
+  // It is drawn ahead of the picture, not from the water's onBeforeRender: a render inside a render has lights of its
+  // own in three, so every lit material would look its program up again twice a frame, and the picture's own pass
+  // would be broken in two.
+  const reflect = (renderer: WebGLRenderer, camera: PerspectiveCamera) => {
+    if (mirror) {
+      if (reflectDirty) refreshReflectCache(scene);
+      camera.updateMatrixWorld();
       hiddenScratch.length = 0;
       for (let i = 0; i < cachedSkip.length; i++) {
         const obj = cachedSkip[i];
@@ -208,15 +234,29 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         }
       }
       mesh.visible = false;
+      // The shadows are the picture's to draw, with everything hidden from the mirror casting one.
+      const shadowsDue = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
+      // The water looks the sky up for itself, sharper than this picture is. The picture is see-through there.
+      const { background } = scene;
+      const clearAlpha = renderer.getClearAlpha();
+      if (sky) {
+        scene.background = null;
+        renderer.getClearColor(clearColour);
+        renderer.setClearColor(0x000000, 0);
+      }
       try {
-        mirror.onBeforeRender(renderer, renderScene, camera, ...rest);
+        mirror.onBeforeRender(renderer, scene, camera, mirror.geometry, mirror.material as ShaderMaterial, noGroup);
       } finally {
+        renderer.shadowMap.needsUpdate = shadowsDue;
+        scene.background = background;
+        if (sky) renderer.setClearColor(clearColour, clearAlpha);
         mesh.visible = true;
         for (let i = 0; i < hiddenScratch.length; i++) hiddenScratch[i].visible = true;
         hiddenScratch.length = 0;
       }
-    };
-  }
+    }
+  };
   const heightAt = (x: number, z: number, time: number) => {
     const wave = pass && washAt(pass, { x, z, heading: 0 });
     return chop.heightAt(x, z, time) + 0.22 * (wave?.strength ?? 0);
@@ -239,17 +279,43 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (pass) {
         const f = unit(pass.heading);
         uniforms.motor.value.set(pass.x - f.x * pass.stern, -pass.z + f.z * pass.stern, f.x, -f.z);
+        uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass));
       } else uniforms.motor.value.set(0, 0, 0, 0);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
-      if (sun) sunDirection.copy(sun.position).sub(sun.target.position).normalize();
-      chop.setWind(wind.from, wind.speed, frame.waveScale);
+      const passed = time - lastTime;
+      if (passed > 0 && passed < 1) uniforms.drift.value += passed * uniforms.windStrength.value;
+      lastTime = time;
+      if (sun) {
+        sunDirection.copy(sun.position).sub(sun.target.position).normalize();
+        uniforms.sunLight.value.copy(sun.color).multiplyScalar(sun.intensity);
+      }
+      // The waves keep their heading while the breeze shifts a few degrees about it. Turned with every shift, all the
+      // water would swing round the middle of the river, faster than a boat sails out at the far marks.
+      const shift = difference(wind.from, waveFrom);
+      if (!(Math.abs(shift) <= WAVE_HOLD)) waveFrom = Number.isNaN(shift) ? wind.from : wrap(wind.from - Math.sign(shift) * WAVE_HOLD);
+      chop.setWind(waveFrom, wind.speed, frame.waveScale);
       chop.centre.copy(camera.position);
       wake.update(frame.boats, camera.position.x, camera.position.z, time);
       setGustUniforms(uniforms, frame.gusts ?? null, frame.raceSeconds ?? 0, patches);
       frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
       hulls.update(frame.boats, camera, time);
+      // The nearest few, which are all that are close enough to see where they meet the water.
+      const away = (float: { x: number; z: number }) => Math.hypot(float.x - camera.position.x, -float.z - camera.position.z);
+      const near = (frame.floats ?? []).filter(float => away(float) < 100).sort((a, b) => away(a) - away(b));
+      const span = uniforms.floatSpan.value.set(Infinity, 0);
+      for (let i = 0; i < FLOATS; i++) {
+        const float = near[i];
+        uniforms.floatSizes.value[i].set(float?.length ?? 0, float?.beam ?? 0);
+        if (!float) continue;
+        const reach = float.length + 1.6, off = Math.hypot(away(float), camera.position.y);
+        span.set(Math.min(span.x, off - reach), Math.max(span.y, off + reach));
+        const ahead = unit(float.heading);
+        uniforms.floats.value[i].set(float.x, -float.z, ahead.x, -ahead.z);
+      }
+      if (!near.length) span.set(0, 0);
     },
+    reflect,
     heightAt,
     slopeAt(x, z, heading, time) {
       const slope = chop.slopeAt(x, z, heading, time);

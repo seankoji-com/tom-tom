@@ -15,7 +15,7 @@ import { harbourSkyline } from "./skyline";
 import type { Lighting } from "./sun";
 import { createTerrain } from "./terrain";
 import { createTrees } from "./trees";
-import { createYachts, type Yachts } from "./yachts";
+import { createYachts, type MooredHull, type Yachts } from "./yachts";
 
 export interface Environment {
   /** Holds every piece of scenery; empty until the data has loaded. */
@@ -24,6 +24,8 @@ export interface Environment {
   ready: Promise<EnvironmentData>;
   /** Per-frame animation: the yachts swinging on their moorings, culled against `camera`. */
   update(time: number, windFrom: number, camera?: Camera): void;
+  /** The moored boats near the camera, as last updated. */
+  moored(): readonly MooredHull[];
   /** Counts for the performance report; empty until loaded. */
   stats: Record<string, number>;
 }
@@ -128,6 +130,7 @@ export function createEnvironment(scene: Scene, quality: Quality, lighting: Ligh
     update(time, windFrom, camera) {
       yachts?.update(time, windFrom, camera);
     },
+    moored: () => yachts?.near ?? [],
   };
   return environment;
 }

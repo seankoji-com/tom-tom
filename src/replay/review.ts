@@ -79,6 +79,8 @@ export function bindReview(
   el("review-again").addEventListener("click", restart);
   return {
     get state() { return run?.state; },
+    /** How far the replay has run from the tick before the one it is at toward that one, 0 to 1. */
+    get fraction() { return playing || carry > 0 ? carry : 1; },
     open(events: InputEvent[], finishTick: number, moments: Moment[], startGunTick = 0, options: RaceOptions = {}) {
       goTick = startGunTick;
       run = new Playback(events, options, follower);
@@ -124,7 +126,10 @@ export function bindReview(
       carry -= ticks;
       if (!ticks) return;
       run.seek(Math.min(end, run.state.tick + ticks));
-      if (run.state.tick >= end || run.state.mode === "finished") playing = false;
+      if (run.state.tick >= end || run.state.mode === "finished") {
+        playing = false;
+        carry = 0;
+      }
       sync();
     },
     orbitHeading(): number | undefined {

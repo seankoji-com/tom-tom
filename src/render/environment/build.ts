@@ -3,7 +3,7 @@
 //
 // Positions passed to MeshBuilder are in Three space (see ../frame.ts): +X east, +Y up, −Z north.
 import {
-  BufferGeometry, Color, CubeTexture, DataTexture, DoubleSide, Float32BufferAttribute, IcosahedronGeometry, MeshLambertMaterial,
+  BufferGeometry, Color, CubeTexture, DataTexture, DoubleSide, Float32BufferAttribute, IcosahedronGeometry, Matrix4, MeshLambertMaterial,
   MixOperation, Vector3, type ColorRepresentation,
 } from "three";
 
@@ -18,6 +18,8 @@ export class MeshBuilder {
   // so winding fixes and colour breaks don't introduce seams.
   private readonly smooth = new Map<number, Vector3>();
   readonly cornerNormals = new Map<Vector3, Vector3>();
+  /** Normals that came with grafted models, and the vertex each lot starts at. */
+  private readonly grafts: { from: number; normals: Float32Array }[] = [];
   private readonly positions: number[] = [];
   private readonly colours: number[] = [];
   private readonly tints: number[] = [];
@@ -101,6 +103,21 @@ export class MeshBuilder {
     for (let k = 1; k + 1 < points.length; k++) this.tri(points[0], points[k], points[k + 1], tone, outward);
   }
 
+  /** Adds a model made elsewhere, with its own colours and normals, and frees it. */
+  graft(model: BufferGeometry, place: Matrix4) {
+    const source = model.index ? model.toNonIndexed() : model;
+    source.applyMatrix4(place);
+    const { position, color, normal: facing } = source.attributes;
+    this.grafts.push({ from: this.tints.length, normals: facing.array as Float32Array });
+    for (let i = 0; i < position.count; i++) {
+      this.positions.push(position.getX(i), position.getY(i), position.getZ(i));
+      this.colours.push(color.getX(i), color.getY(i), color.getZ(i));
+      this.tints.push(0);
+    }
+    source.dispose();
+    model.dispose();
+  }
+
   build() {
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new Float32BufferAttribute(this.positions, 3));
@@ -108,6 +125,7 @@ export class MeshBuilder {
     geometry.setAttribute("tint", new Float32BufferAttribute(this.tints, 1));
     geometry.computeVertexNormals();
     for (const [index, n] of this.smooth) geometry.attributes.normal.setXYZ(index, n.x, n.y, n.z);
+    for (const { from, normals } of this.grafts) geometry.attributes.normal.array.set(normals, from * 3);
     return geometry;
   }
 }
