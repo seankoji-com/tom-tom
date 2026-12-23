@@ -4,8 +4,8 @@ import { hullWaveGLSL, HULLS } from "./hull-wave";
 import { SLAP_PATCHES } from "./slap";
 import { WAKE_SPAN } from "./wake";
 
-/** Buoys whose waterline the shader draws at once. */
-export const FLOATS = 4;
+/** Buoys and moored boats whose waterline the shader draws at once. */
+export const FLOATS = 6;
 
 export const waterFragment = /* glsl */ `
   #include <common>
@@ -51,8 +51,9 @@ export const waterFragment = /* glsl */ `
   // Waves that have broken on the player's hull: place, strength, radius. slapped while any is showing.
   uniform vec4 slaps[${SLAP_PATCHES}];
   uniform bool slapped;
-  // Buoys near by: x, z, radius at the waterline. None where the radius is 0.
-  uniform vec3 floats[${FLOATS}];
+  // Buoys and moored boats near by: middle and bow direction (scene x, z), then half length and half beam, 0 for none.
+  uniform vec4 floats[${FLOATS}];
+  uniform vec2 floatSizes[${FLOATS}];
   // The passing powerboat's hull: its length and half its width.
   uniform vec2 motorHull;
   #include <fog_pars_fragment>
@@ -64,7 +65,7 @@ export const waterFragment = /* glsl */ `
     float soft = 0.22 + 0.16 * covered;
     float broken = smoothstep(1.0 - covered - soft, 1.0 - covered + soft, field) * smoothstep(0.0, 0.12, covered);
     // Fine bubbles lie between the strands. They hold a thin trail together where only scraps of the lace are left.
-    float film = covered * mix(0.30 * (0.15 + 1.3 * field * field), 0.62, smoothstep(6.0, 22.0, distanceToEye));
+    float film = covered * mix(0.30 * (0.15 + 1.3 * field * field), 0.72 * covered * (0.35 + 0.9 * field), smoothstep(6.0, 26.0, distanceToEye));
     return mix(max(broken, film), film, smoothstep(9.0, 30.0, distanceToEye));
   }
 
@@ -74,7 +75,7 @@ export const waterFragment = /* glsl */ `
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       DirectionalLightShadow light = directionalLightShadows[0];
       vec4 at = vDirectionalShadowCoord[0];
-      at.xy += 0.028 * lean * at.w;
+      at.xy += mix(0.075, 0.03, smoothstep(0.1, 0.7, sunDirection.y)) * lean * at.w;
       return getShadow(directionalShadowMap[0], light.shadowMapSize, light.shadowIntensity, light.shadowBias, light.shadowRadius, at);
     #else
       return 1.0;
@@ -100,7 +101,7 @@ export const waterFragment = /* glsl */ `
     #ifdef HAS_SKY
       vec3 light = textureLod(skyMap, ray, skyLod).rgb;
       // Ripples too fine to draw take the edge off a bright cloud. The sun's own glare is left to the glitter.
-      return light / (1.0 + 0.24 * max(light.r, max(light.g, light.b)));
+      return light / (1.0 + 0.34 * max(light.r, max(light.g, light.b)));
     #else
       return mix(horizon, horizon * vec3(0.55, 0.72, 0.95), smoothstep(0.0, 0.6, ray.y));
     #endif
@@ -145,9 +146,11 @@ export const waterFragment = /* glsl */ `
     float breeze = windStrength * (1.0 - 0.62 * shelter) * (1.0 + gustRange * gust);
 
     // The breeze does not press evenly on the river. Two sizes of patch, so the pattern never shows.
-    vec4 broad = texture2D(rippleMap, (windPoint - vec2(drift * 0.4, 0.0)) * vec2(0.0061, 0.0153));
     vec4 detail = texture2D(rippleMap, (windPoint - vec2(drift * 0.38, 0.0)) * vec2(0.024, 0.071));
-    float patchField = 0.55 * detail.a + 0.45 * broad.a;
+    float patchField = detail.a;
+    #ifdef HIGH_QUALITY
+      patchField = 0.55 * patchField + 0.45 * texture2D(rippleMap, (windPoint - vec2(drift * 0.4, 0.0)) * vec2(0.0061, 0.0153)).a;
+    #endif
     // Without patches the cat's-paws are scenery; with them they mark the gusts, and are seen from further off.
     float catspaw = gustRange > 0.0
       ? smoothstep(0.05, 0.75, gust) * (0.75 + 0.25 * patchField) * (1.0 - smoothstep(120.0, 260.0, distanceToEye))
@@ -156,14 +159,13 @@ export const waterFragment = /* glsl */ `
     float ruffled = clamp(breeze, 0.0, 1.3) * mix(0.52, 1.30, smoothstep(0.30, 0.72, patchField)) * (1.0 - 0.35 * lull);
 
     // Ripples in three sizes, each running its own way at its own pace, so they pass through one another as real ones do.
-    vec2 rippled = ripples(p, normalize(wind - 0.30 * crosswind), 2.9, 0.52) * 0.066;
-    rippled += ripples(p + 7.3, normalize(wind + 0.70 * crosswind), 7.9, 0.95) * 0.068;
+    vec2 rippled = ripples(p, normalize(wind - 0.30 * crosswind), 2.9, 0.52) * 0.072;
+    rippled += ripples(p + 7.3, normalize(wind + 0.95 * crosswind), 7.9, 0.95) * mix(0.070, 0.088, smoothstep(12.0, 60.0, distanceToEye));
     #ifdef HIGH_QUALITY
       // The longest take over from the mesh's waves where those fade out.
-      rippled += ripples(p - 3.1, normalize(wind - 0.31 * crosswind), 33.0, 1.7) * mix(0.022, 0.082, smoothstep(12.0, 38.0, distanceToEye));
+      rippled += ripples(p - 3.1, normalize(wind - 0.31 * crosswind), 33.0, 1.7) * mix(0.022, 0.066, smoothstep(12.0, 38.0, distanceToEye));
       // And the smallest, that crinkle the faces of the waves beside the boat.
-      vec2 crinkle = ripples(p + 1.7, normalize(wind - 0.8 * crosswind), 1.13, 0.31);
-      rippled += crinkle * 0.058 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
+      rippled += ripples(p + 1.7, normalize(wind - 0.8 * crosswind), 1.13, 0.31) * 0.064 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
     #endif
     vec2 microSlope = rippled * ruffled;
     // Ripples smaller than a pixel still tilt the water, every way at once. This is how steep the ones that can't be
@@ -179,18 +181,26 @@ export const waterFragment = /* glsl */ `
     float churn = 0.0;
     // How much of a white hull shows through the water beside her.
     float underbody = 0.0;
-    if (distanceToEye < 40.0) {
+    #ifdef HIGH_QUALITY
+    if (distanceToEye < 100.0) {
       for (int i = 0; i < ${FLOATS}; ++i) {
-        vec3 buoy = floats[i];
-        if (buoy.z <= 0.0) continue;
-        vec2 from = p - buoy.xy;
-        float off = length(from) - buoy.z;
-        if (off > 1.6) continue;
+        vec2 size = floatSizes[i];
+        if (size.x <= 0.0) break;
+        vec2 from = p - floats[i].xy;
+        if (dot(from, from) > (size.x + 1.6) * (size.x + 1.6)) continue;
+        // Metres off an ellipse the size of her waterline.
+        vec2 at = vec2(dot(from, floats[i].zw), dot(from, vec2(-floats[i].w, floats[i].z)));
+        float inside = length(at / size);
+        float off = inside * (inside - 1.0) / max(length(at / (size * size)), 0.001);
         float ring = max(off, 0.0);
         microSlope -= from / max(length(from), 0.01) * cos(ring * 15.0 - time * 5.5 + 9.0 * rippled.x) * 0.15 * exp(-ring * 2.4) * (1.0 - smoothstep(1.0, 1.6, ring));
         hullOff = min(hullOff, off);
-        churn = max(churn, 0.42 * (1.0 - smoothstep(0.02, 0.10 + 0.5 * abs(rippled.x), ring)));
+        // The lap of the ripples, never thinner than a pixel or two far off.
+        churn = max(churn, 0.46 * (1.0 - smoothstep(0.02, 0.10 + 0.5 * abs(rippled.x) + 0.004 * distanceToEye, ring)));
       }
+    }
+    #endif
+    if (distanceToEye < 40.0) {
       for (int i = 0; i < ${HULLS}; ++i) {
         vec4 state = hullStates[i];
         if (state.w <= 0.0) continue;
@@ -211,7 +221,7 @@ export const waterFragment = /* glsl */ `
         }
         microSlope += state.w * (slope.x * ahead + slope.y * starboard);
         hullOff = min(hullOff, off + 0.3 * (1.0 - state.w));
-        underbody = max(underbody, state.w * exp(-ring * 7.0));
+        underbody = max(underbody, state.w * exp(-ring * 4.2));
         // A thin broken line where the water laps her, wider where a wave climbs her side and further aft along it.
         float climb = smoothstep(0.0, 0.07, vWaterPosition.y - vHullLift - state.x);
         float aft = clamp((0.85 - at.x) / 2.0, 0.0, 1.0);
@@ -264,36 +274,47 @@ export const waterFragment = /* glsl */ `
     #else
       float skyLod = 0.0;
     #endif
-    float pictureLod = clamp(log2(512.0 * rough * 0.55), 0.0, 4.0);
+    float pictureLod = clamp(log2(512.0 * rough * 0.12), 0.0, 1.5);
     vec3 reflection = skyAlong(bounce(view, seen), skyLod);
     #ifdef RIVER_MIRROR
-      // Banks and boats keep to their own side of the water: their bright and dark show from the faces that lie flattest.
-      vec2 flatter = seen - toward * 0.72 * tilt;
+      // A bank or a boat keeps its shape on the water, broken into bands by the ripples: what the eye picks out of it comes
+      // off the faces that lie nearly level, so they are taken at less than half their lean.
+      // Further off the eye runs together more of them, and the shape steadies.
+      float steady = smoothstep(14.0, 60.0, distanceToEye);
+      vec2 flatter = lean * mix(0.42, 0.14, steady);
       vec4 scenery = sceneAlong(p, bounce(view, flatter), reach, pictureLod);
       // Close to, where every ripple is drawn, one look is enough.
       if (rough > 0.045) {
-        vec2 further = toward * rough * 1.1;
+        vec2 further = toward * rough * mix(0.55, 0.22, steady);
         scenery = 0.46 * scenery + 0.27 * sceneAlong(p, bounce(view, flatter - further), reach, pictureLod)
           + 0.27 * sceneAlong(p, bounce(view, flatter + further), reach, pictureLod);
       }
-      reflection = reflection * (1.0 - scenery.a) + scenery.rgb;
     #endif
 
     // Light that went into the water and came back out: green-brown over the shallows, and brighter through the thin
     // top of a wave with the sun behind it.
     float shallow = (1.0 - smoothstep(0.6, 11.0, offshore)) * (1.0 - smoothstep(220.0, 420.0, distanceToEye));
     vec3 body = mix(subsurface, vec3(0.150, 0.158, 0.088), shallow * 0.8);
-    body = mix(body, vec3(0.34, 0.45, 0.40), 0.62 * underbody);
+    body = mix(body, vec3(0.30, 0.46, 0.38), 0.75 * underbody);
     float sunward = dot(lean, sunDirection.xz);
     body *= 0.86 + 0.9 * clamp(sunward, -0.4, 0.5);
     float through = pow(max(0.0, dot(view.xz, -sunDirection.xz)), 2.0);
-    body += subsurface * vec3(0.75, 1.25, 1.0) * smoothstep(0.01, 0.13, vWaterPosition.y) * (0.5 + 1.5 * through)
+    body += subsurface * vec3(0.75, 1.25, 1.0) * smoothstep(0.01, 0.13, vWaterPosition.y) * (0.25 + 1.5 * through)
       * (1.0 - smoothstep(24.0, 85.0, distanceToEye));
     float shadow = distanceToEye < 27.0 ? sunlit(lean) : 1.0;
-    body *= mix(0.45, 1.0, shadow);
+    body *= mix(mix(0.72, 0.45, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow);
     // Shaded water mirrors no less of the sky, but the eye reads the shadow in it: the light caught by all the ripples too
-    // fine to draw is gone.
-    vec3 colour = mix(body, reflection * mix(0.70, 1.0, shadow), fresnel);
+    // fine to draw is gone. There is less of that light to lose from a low sun.
+    vec3 colour = mix(body, reflection * mix(mix(0.93, 0.68, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow), fresnel);
+    #ifdef RIVER_MIRROR
+      // The banks and boats go over the sky they hide. They show more plainly than the sky does: it comes from every way
+      // the ripples lean, a hull or a hillside from one.
+      // Seen from the water a bank shows its shaded underside, so it is a deeper green there than from here.
+      float plain = min(0.86, 2.3 * fresnel);
+      scenery.rgb = max(vec3(0.0), mix(vec3(dot(scenery.rgb, vec3(0.21, 0.72, 0.07))), scenery.rgb, 1.35))
+        * mix(1.0, 0.62, smoothstep(12.0, 60.0, distanceToEye));
+      colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
+    #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
     colour *= 1.0 - (gustRange > 0.0 ? 0.26 : 0.10) * catspaw + 0.16 * lull;
 
@@ -304,12 +325,6 @@ export const waterFragment = /* glsl */ `
     float glare = exp(-0.5 * dot(miss, miss) / spread) / (6.2832 * spread);
     float glancing = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(halfway, view)), 5.0);
     colour += sunLight * min(glare * glancing / (4.0 * max(view.y, 0.12) * pow(halfway.y, 4.0)), 5.0) * shadow;
-    #ifdef HIGH_QUALITY
-      // Pinpoint sparks off the very steepest of the smallest ripples, on the sunny side of the waves, wherever the sun is.
-      vec2 sunny = normalize(sunDirection.xz);
-      colour += sunLight * 1.1 * smoothstep(1.75, 2.5, -dot(crinkle, sunny)) * smoothstep(0.02, 0.22, dot(lean, sunny))
-        * shadow * (1.0 - smoothstep(9.0, 30.0, distanceToEye));
-    #endif
 
     float cap = 0.0;
     // Crests that have bunched up tight enough spill down their faces, torn along the ripples. On a sheltered river in
@@ -362,7 +377,7 @@ export const waterFragment = /* glsl */ `
     // The hull shades the water it sits in.
     colour *= mix(0.62, 1.0, smoothstep(-0.02, 0.24, hullOff));
     vec3 sunTint = sunLight / max(sunLight.r, 0.001);
-    colour = mix(colour, vec3(0.17, 0.33, 0.29) * mix(vec3(1.0), sunTint, 0.5) * mix(0.7, 1.0, shadow), 0.62 * smoothstep(0.03, 0.75, amount));
+    colour = mix(colour, vec3(0.17, 0.33, 0.29) * mix(vec3(1.0), sunTint, 0.5) * mix(0.7, 1.0, shadow), 0.62 * smoothstep(0.03, 0.75, max(max(0.4 * cap, burst), max(wake, churn))));
     colour = mix(colour, mix(vec3(0.58, 0.70, 0.78), vec3(0.94, 0.98, 1.0) * mix(vec3(1.0), sunTint, 0.55), mix(0.15, 1.0, shadow)) * mix(0.66, 1.08, bubbles),
       clamp(white * mix(0.34, 1.0, bubbles) + shoreLap, 0.0, 0.92));
     #ifndef RIVER_MIRROR
@@ -372,6 +387,9 @@ export const waterFragment = /* glsl */ `
         colour = mix(colour, bankReflection * (0.8 + 0.4 * detail.b), underBank * (0.25 + 0.75 * fresnel));
       }
     #endif
+    // The last of the water is a film over wet sand and rock. Drawn no thinner than a pixel or two, so the edge stays soft.
+    float brim = 0.5 + 0.012 * distanceToEye;
+    colour = mix(colour, vec3(0.085, 0.078, 0.052) + 0.12 * reflection, 0.72 * (1.0 - smoothstep(0.0, brim, offshore)) * (1.0 - smoothstep(250.0, 600.0, distanceToEye)));
     // The mesh ends over a kilometre off, where a flat sheet of this colour carries on.
     colour = mix(colour, horizon, smoothstep(600.0, 1150.0, distanceToEye));
     gl_FragColor = vec4(colour, 1.0);

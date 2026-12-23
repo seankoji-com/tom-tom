@@ -32,8 +32,8 @@ export interface WaterFrame {
   gusts?: GustField | null;
   raceSeconds?: number;
   pass?: Pass | null;
-  /** Buoys afloat, in sim metres, with their radius at the waterline. */
-  floats?: readonly { x: number; z: number; radius: number }[];
+  /** Buoys and moored boats, in sim metres and compass degrees: half their length and half their beam at the waterline. */
+  floats?: readonly { x: number; z: number; heading: number; length: number; beam: number }[];
   /** Waves that broke on a hull this frame, filled in by WaterView.update for the spray. */
   slaps?: readonly Slap[];
 }
@@ -88,7 +88,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const geometry = createWaterGrid(quality, study);
   const chop = createChop(quality, study);
   // How many times its width the sampler follows a pixel along the water.
-  const rippleReach = quality === "high" ? 4 : 2;
+  const rippleReach = quality === "high" ? 4 : 1;
   const ripple = createRippleTexture(rippleReach);
   const foam = createFoamTexture();
   const wake = createWakeMask(quality);
@@ -140,7 +140,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     hullStarboard: { value: [] as Vector4[] },
     slaps: { value: [] as Vector4[] },
     slapped: { value: false },
-    floats: { value: Array.from({ length: FLOATS }, () => new Vector3()) },
+    floats: { value: Array.from({ length: FLOATS }, () => new Vector4()) },
+    floatSizes: { value: Array.from({ length: FLOATS }, () => new Vector2()) },
     motorHull: { value: new Vector2(1, 1) },
   };
   const patches: PatchState[] = [];
@@ -299,9 +300,15 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
       hulls.update(frame.boats, camera, time);
       // The nearest few, which are all that are close enough to see where they meet the water.
-      const away = (buoy: { x: number; z: number }) => Math.hypot(buoy.x - camera.position.x, -buoy.z - camera.position.z);
-      const near = (frame.floats ?? []).filter(buoy => away(buoy) < 42).sort((a, b) => away(a) - away(b));
-      uniforms.floats.value.forEach((slot, i) => near[i] ? slot.set(near[i].x, -near[i].z, near[i].radius) : slot.set(0, 0, 0));
+      const away = (float: { x: number; z: number }) => Math.hypot(float.x - camera.position.x, -float.z - camera.position.z);
+      const near = (frame.floats ?? []).filter(float => away(float) < 100).sort((a, b) => away(a) - away(b));
+      for (let i = 0; i < FLOATS; i++) {
+        const float = near[i];
+        uniforms.floatSizes.value[i].set(float?.length ?? 0, float?.beam ?? 0);
+        if (!float) continue;
+        const ahead = unit(float.heading);
+        uniforms.floats.value[i].set(float.x, -float.z, ahead.x, -ahead.z);
+      }
     },
     reflect,
     heightAt,

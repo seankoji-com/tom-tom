@@ -24,7 +24,7 @@ interface Droplet {
 export function createSpray(
   scene: Scene, quality: Quality, heightAt: WaterView["heightAt"], getPixelRatio?: () => number,
 ) {
-  const capacity = quality === "high" ? 560 : 180;
+  const capacity = quality === "high" ? 900 : 240;
   const position = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
   const particle = new BufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage);
   const geometry = new BufferGeometry();
@@ -133,7 +133,7 @@ export function createSpray(
   /** White water off a powerboat: sheets thrown out from either side of her bow, and the boil behind her propellers. */
   function plough(pass: Pass, dt: number, time: number) {
     const f = unit(pass.heading), length = 2 * pass.stern, beam = passBeam(pass);
-    motorCarry += dt * (quality === "high" ? 420 : 110) * Math.min(1, pass.speed / 8);
+    motorCarry += dt * (quality === "high" ? 760 : 160) * Math.min(1, pass.speed / 8);
     // The sailors' own spray always has room.
     const room = Math.floor(capacity * 0.6) - droplets.length;
     const count = Math.min(Math.floor(motorCarry), Math.max(0, room));
@@ -150,7 +150,7 @@ export function createSpray(
       droplets.push({
         x, y: heightAt(x, z, time) + 0.05, z: -z,
         vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : 2.7) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
-        age: 0, life: 0.35 + 0.45 * Math.random(), size: 0.10 + 0.24 * Math.random() ** 2, light: 0.35,
+        age: 0, life: 0.35 + 0.45 * Math.random(), size: 0.09 + 0.3 * Math.random() ** 2.5, light: 0.35,
       });
     }
   }
