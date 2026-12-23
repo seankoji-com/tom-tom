@@ -171,16 +171,15 @@ export const hullWaveGLSL = /* glsl */ `
     return dot(at, at) < 25.0 && at.x < 2.2 && abs(at.y) < 1.75 + 0.5 * max(1.0 - at.x, 0.0);
   }
 
-  // How far a hull lifts the water beside it, metres, given how far off her waterline it is. Its shapes are broad enough for the mesh close to the camera.
-  float hullLiftBy(vec2 at, Hull hull, float edge) {
+  // How far a hull lifts the water beside it, metres, given how far off her waterline it is and the crests there. Its shapes are broad enough for the mesh close to the camera.
+  float hullLiftBy(vec2 at, Hull hull, float edge, vec2 crests) {
     if (hull.speed < 0.02) return 0.0;
     float ring = max(edge, 0.0);
     float centre = 0.5 * (hull.starboard.w - hull.port.w);
     float shape = bump((at.x - hullBow(hull) + 0.06) / 0.42) * bump(ring / 0.36)
       - 0.36 * bump((at.x + 0.25) / 0.62) * bump(ring / 0.42)
       + 0.46 * bump((at.x + 1.75) / 0.42) * bump((at.y - centre) / 0.50);
-    vec2 crests = hullCrests(at, hull);
     return ${glsl(CREST)} * pow(hull.speed, 1.2) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
   }
-  float hullLift(vec2 at, Hull hull) { return hullLiftBy(at, hull, hullEdge(at, hull)); }
+  float hullLift(vec2 at, Hull hull) { return hullLiftBy(at, hull, hullEdge(at, hull), hullCrests(at, hull)); }
 `;

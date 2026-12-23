@@ -1,4 +1,4 @@
-import { InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Vector3, type Group, type Scene } from "three";
+import { InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry, Vector3, type Camera, type Group, type Scene } from "three";
 import { ROWING_LANES, rowingPose } from "../sim/rowers";
 import { type Pass } from "../sim/wash";
 import { cruiser } from "./craft/cruiser";
@@ -75,8 +75,8 @@ export function createTraffic(scene: Scene, added: (boat: Group) => void = () =>
         if (!boats[kind]) launch(kind);
       }
     },
-    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time) {
-      row(rowerTime, visible);
+    update(pass: Pass | null, time: number, height: (x:number,z:number,t:number)=>number, visible: boolean, boat: { x: number; z: number }, rowerTime = time, camera?: Camera) {
+      row(rowerTime, visible, camera);
       drift(time,height,visible,boat);
       const hull = pass && (boats[pass.kind] ?? launch(pass.kind));
       for (const kind of KINDS) {

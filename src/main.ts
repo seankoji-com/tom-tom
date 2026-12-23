@@ -939,7 +939,8 @@ function frame(now: number) {
     floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored()],
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK,
   };
-  traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime);
+  chase.camera.updateMatrixWorld();
+  traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera);
   if (studio) {
     waterFrame.waveScale = studio.waveScale;
     studio.styleBoat(views[0]);

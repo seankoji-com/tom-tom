@@ -54,6 +54,8 @@ export const waterFragment = /* glsl */ `
   // Buoys and moored boats near by: middle and bow direction (scene x, z), then half length and half beam, 0 for none.
   uniform vec4 floats[${FLOATS}];
   uniform vec2 floatSizes[${FLOATS}];
+  // How near the eye the nearest of them is, and how far the furthest.
+  uniform vec2 floatSpan;
   // The passing powerboat's hull: its length and half its width.
   uniform vec2 motorHull;
   #include <fog_pars_fragment>
@@ -195,8 +197,11 @@ export const waterFragment = /* glsl */ `
     float churn = 0.0;
     // How much of a white hull shows through the water beside her.
     float underbody = 0.0;
+    // How far the hulls lift the water here, and how strongly the nearest of them throws ripples back.
+    float raised = 0.0;
+    float lapping = 0.0;
     #ifdef HIGH_QUALITY
-    if (distanceToEye < 100.0) {
+    if (distanceToEye > floatSpan.x && distanceToEye < floatSpan.y) {
       for (int i = 0; i < ${FLOATS}; ++i) {
         vec2 size = floatSizes[i];
         if (size.x <= 0.0) break;
@@ -207,7 +212,7 @@ export const waterFragment = /* glsl */ `
         float inside = length(at / size);
         float off = inside * (inside - 1.0) / max(length(at / (size * size)), 0.001);
         float ring = max(off, 0.0);
-        microSlope -= from / max(length(from), 0.01) * cos(ring * 15.0 - time * 5.5 + 9.0 * rippled.x) * 0.15 * exp(-ring * 2.4) * (1.0 - smoothstep(1.0, 1.6, ring));
+        if (off < hullOff) lapping = 0.15;
         hullOff = min(hullOff, off);
         // The lap of the ripples, never thinner than a pixel or two far off.
         churn = max(churn, 0.60 * (1.0 - smoothstep(0.02, 0.10 + 0.5 * abs(rippled.x) + 0.004 * distanceToEye, ring)));
@@ -226,16 +231,11 @@ export const waterFragment = /* glsl */ `
         float speed = ship.speed;
         float off = hullEdge(at, ship);
         float ring = max(off, 0.0);
-        // Which way is away from her, needed only near enough for it to matter.
-        vec2 away = ring < 1.3 ? vec2(hullEdge(at + vec2(0.02, 0.0), ship) - off, hullEdge(at + vec2(0.0, 0.02), ship) - off) / 0.02 : vec2(0.0);
-        float lift = hullLiftBy(at, ship, off);
-        vec2 slope = vec2(hullLiftBy(at + vec2(0.03, 0.0), ship, off + 0.03 * away.x) - lift, hullLiftBy(at + vec2(0.0, 0.03), ship, off + 0.03 * away.y) - lift) / 0.03;
-        if (ring < 1.1) {
-          slope -= away * cos(ring * 19.0 - time * 7.5 + 9.0 * rippled.x) * (0.10 + 0.10 * speed) * exp(-ring * 2.6)
-            * (1.0 - smoothstep(0.6, 1.1, ring));
-        }
-        microSlope += state.w * (slope.x * ahead + slope.y * starboard);
-        hullOff = min(hullOff, off + 0.3 * (1.0 - state.w));
+        vec2 crests = hullCrests(at, ship);
+        raised += state.w * hullLiftBy(at, ship, off, crests);
+        float clear = off + 0.3 * (1.0 - state.w);
+        if (clear < hullOff) lapping = 0.10 + 0.10 * speed;
+        hullOff = min(hullOff, clear);
         underbody = max(underbody, state.w * exp(-ring * 3.2));
         // A thin broken line where the water laps her, wider where a wave climbs her side and further aft along it.
         float climb = smoothstep(0.0, 0.07, vWaterPosition.y - vHullLift - state.x);
@@ -244,7 +244,6 @@ export const waterFragment = /* glsl */ `
         float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.50 + 0.42 * speed + 0.34 * climb);
         // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters, once she has way on.
         float way = smoothstep(0.08, 0.34, speed);
-        vec2 crests = hullCrests(at, ship);
         float tumble = bump((at.x - hullBow(ship) + 0.03) / 0.26) * exp(-ring * 5.5);
         float breaking = smoothstep(0.12, 0.85, speed);
         float white = max(edge, way * max(tumble * (0.35 + 0.75 * breaking), (crests.x + 0.9 * crests.y) * (0.16 + 0.62 * breaking)));
@@ -253,6 +252,21 @@ export const waterFragment = /* glsl */ `
         float centre = 0.5 * (ship.starboard.w - ship.port.w);
         if (behind > -0.1) white = max(white, way * bump((at.y - centre) / (0.34 + 0.05 * behind)) * exp(-behind * 0.55) * (0.10 + 0.85 * sqrt(speed)) * smoothstep(-0.1, 0.1, behind));
         churn = max(churn, white * (1.0 + 0.6 * hullLow(at, ship)) * hullReach(at) * state.w);
+      }
+    }
+    // The slope of the raised water, and which way is away from the nearest hull, read off the pixels alongside: that costs
+    // nothing, where working each hull's shape out again a little to one side cost more than all the reflections.
+    vec4 change = vec4(dFdx(raised), dFdy(raised), dFdx(hullOff), dFdy(hullOff));
+    if (hullOff < 6.0) {
+      float turn = stepX.x * stepY.y - stepX.y * stepY.x;
+      turn = abs(turn) > 1e-9 ? 1.0 / turn : 0.0;
+      vec2 uphill = vec2(change.x * stepY.y - change.y * stepX.y, change.y * stepX.x - change.x * stepY.x) * turn;
+      microSlope += clamp(uphill, -0.6, 0.6);
+      float ring = max(hullOff, 0.0);
+      if (ring < 1.4) {
+        vec2 away = vec2(change.z * stepY.y - change.w * stepX.y, change.w * stepX.x - change.z * stepY.x) * turn;
+        microSlope -= away / max(length(away), 1.0) * cos(ring * 17.0 - time * 6.5 + 9.0 * rippled.x) * lapping * exp(-ring * 2.5)
+          * (1.0 - smoothstep(0.8, 1.4, ring));
       }
     }
     // Wake: how much foam is left on the water, and the ridges of its arms.
@@ -301,9 +315,8 @@ export const waterFragment = /* glsl */ `
       vec4 scenery = sceneAlong(p, bounce(view, flatter), reach, pictureLod);
       // Close to, where every ripple is drawn, one look is enough.
       if (rough > 0.045 && distanceToEye < 80.0) {
-        vec2 further = toward * rough * mix(0.55, 0.22, steady);
-        scenery = 0.46 * scenery + 0.27 * sceneAlong(p, bounce(view, flatter - further), reach, pictureLod)
-          + 0.27 * sceneAlong(p, bounce(view, flatter + further), reach, pictureLod);
+        vec2 further = toward * rough * mix(0.62, 0.26, steady);
+        scenery = 0.5 * scenery + 0.5 * sceneAlong(p, bounce(view, flatter + (rippled.x > 0.0 ? further : -further)), reach, pictureLod);
       }
     #endif
 

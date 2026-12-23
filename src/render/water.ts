@@ -142,6 +142,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     slapped: { value: false },
     floats: { value: Array.from({ length: FLOATS }, () => new Vector4()) },
     floatSizes: { value: Array.from({ length: FLOATS }, () => new Vector2()) },
+    floatSpan: { value: new Vector2() },
     motorHull: { value: new Vector2(1, 1) },
   };
   const patches: PatchState[] = [];
@@ -166,9 +167,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const mesh = new Mesh(geometry, material);
   // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
   // Skipping non-reflective details (42 skinned sailors, ropes, cockpit lids, particles, distant rivals)
-  // cuts reflection draw calls in half, allowing sharper 768×432 planar river reflections for less CPU time.
+  // cuts reflection draw calls in half, allowing sharper 640×360 planar river reflections for less CPU time.
   const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
-    textureWidth: 768, textureHeight: 432, multisample: 0,
+    textureWidth: 640, textureHeight: 360, multisample: 0,
   }) : null;
   const REFLECT_SKIP = new Set(["shore-boulders", "house-trim", "far-water", "riverside-scrub"]);
   let reflectDirty = true;
@@ -302,13 +303,17 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       // The nearest few, which are all that are close enough to see where they meet the water.
       const away = (float: { x: number; z: number }) => Math.hypot(float.x - camera.position.x, -float.z - camera.position.z);
       const near = (frame.floats ?? []).filter(float => away(float) < 100).sort((a, b) => away(a) - away(b));
+      const span = uniforms.floatSpan.value.set(Infinity, 0);
       for (let i = 0; i < FLOATS; i++) {
         const float = near[i];
         uniforms.floatSizes.value[i].set(float?.length ?? 0, float?.beam ?? 0);
         if (!float) continue;
+        const reach = float.length + 1.6, off = Math.hypot(away(float), camera.position.y);
+        span.set(Math.min(span.x, off - reach), Math.max(span.y, off + reach));
         const ahead = unit(float.heading);
         uniforms.floats.value[i].set(float.x, -float.z, ahead.x, -ahead.z);
       }
+      if (!near.length) span.set(0, 0);
     },
     reflect,
     heightAt,
