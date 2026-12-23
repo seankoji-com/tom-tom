@@ -332,10 +332,10 @@ export const waterFragment = /* glsl */ `
     body += subsurface * vec3(0.75, 1.25, 1.0) * smoothstep(0.01, 0.13, vWaterPosition.y) * (0.10 + 1.4 * through)
       * (1.0 - smoothstep(24.0, 85.0, distanceToEye));
     float shadow = distanceToEye < 27.0 ? sunlit(lean) : 1.0;
-    body *= mix(mix(0.72, 0.45, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow);
+    body *= mix(mix(0.82, 0.70, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow);
     // Shaded water mirrors no less of the sky, but the eye reads the shadow in it: the light caught by all the ripples too
     // fine to draw is gone. There is less of that light to lose from a low sun.
-    vec3 colour = mix(body, reflection * mix(mix(0.93, 0.68, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow), fresnel);
+    vec3 colour = mix(body, reflection * mix(mix(0.95, 0.80, smoothstep(0.1, 0.7, sunDirection.y)), 1.0, shadow), fresnel);
     #ifdef RIVER_MIRROR
       // The banks and boats go over the sky they hide. They show more plainly than the sky does: it comes from every way
       // the ripples lean, a hull or a hillside from one.
