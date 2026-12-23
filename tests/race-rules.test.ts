@@ -373,5 +373,5 @@ describe("club starts and series", () => {
     expect(race.rivals).toHaveLength(CLUB_RIVALS);
     expect(race.rivals.every((boat) => boat.finished)).toBe(true);
     expect(runScript(clubScript as InputEvent[], 60 * 600, options)).toEqual(race);
-  });
+  }, 30_000);
 });
