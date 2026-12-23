@@ -52,6 +52,8 @@ function between(boat: Placed, was: number[], now: number[], at: number, t: numb
 export class Glide {
   private state: object | null = null;
   private tick = NaN;
+  /** The tick `was` belongs to. The same as `tick` once a race is over: her clock stops, and the boats sail on. */
+  private tickWas = NaN;
   private was: number[] = [];
   private now: number[] = [];
   private count = 0;
@@ -74,6 +76,7 @@ export class Glide {
     }
     this.pass = pass;
     this.state = state;
+    this.tickWas = follows ? this.tick : state.tick;
     this.tick = state.tick;
     this.count = boats.length;
   }
@@ -107,7 +110,7 @@ export class Glide {
       pass.age = a.age + (b.age - a.age) * t;
       this.placedPass = pass;
     }
-    return Math.max(0, state.tick - 1 + t);
+    return this.tickWas + (state.tick - this.tickWas) * t;
   }
 
   /** Puts everything back where the sim left it. */

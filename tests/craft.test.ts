@@ -44,6 +44,13 @@ describe("powerboats", () => {
     // Three or four draws, and few enough triangles to pass by without a stutter.
     expect(boat.children.length).toBeLessThanOrEqual(5);
     expect(triangles(boat)).toBeLessThan(30_000);
+    // A corner with no direction to face is drawn black or not at all.
+    boat.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      const { position, normal } = object.geometry.attributes;
+      expect(Array.from(position.array).every(Number.isFinite)).toBe(true);
+      expect(Array.from(normal.array).every(Number.isFinite)).toBe(true);
+    });
   });
 });
 

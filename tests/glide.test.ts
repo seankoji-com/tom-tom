@@ -114,4 +114,31 @@ describe("drawing between ticks", () => {
     expect(glide.place(other, [theirs], 0.5)).toBe(40);
     expect(theirs).toEqual(makeBoat());
   });
+
+  // Found in review: once a race is over its clock stops, but the boats sail on. Everything drawn from the race's time,
+  // such as the rowers' stroke, went back a tick at every step.
+  it("lets the boats sail on after the race without shaking its stopped clock", () => {
+    const boat = makeBoat(), state = { tick: 899 };
+    const glide = new Glide();
+    glide.note(state, [boat]);
+    state.tick = 900;
+    glide.note(state, [boat]);
+    let last = glide.place(state, [boat], 0.5);
+    expect(last).toBeCloseTo(899.5);
+    glide.restore();
+    for (let step = 0; step < 5; step++) {
+      const { x } = boat;
+      boat.x += 0.03;
+      glide.note(state, [boat]);
+      for (const fraction of [0, 0.5, 0.99]) {
+        const tick = glide.place(state, [boat], fraction);
+        expect(tick).toBeGreaterThanOrEqual(last);
+        expect(tick).toBeLessThanOrEqual(900);
+        expect(boat.x).toBeCloseTo(x + 0.03 * fraction);
+        glide.restore();
+        last = tick;
+      }
+    }
+    expect(last).toBe(900);
+  });
 });
