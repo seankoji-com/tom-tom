@@ -19,8 +19,8 @@ describe("ripples", () => {
 
   it("run mostly downwind, but not all of them", () => {
     const ratio = mean(across, (s) => s * s) / mean(along, (s) => s * s);
-    expect(ratio).toBeGreaterThan(0.2);
-    expect(ratio).toBeLessThan(0.7);
+    expect(ratio).toBeGreaterThan(0.3);
+    expect(ratio).toBeLessThan(0.85);
   });
 
   it("are the slopes of one surface, which joins up with itself at the tile's edges", () => {

@@ -34,6 +34,9 @@ const traffic = {
   RiverCat: { speed: 8, angle: -90, stern: 9.5, ahead: 29, beam: 2.9 },
 };
 
+/** Half the width of a powerboat's hull, metres. */
+export const passBeam = (pass: Pick<Pass, "kind">) => traffic[pass.kind].beam;
+
 /** Seconds a wrecked Sabot is shown flying apart before her race is over. */
 export const WRECK_SECONDS = 4.5;
 export const RESCUE_SECONDS = 11;

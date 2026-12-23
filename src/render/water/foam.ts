@@ -11,14 +11,14 @@ export function foamField(size = SIZE) {
   const field = new Float32Array(size * size);
   const turn = 2 * Math.PI;
   const strands = scatter(17), bubbles = scatter(61), froth = scatter(37);
-  const rafts = [[5, 0.30], [11, 0.24], [23, 0.17]].map(([cells, weight]) => ({ cells, weight, points: scatter(cells + 100) }));
+  const rafts = [[7, 0.20], [15, 0.22], [29, 0.20]].map(([cells, weight]) => ({ cells, weight, points: scatter(cells + 100) }));
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       // Pull the bubbles about, so their walls curl and no two rafts look alike.
       const u = x / size, v = y / size;
       const bentU = u + 0.021 * Math.sin(turn * (2 * v + Math.sin(turn * u) * 0.3)) + 0.009 * Math.sin(turn * (5 * v + 2 * u));
       const bentV = v + 0.021 * Math.sin(turn * (2 * u + 0.4 + Math.sin(turn * v) * 0.3)) + 0.009 * Math.sin(turn * (5 * u - 3 * v));
-      let value = 0.17 * wall(bentU, bentV, 17, strands) + 0.13 * bubble(bentU, bentV, 37, froth) + 0.13 * bubble(u, v, 61, bubbles);
+      let value = 0.24 * wall(bentU, bentV, 17, strands) + 0.14 * bubble(bentU, bentV, 37, froth) + 0.13 * bubble(u, v, 61, bubbles);
       for (const { cells, weight, points } of rafts) value += weight * swell(bentU, bentV, cells, points);
       field[y * size + x] = value;
     }

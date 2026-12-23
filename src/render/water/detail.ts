@@ -23,7 +23,7 @@ export function rippleSlopes(size = SIZE) {
       if (k < LONGEST || k > SHORTEST) continue;
       const along = kx / k, across = ky / k;
       // Two uniform numbers make a normal one, so no two waves are the same height.
-      const height = Math.sqrt(-2 * Math.log(1 - random())) * Math.sqrt(0.12 + along ** 4) * Math.exp(-((k / 62) ** 2)) / k;
+      const height = Math.sqrt(-2 * Math.log(1 - random())) * Math.sqrt(0.26 + 0.74 * along ** 2) * Math.exp(-((k / 62) ** 2)) / k;
       const phase = 2 * Math.PI * random();
       const c = height * Math.cos(phase), s = height * Math.sin(phase);
       // The wave's slope is its height times its direction. Its mirror image keeps each slope real.

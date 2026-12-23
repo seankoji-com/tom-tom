@@ -931,6 +931,7 @@ function frame(now: number) {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass,
+    floats: preview || ladder.run ? [] : shown.buoys,
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK,
   };
   traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime);

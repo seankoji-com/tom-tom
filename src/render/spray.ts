@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMaterial, Vector3, type Scene } from "three";
 import type { Boat } from "../sim/boat";
-import { radians } from "../sim/math";
+import { radians, unit } from "../sim/math";
+import { passBeam, type Pass } from "../sim/wash";
 import { SPRAY_RENDER_ORDER, windToward, type Quality } from "./frame";
 import type { WaterFrame, WaterView } from "./water";
 import { bowWave } from "./water/hull-wave";
@@ -42,7 +43,7 @@ export function createSpray(
         vec4 eye = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * eye;
         float size = particle.x * projectionMatrix[1][1] * viewportHeight / max(0.2, -eye.z);
-        gl_PointSize = clamp(size, 1.0, 10.0);
+        gl_PointSize = clamp(size, 1.0, 16.0);
         vOpacity = particle.y * min(1.0, size);
       }
     `,
@@ -128,6 +129,32 @@ export function createSpray(
     }
   }
 
+  let motorCarry = 0;
+  /** White water off a powerboat: sheets thrown out from either side of her bow, and the boil behind her propellers. */
+  function plough(pass: Pass, dt: number, time: number) {
+    const f = unit(pass.heading), length = 2 * pass.stern, beam = passBeam(pass);
+    motorCarry += dt * (quality === "high" ? 420 : 110) * Math.min(1, pass.speed / 8);
+    // The sailors' own spray always has room.
+    const room = Math.floor(capacity * 0.6) - droplets.length;
+    const count = Math.min(Math.floor(motorCarry), Math.max(0, room));
+    motorCarry %= 1;
+    for (let i = 0; i < count; i++) {
+      const astern = Math.random() < 0.35;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const along = astern ? -pass.stern - Math.random() * 1.6 : pass.stern - length * (0.06 + 0.42 * Math.random() ** 2);
+      const out = astern ? (Math.random() - 0.5) * 1.6 * beam : side * beam * (0.55 + 0.5 * Math.random());
+      // Starboard of a heading (x, z) is (z, −x) with z north.
+      const x = pass.x + f.x * along + f.z * out, z = pass.z + f.z * along - f.x * out;
+      const forward = pass.speed * (astern ? 0.1 : 0.45 + 0.2 * Math.random());
+      const away = astern ? out * 0.5 : side * (1.1 + 1.5 * Math.random());
+      droplets.push({
+        x, y: heightAt(x, z, time) + 0.05, z: -z,
+        vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : 2.7) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
+        age: 0, life: 0.35 + 0.45 * Math.random(), size: 0.10 + 0.24 * Math.random() ** 2, light: 0.35,
+      });
+    }
+  }
+
   return {
     update(frame: WaterFrame): void {
       const { boats, dt, time } = frame;
@@ -175,6 +202,7 @@ export function createSpray(
       }
 
       for (const slap of frame.slaps ?? []) burst(slap, time);
+      if (frame.pass && dt > 0) plough(frame.pass, dt, time);
 
       const pixelRatio = getPixelRatio ? getPixelRatio() : Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1);
       material.uniforms.viewportHeight.value = 0.5 * window.innerHeight * pixelRatio;

@@ -1,9 +1,9 @@
 import { difference, unit, wrap } from "../sim/math";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
-import { washAt, type Pass } from "../sim/wash";
+import { passBeam, washAt, type Pass } from "../sim/wash";
 import {
   ClampToEdgeWrapping, Color, CubeTexture, DataTexture, DirectionalLight, KeepStencilOp, LinearFilter,
-  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Group, type Camera,
+  LinearMipmapLinearFilter, Mesh, MirroredRepeatWrapping, NotEqualStencilFunc, RGFormat, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, Vector4, Vector2, Group, type Camera,
   type ColorRepresentation, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from "three";
 import type { Boat } from "../sim/boat";
@@ -11,7 +11,7 @@ import { GUST_PATCHES, GUST_RANGE, patchState, type GustField, type PatchState }
 import { COCKPIT_STENCIL, type Quality } from "./frame";
 import { createRippleTexture, RIPPLE_SPAN } from "./water/detail";
 import { createFoamTexture } from "./water/foam";
-import { waterFragment } from "./water/fragment";
+import { FLOATS, waterFragment } from "./water/fragment";
 import { createHullWater } from "./water/hull-wave";
 import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, FOLD_GAIN, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
@@ -32,6 +32,8 @@ export interface WaterFrame {
   gusts?: GustField | null;
   raceSeconds?: number;
   pass?: Pass | null;
+  /** Buoys afloat, in sim metres, with their radius at the waterline. */
+  floats?: readonly { x: number; z: number; radius: number }[];
   /** Waves that broke on a hull this frame, filled in by WaterView.update for the spray. */
   slaps?: readonly Slap[];
 }
@@ -138,6 +140,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     hullStarboard: { value: [] as Vector4[] },
     slaps: { value: [] as Vector4[] },
     slapped: { value: false },
+    floats: { value: Array.from({ length: FLOATS }, () => new Vector3()) },
+    motorHull: { value: new Vector2(1, 1) },
   };
   const patches: PatchState[] = [];
   let lastTime = 0;
@@ -273,6 +277,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (pass) {
         const f = unit(pass.heading);
         uniforms.motor.value.set(pass.x - f.x * pass.stern, -pass.z + f.z * pass.stern, f.x, -f.z);
+        uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass));
       } else uniforms.motor.value.set(0, 0, 0, 0);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
       const passed = time - lastTime;
@@ -293,6 +298,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
       hulls.update(frame.boats, camera, time);
+      // The nearest few, which are all that are close enough to see where they meet the water.
+      const away = (buoy: { x: number; z: number }) => Math.hypot(buoy.x - camera.position.x, -buoy.z - camera.position.z);
+      const near = (frame.floats ?? []).filter(buoy => away(buoy) < 42).sort((a, b) => away(a) - away(b));
+      uniforms.floats.value.forEach((slot, i) => near[i] ? slot.set(near[i].x, -near[i].z, near[i].radius) : slot.set(0, 0, 0));
     },
     reflect,
     heightAt,
