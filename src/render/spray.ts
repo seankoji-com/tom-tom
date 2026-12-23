@@ -154,7 +154,7 @@ export function createSpray(
         vx: f.x * forward + f.z * away, vy: (astern ? 1.7 : 3.3) * (0.25 + 0.75 * Math.random()), vz: -(f.z * forward - f.x * away),
         age: 0, life: 0.35 + 0.45 * Math.random(), light: 0.35,
         // Mostly sheets too fine to pick the drops out of, with drops flung clear of them.
-        ...(Math.random() < 0.45 ? { size: 0.45 + 0.75 * Math.random(), veil: 0.5 } : { size: 0.05 + 0.12 * Math.random() }),
+        ...(!astern && Math.random() < 0.5 ? { size: 0.45 + 0.75 * Math.random(), veil: 0.5 } : { size: 0.05 + 0.13 * Math.random() ** 1.5 }),
       });
     }
   }

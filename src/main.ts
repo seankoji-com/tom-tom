@@ -134,7 +134,11 @@ if (debugCam === "regatta") {
 const water = createWater(world.scene, quality, {
   horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy,
 });
-const traffic = createTraffic(world.scene);
+// A powerboat's shaders are compiled as she is built, or the race would stop for them when she first came past.
+const traffic = createTraffic(world.scene, (boat) => {
+  water.invalidateReflectCache();
+  if (typeof renderer.compileAsync === "function") void renderer.compileAsync(boat, chase.camera, world.scene).catch(() => {});
+});
 const targetArrow = createTargetArrow(world.scene);
 const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
@@ -199,6 +203,7 @@ world.environment.ready.then(
     water.invalidateReflectCache();
     // Pre-compile scenery shaders while still docked so clicking Start race never freezes.
     if (docked) precompileScene();
+    void traffic.prepare();
   },
   (error) => console.error("The river scenery failed to load:", error),
 );
@@ -934,7 +939,7 @@ function frame(now: number) {
     floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored()],
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK,
   };
-  traffic(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime);
+  traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime);
   if (studio) {
     waterFrame.waveScale = studio.waveScale;
     studio.styleBoat(views[0]);

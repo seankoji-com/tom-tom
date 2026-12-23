@@ -1,9 +1,9 @@
 import {
   CanvasTexture, CatmullRomCurve3, DoubleSide, Group, Mesh, MeshStandardMaterial, SphereGeometry, SRGBColorSpace,
-  TorusGeometry, TubeGeometry, Vector3,
+  TorusGeometry, Vector3,
 } from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { ParametricGeometry } from "three/examples/jsm/geometries/ParametricGeometry.js";
+import { mould, pipe } from "./craft/kit";
 import { Bucket } from "./sabot/hull";
 import { dimSkyLight } from "./sabot/skylight";
 import { loadSailorAsset, RiggedSailor } from "./sabot/sailor-asset";
@@ -11,16 +11,6 @@ import { cockpitAt, sailorModel, TOBY_KIT } from "./sabot/sailor";
 import { smoothstep } from "./sabot/dims";
 
 const blue = 0x073465, graphite = 0x111820, ivory = 0xe4e6dc, steel = 0xb3bfc4;
-type Point = [number, number, number];
-const point = (p: Point) => new Vector3(...p);
-
-function pipe(b: Bucket, colour: number, radius: number, ...path: Point[]) {
-  b.add(new TubeGeometry(new CatmullRomCurve3(path.map(point)), path.length * 4, radius, 8), colour);
-}
-
-function mould(b: Bucket, colour: number, centre: Point, size: Point, radius: number, rake = 0) {
-  b.add(new RoundedBoxGeometry(...size, 2, radius).rotateX(rake).translate(...centre), colour);
-}
 
 // One continuous collar from port cone, through the raised stem, to starboard cone.
 // Sweep the rubbing strake along the same stations so it stays flush at the bow.

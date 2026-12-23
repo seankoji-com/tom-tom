@@ -290,14 +290,14 @@ export const waterFragment = /* glsl */ `
     #else
       float skyLod = 0.0;
     #endif
-    float pictureLod = clamp(log2(512.0 * rough * 0.12), 0.0, 1.5);
+    float pictureLod = clamp(log2(768.0 * rough * 0.05), 0.0, 1.0) + 1.1 * smoothstep(9.0, 24.0, distanceToEye) * (1.0 - smoothstep(45.0, 110.0, distanceToEye));
     vec3 reflection = skyAlong(bounce(view, seen), skyLod);
     #ifdef RIVER_MIRROR
       // A bank or a boat keeps its shape on the water, broken into bands by the ripples: what the eye picks out of it comes
       // off the faces that lie nearly level, so they are taken at less than half their lean.
       // Further off the eye runs together more of them, and the shape steadies.
-      float steady = smoothstep(14.0, 60.0, distanceToEye);
-      vec2 flatter = lean * mix(0.42, 0.14, steady);
+      float steady = smoothstep(7.0, 40.0, distanceToEye);
+      vec2 flatter = lean * mix(0.42, 0.24, steady);
       vec4 scenery = sceneAlong(p, bounce(view, flatter), reach, pictureLod);
       // Close to, where every ripple is drawn, one look is enough.
       if (rough > 0.045 && distanceToEye < 80.0) {
@@ -309,7 +309,8 @@ export const waterFragment = /* glsl */ `
 
     // Light that went into the water and came back out: green-brown over the shallows, and brighter through the thin
     // top of a wave with the sun behind it.
-    float shallow = (1.0 - smoothstep(0.6, 15.0, offshore)) * (1.0 - smoothstep(220.0, 420.0, distanceToEye));
+    float edge = min(9.0, 1.4 * wide);
+    float shallow = (1.0 - smoothstep(0.6, 15.0 + edge, offshore)) * (1.0 - smoothstep(220.0, 420.0, distanceToEye));
     vec3 body = mix(subsurface, vec3(0.190, 0.190, 0.105), shallow * 0.85);
     body = mix(body, vec3(0.36, 0.52, 0.40), 0.85 * underbody);
     float sunward = dot(lean, sunDirection.xz);
@@ -326,9 +327,9 @@ export const waterFragment = /* glsl */ `
       // The banks and boats go over the sky they hide. They show more plainly than the sky does: it comes from every way
       // the ripples lean, a hull or a hillside from one.
       // Seen from the water a bank shows its shaded underside, so it is a deeper green there than from here.
-      float plain = min(0.86, fresnel * mix(0.9, 2.3, smoothstep(0.05, 0.34, fresnel)));
+      float plain = min(0.86, fresnel * mix(0.6, 2.3, smoothstep(0.05, 0.34, fresnel)));
       // Over the shallows the bottom shows through them.
-      plain *= mix(0.45, 1.0, smoothstep(0.0, 9.0, offshore));
+      plain *= mix(0.45, 1.0, smoothstep(0.0, 9.0 + edge, offshore));
       scenery.rgb = max(vec3(0.0), mix(vec3(dot(scenery.rgb, vec3(0.21, 0.72, 0.07))), scenery.rgb, 1.35))
         * mix(1.0, 0.62, smoothstep(12.0, 60.0, distanceToEye));
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
@@ -348,7 +349,9 @@ export const waterFragment = /* glsl */ `
       vec2 facet = 1.4 * RIPPLE_SPAN * (textureLod(rippleMap, p * 0.73 - wind * drift * 0.11, 0.0).rg * 2.0 - 1.0) - miss / sqrt(spread);
       // Well off the sun's path the odd one that does would be a lone white speck, so there it stays a sheen.
       float path = smoothstep(0.05, 0.5, glare);
-      glare = mix(glare, exp(-8.0 * dot(facet, facet)) * 16.0 / (6.2832 * spread), path * smoothstep(0.12, 0.4, unseen));
+      // Further off more of them share a pixel, and the sparks close up into a shimmer.
+      float fine = mix(16.0, 2.2, smoothstep(30.0, 150.0, distanceToEye));
+      glare = mix(glare, exp(-0.5 * fine * dot(facet, facet)) * fine / (6.2832 * spread), path * smoothstep(0.12, 0.4, unseen));
       }
     #endif
     float glancing = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(halfway, view)), 5.0);
@@ -372,15 +375,21 @@ export const waterFragment = /* glsl */ `
     }
     // Gentle animated water-edge foam lapping along the sandstone banks and jetties.
     float shoreLap = 0.0;
-    if (offshore < 2.6 && distanceToEye < 340.0) {
+    if (offshore < 2.6 + edge && distanceToEye < 340.0) {
       float waveLap = 0.5 + 0.5 * sin(offshore * 4.5 - time * 2.2 + detail.b * 4.0);
-      shoreLap = (1.0 - smoothstep(0.25, 2.3, offshore)) * (0.35 + 0.65 * waveLap) * (0.45 + 0.55 * detail.b)
+      shoreLap = (1.0 - smoothstep(0.25, 2.3 + edge, offshore)) * smoothstep(0.0, 0.3 + 0.35 * edge, offshore) * (0.35 + 0.65 * waveLap) * (0.45 + 0.55 * detail.b)
         * (1.0 - smoothstep(150.0, 340.0, distanceToEye)) * 0.66;
     }
     if (motor.z != 0.0 || motor.w != 0.0) {
       vec2 delta = p - motor.xy;
       // The first ridges break as they leave her, and only their tops are white further off.
-      wake += (0.45 + 0.9 * exp(-length(delta) / 14.0)) * smoothstep(0.5, 1.0, wash.x) + 1.7 * wash.y;
+      if (wash.x + wash.y > 0.0) {
+      // Torn by the churning under it into patches a metre or two across, with dark water between.
+      vec4 torn = textureLod(rippleMap, vec2(dot(delta, motor.zw) * 0.05 + time * 0.012, dot(delta, vec2(-motor.w, motor.z)) * 0.13), 0.0);
+      float patches = smoothstep(0.30, 0.62, 0.6 * torn.b + 0.4 * torn.a);
+      wake += (0.25 + 1.5 * exp(-length(delta) / 18.0)) * smoothstep(0.42, 1.0, wash.x) * (0.35 + 0.9 * patches);
+      wake += wash.y * mix(1.9, 0.35 + 1.5 * patches, smoothstep(2.0, 12.0, length(delta)));
+      }
       // White water thrown off her bow and along her sides.
       float along = dot(delta, motor.zw);
       if (along > -0.5 && along < motorHull.x + 1.0) {
@@ -396,16 +405,26 @@ export const waterFragment = /* glsl */ `
     float froth = 0.5;
     float bubbles = 0.5;
     if (amount > 0.01) {
-      bubbles = textureGrad(foamMap, foamUv.yx * 3.3 + 0.37, foamDx.yx * 3.3, foamDy.yx * 3.3).r;
-      froth = mix(textureGrad(foamMap, foamUv, foamDx, foamDy).r, bubbles, 0.36);
+      // Far off the lace averages out to nothing in particular: look at bigger rafts of it instead.
+      float raft = smoothstep(10.0, 24.0, distanceToEye);
+      if (raft < 1.0) {
+        bubbles = textureGrad(foamMap, foamUv.yx * 3.3 + 0.37, foamDx.yx * 3.3, foamDy.yx * 3.3).r;
+        froth = mix(textureGrad(foamMap, foamUv, foamDx, foamDy).r, bubbles, 0.36);
+      }
+      if (raft > 0.0) {
+        froth = mix(froth, textureGrad(foamMap, foamUv * 0.21, foamDx * 0.21, foamDy * 0.21).r, raft);
+        bubbles = mix(bubbles, froth, raft);
+      }
       // It gathers thicker in some places than others.
-      white = lace(amount * mix(0.62, 0.98, detail.b), froth, distanceToEye);
+      white = lace(min(amount, 1.05) * mix(0.62, 0.86, detail.b), froth, distanceToEye);
     }
     // The hull shades the water it sits in.
     colour *= mix(mix(0.62, 0.92, underbody), 1.0, smoothstep(-0.02, 0.24, hullOff));
+    // And turns up against it in a thin dark lip, drawn no finer than a pixel.
+    colour *= mix(0.42, 1.0, smoothstep(0.0, 0.035 + 0.0016 * distanceToEye, hullOff));
     vec3 sunTint = sunLight / max(sunLight.r, 0.001);
     colour = mix(colour, vec3(0.17, 0.33, 0.29) * mix(vec3(1.0), sunTint, 0.5) * mix(0.7, 1.0, shadow), 0.42 * smoothstep(0.08, 0.9, max(max(0.4 * cap, burst), max(wake, churn))));
-    colour = mix(colour, mix(vec3(0.58, 0.70, 0.78), vec3(0.94, 0.98, 1.0) * mix(vec3(1.0), sunTint, 0.55), mix(0.15, 1.0, shadow)) * mix(0.66, 1.08, bubbles),
+    colour = mix(colour, mix(vec3(0.58, 0.70, 0.78), vec3(0.94, 0.98, 1.0) * mix(vec3(1.0), sunTint, mix(1.0, 0.55, smoothstep(0.1, 0.7, sunDirection.y))), mix(0.15, 1.0, shadow)) * mix(0.66, 1.08, bubbles),
       clamp(white * mix(0.62, 1.06, bubbles) + shoreLap, 0.0, 0.96));
     #ifndef RIVER_MIRROR
       // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
@@ -415,7 +434,7 @@ export const waterFragment = /* glsl */ `
       }
     #endif
     // The last of the water is a film over wet sand and rock. Drawn no thinner than a pixel or two, so the edge stays soft.
-    float brim = 0.5 + 0.012 * distanceToEye;
+    float brim = 0.6 + 1.3 * edge;
     colour = mix(colour, vec3(0.085, 0.078, 0.052) + 0.12 * reflection, 0.72 * (1.0 - smoothstep(0.0, brim, offshore)) * (1.0 - smoothstep(250.0, 600.0, distanceToEye)));
     // The mesh ends over a kilometre off, where a flat sheet of this colour carries on.
     colour = mix(colour, horizon, smoothstep(600.0, 1150.0, distanceToEye));

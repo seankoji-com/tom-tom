@@ -66,30 +66,33 @@ function swell(u: number, v: number, cells: number, points: Float32Array) {
 function bubble(u: number, v: number, cells: number, points: Float32Array) {
   const x = (u - Math.floor(u)) * cells, y = (v - Math.floor(v)) * cells;
   const cx = Math.floor(x), cy = Math.floor(y);
-  let nearest = 9;
+  let nearest = 81;
   for (let j = cy - 1; j <= cy + 1; j++) {
     for (let i = cx - 1; i <= cx + 1; i++) {
       const cell = 2 * (((j + cells) % cells) * cells + ((i + cells) % cells));
-      nearest = Math.min(nearest, Math.hypot(i + points[cell] - x, j + points[cell + 1] - y));
+      const dx = i + points[cell] - x, dy = j + points[cell + 1] - y;
+      nearest = Math.min(nearest, dx * dx + dy * dy);
     }
   }
-  return Math.max(0, 1 - 1.5 * nearest);
+  return Math.max(0, 1 - 1.5 * Math.sqrt(nearest));
 }
 
 /** 1 on the wall between two bubbles, falling to 0 inside them. */
 function wall(u: number, v: number, cells: number, points: Float32Array) {
   const x = (u - Math.floor(u)) * cells, y = (v - Math.floor(v)) * cells;
   const cx = Math.floor(x), cy = Math.floor(y);
-  let first = 9, second = 9;
+  // Squares of the distances to the two nearest.
+  let first = 81, second = 81;
   for (let j = cy - 1; j <= cy + 1; j++) {
     for (let i = cx - 1; i <= cx + 1; i++) {
       const cell = 2 * (((j + cells) % cells) * cells + ((i + cells) % cells));
-      const away = Math.hypot(i + points[cell] - x, j + points[cell + 1] - y);
+      const dx = i + points[cell] - x, dy = j + points[cell + 1] - y;
+      const away = dx * dx + dy * dy;
       if (away < first) {
         second = first;
         first = away;
       } else if (away < second) second = away;
     }
   }
-  return Math.max(0, 1 - (second - first) * 1.6);
+  return Math.max(0, 1 - (Math.sqrt(second) - Math.sqrt(first)) * 1.6);
 }
