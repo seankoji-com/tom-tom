@@ -135,7 +135,7 @@ function lettering() {
   ctx.fillStyle = "#fffdf3";
   ctx.font = "italic 900 84px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("LANE COVE   •   RESCUE", 512, 79, 1000);
+  ctx.fillText("RESCUE", 512, 79, 1000);
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 4;

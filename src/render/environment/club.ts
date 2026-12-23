@@ -1,4 +1,4 @@
-// The Lane Cove 12ft Sailing Skiff Club, boatshed, shoreline launch platforms and Longueville
+// The riverside sailing clubhouse, boatshed, shoreline launch platforms and Longueville
 // Wharf next door, modelled from club photos on the mapped footprints: looking inland from the
 // river, boatshed -> angled launch area -> long rigging platform -> shallow slip -> second
 // platform -> two-storey brick clubhouse with pale grey over-water extension -> Longueville Wharf.
