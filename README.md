@@ -16,6 +16,12 @@ GitHub Actions deploys [Tom Tom](https://tomtom.seankoji.com) after the build an
 
 Set the GitHub Actions secret `VERCEL_TOKEN` to a token with access to the `tom-tom` project on the `seankoji` team. To retry, open **Actions → Game checks** for the latest push to `main` and rerun the failed job. Older runs skip deployment once `main` advances.
 
+## Analytics
+
+[tomtom.seankoji.com](https://tomtom.seankoji.com) counts page views of the game with Google Analytics 4, measurement ID `G-MB898FFD6J`. [`src/analytics.ts`](src/analytics.ts) loads the tag after the page has loaded, and only when the hostname is `tomtom.seankoji.com`, so previews, local builds, tests and the iPad app send nothing. The credits, privacy and support pages are not counted.
+
+The game sends no custom events, race data or names. The page address and referrer are sent without their query strings. Google also receives browser and device details and the IP address (from which it estimates an approximate location), and sets `_ga` cookies. Google signals and ad personalisation are off. Enhanced measurement is a setting on the GA4 property, not in this code. While it is on (it was on 23 December 2026), Google also records events such as `scroll`: turn it off under **Admin → Data streams** to keep to page views only. The tag sends the page view as soon as it reads `js`, so `src/analytics.ts` queues its settings before that. [The privacy page](public/privacy.html) tells players this.
+
 ## iPad app
 
 The same game also ships as an iPad app through TestFlight. Push a tag such as `ipad-v1.0.0` on a commit in `main` to build and upload it. [docs/ipad.md](docs/ipad.md) covers the one-time Apple setup, releases and local builds.
