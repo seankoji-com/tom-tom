@@ -248,11 +248,11 @@ export const waterFragment = /* glsl */ `
         // A thin broken line where the water laps her, wider where a wave climbs her side and further aft along it.
         float climb = smoothstep(0.0, 0.07, vWaterPosition.y - vHullLift - state.x);
         float aft = clamp((0.85 - at.x) / 2.0, 0.0, 1.0);
-        float width = 0.05 + 0.05 * climb + 0.3 * abs(rippled.x) + 0.004 * distanceToEye + speed * (0.06 + 0.24 * aft);
+        float width = 0.05 + 0.05 * climb + 0.3 * abs(rippled.x) + 0.004 * distanceToEye + speed * (0.13 + 0.24 * aft);
         float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.50 + 0.42 * speed + 0.34 * climb);
         // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters, once she has way on.
         float way = smoothstep(0.08, 0.34, speed);
-        float tumble = max(bump((at.x - hullBow(ship) + 0.03) / 0.30), 0.62 * smoothstep(-0.95, 0.75, at.x)) * exp(-ring * mix(10.0, 5.0, speed));
+        float tumble = max(bump((at.x - hullBow(ship) + 0.03) / 0.30), 0.62 * smoothstep(-0.95, 0.75, at.x)) * exp(-ring * mix(9.0, 3.4, speed));
         float breaking = smoothstep(0.10, 0.66, speed);
         float white = max(edge, way * max(tumble * (0.42 + 0.90 * breaking), (crests.x + 0.9 * crests.y) * (0.20 + 0.78 * breaking)));
         // Water closing in behind the transom.
@@ -465,7 +465,8 @@ export const waterFragment = /* glsl */ `
     vec3 sunTint = sunLight / max(sunLight.r, 0.001);
     colour = mix(colour, vec3(0.17, 0.33, 0.29) * mix(vec3(1.0), sunTint, 0.5) * mix(0.7, 1.0, shadow), 0.42 * smoothstep(0.08, 0.9, max(max(0.4 * cap, burst), max(wake, churn))));
     colour = mix(colour, mix(vec3(0.58, 0.70, 0.78), vec3(0.94, 0.98, 1.0) * mix(vec3(1.0), sunTint, 0.5), mix(0.15, 1.0, shadow)) * mix(0.60, 1.04, bubbles) * mix(0.62, 1.0, smoothstep(0.05, 0.45, sunDirection.y)),
-      clamp(white * mix(0.50, 1.0, bubbles) + shoreLap, 0.0, 0.92));
+      // Close along a moving hull it is solid white, from whichever side and however far off she is seen.
+      clamp(white * mix(0.50, 1.0, bubbles) + shoreLap + 0.85 * smoothstep(0.20, 0.62, churn) * (0.40 + 0.80 * froth), 0.0, 0.92));
     #ifndef RIVER_MIRROR
       // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
       if (offshore < 30.5) {

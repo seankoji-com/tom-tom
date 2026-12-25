@@ -220,7 +220,13 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
             new Vector3(a, b, c), angle, tint);
         part(0, height - .095, 0, w + eaves * 2, .19, d + eaves * 2, 0x49443c);
         // Sandstone footings, which take up the slope the house stands on.
-        part(0, .3, 0, w + .3, 1.3, d + .3, tone < .5 ? 0x6b5f4a : 0x5e594e);
+        if (quality !== "high" || Math.hypot(x, z) > 260) part(0, .3, 0, w + .3, 1.3, d + .3, tone < .5 ? 0x6b5f4a : 0x5e594e);
+        else for (let j = 0; j < 5; j++) {
+          // Courses of cut stone, each a shade of its own and a little proud of the one above, in the shadow of the house.
+          const stone = new Color(tone < .5 ? 0x96825f : 0x877d6b).multiplyScalar((.72 + .34 * hash(k * 7 + j, 71)) * (j === 4 ? .5 : 1));
+          part(0, -.22 + j * .26, 0, w + .42 - j * .03, .235, d + .42 - j * .03, stone.getHex());
+          part(0, -.09 + j * .26, 0, w + .3, .03, d + .3, 0x3b352b);
+        }
         // A paling fence down one side of the block, stepping with the ground and running toward the water.
         if (quality === "high" && tone < .6) {
           const range = Math.hypot(x, z) || 1, rx = -x / range, rz = -z / range;
