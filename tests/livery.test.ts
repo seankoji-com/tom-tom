@@ -7,6 +7,7 @@ import { contrast, hexNumber, INK_DARK, INK_LIGHT, inkFor, luminance, mixHex, pa
 import { MAST_Z, RUDDER_Z, SEAT_Z, TILLER_LEN, TILLER_Y } from "../src/render/sabot/dims";
 import { STERN_SHEET, THWART_AFT_Z } from "../src/render/sabot/hull";
 import { kitFor, LIVERY_H, LIVERY_W, liveryKey, NAME_ART, paintHullLivery } from "../src/render/sabot/livery";
+import { fleetBoat } from "../src/sim/fleet";
 import { cockpitFor } from "../src/render/sabot/sailor";
 import { SailorRig, type RigMeasures } from "../src/render/sabot/sailor-rig";
 import { SharedCache } from "../src/render/sabot/shared-cache";
@@ -157,9 +158,14 @@ describe("hull name art", () => {
     const twins = FLEET.filter((entry) => entry.name.toLowerCase() === "need for speed");
     expect(twins).toHaveLength(2);
     expect(liveryKey(twins[0])).not.toBe(liveryKey(twins[1]));
-    // And so are two boats with one sail number.
-    const sevenThousand = FLEET.filter((entry) => entry.sail === "7000");
-    expect(new Set(sevenThousand.map(liveryKey)).size).toBe(2);
+  });
+
+  it("gives every boat its own sail number, and keeps the keys saved choices are filed under", () => {
+    expect(new Set(FLEET.map((entry) => entry.sail)).size).toBe(FLEET.length);
+    expect(new Set(FLEET.map(liveryKey)).size).toBe(FLEET.length);
+    const swordFish = FLEET.find((entry) => entry.name === "SwordFish")!;
+    expect(liveryKey(swordFish)).toBe("7000:SwordFish");
+    expect(fleetBoat("7000:SwordFish")).toBe(swordFish);
   });
 });
 

@@ -1,7 +1,7 @@
 // The race time sheet pinned up after a race, as the club prints one, and the season's pointscore beside it.
 import { storageKey } from "./clubhouse/profiles";
 import { isSprint, type Boat, type Course } from "./sim/boat";
-import { FLEET } from "./sim/fleet";
+import { FLEET, liveryKey } from "./sim/fleet";
 import { bearingText, compassPoint } from "./sim/math";
 import { boatName, type RaceState } from "./sim/race";
 import "./timesheet.css";
@@ -73,7 +73,8 @@ export function scoreRace(season: Season, rows: readonly SheetRow[]): Season {
   const boats = { ...season.boats };
   for (const row of rows) {
     // The sailor's own boat is kept apart, so the same club boat sailed by a rival another day scores for itself.
-    const key = row.mine ? "you" : row.sail + ":" + row.boat;
+    const entry = FLEET.find((boat) => boat.sail === row.sail && boat.name === row.boat);
+    const key = row.mine ? "you" : entry ? liveryKey(entry) : row.sail + ":" + row.boat;
     const was = boats[key] ?? { sail: row.sail, boat: row.boat, mine: row.mine, races: 0, wins: 0, points: 0 };
     boats[key] = {
       ...was, sail: row.sail, boat: row.boat, races: was.races + 1, wins: was.wins + Number(row.place === 1),

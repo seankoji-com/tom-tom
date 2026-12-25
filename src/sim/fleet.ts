@@ -1,6 +1,7 @@
 // The real Sabot fleet Toby races with (owner's club list, 2026-12-11), plus livery ideas for
 // the renderer. Pure data: no DOM or Three.js. Sail numbers and names are exactly as listed,
-// including two boats numbered 7000 (Tom Tom and SwordFish) and two named "Need for Speed".
+// including two boats named "Need for Speed". The list gave Tom Tom and SwordFish both 7000; SwordFish races as
+// 7007 so that every sail on the water reads differently.
 //
 // Livery fields are art direction for the boat model: sail colour, life jacket colour, hull
 // colour, and how the name is painted on the hull. Name art is lettering and simple motifs only:
@@ -32,6 +33,8 @@ export interface ClubRig {
 
 export interface FleetBoat {
   sail: string;
+  /** The number this boat's saved choice, scores and history are filed under, where that is not `sail`. */
+  filed?: string;
   division: Division;
   name: string;
   /** Crew on board: 1 for S-1up, 2 for S-2up. */
@@ -83,7 +86,7 @@ export const FLEET: readonly FleetBoat[] = [
   boat("2611", "On the Loose", 0.94, "#7cc242", "#ff7a1a", "#ffffff", "#2f6b1f", "paw-prints"),
   boat("7116", "Manta Ray", 0.99, "#171722", "#3fb4e8", "#ffffff", "#161621", "manta-silhouette",
     { cloth: "black", ink: "#ffffff", battens: "#e2dfda", cockpit: "#fd6a14" }),
-  boat("7000", "SwordFish", 0.99, "#5b7f99", "#f4c430", "#ffffff", "#1d3f8f", "swordfish-silhouette"),
+  { ...boat("7007", "SwordFish", 0.99, "#5b7f99", "#f4c430", "#ffffff", "#1d3f8f", "swordfish-silhouette"), filed: "7000" },
   boat("1243", "Just Cruisin", 0.86, "#f4c430", "#e85d9e", "#fff8e1", "#ff7a1a", "retro-surf", undefined, "S-2up"),
   boat("7014", "Viper", 1.03, "#d5dada", "#7cc242", "#ffffff", "#154922", "snake-scales",
     { cloth: "film", ink: "#094607", battens: "#121719", cockpit: "#d6dde1", foot: "#6df542", emblem: "viper" }),
@@ -99,11 +102,11 @@ export const FLEET: readonly FleetBoat[] = [
     { cloth: "film", ink: "#950329", battens: "#ffffff", cockpit: "#f4f6fa" }),
 ];
 
-/** Tom Tom's own entry. Matched by name because two boats carry sail 7000. */
+/** Tom Tom's own entry. */
 export const TOM_TOM = FLEET.find((entry) => entry.name === "Tom Tom")!;
 
-/** Both number and name matter. Two boats have sail 7000. */
-export const liveryKey = (boat: FleetBoat) => `${boat.sail}:${boat.name}`;
+/** Both number and name matter: two boats share a name. */
+export const liveryKey = (boat: FleetBoat) => `${boat.filed ?? boat.sail}:${boat.name}`;
 export const fleetBoat = (key?: string | null) => FLEET.find(b => liveryKey(b) === key) ?? TOM_TOM;
 
 /** The default draw, before the player chooses a boat. */
