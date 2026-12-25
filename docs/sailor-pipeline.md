@@ -200,7 +200,7 @@ thwart, and reaches for neither the extension nor the sheet.
   jumped to a tick, played to it at four times the speed, or taken back to it from the end. The races are a
   tack, a capsize that goes over twice and the weight thrown about. It also checks that a replay taken back
   poses from the mark before and not from the start.
-- `tests/crew-clearance.test.ts`: the crew's skin, worked out on the CPU from the model's own weights, on
+- `tests/crew-clearance*.test.ts`: the crew's skin, worked out on the CPU from the model's own weights, on
   every tick of five club races with the two-up boat (series 4, 15, 27, 30 and 35), across a sweep of every
   seat, and through a capsize. No vertex may be inside the thwart, the centreboard case, the foredeck or
   the mast. In the water the hands may be on the thwart. The cap stays under the spar, and the helm's head
