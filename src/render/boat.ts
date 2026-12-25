@@ -36,7 +36,7 @@ import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { contactPoints, gelcoat } from "./sabot/hull-material";
 import { Strap } from "./sabot/strap";
-import { lensFade } from "./sabot/lens-fade";
+import { lensFade, solidShare } from "./sabot/lens-fade";
 import { underwater } from "./sabot/underwater";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
@@ -61,6 +61,8 @@ export interface BoatFrame {
   waterSlope?: { fore: number; side: number };
   /** Distance from camera in metres, used for rival detail LOD (omitted in art-check views). */
   cameraDistance?: number;
+  /** Where the camera is in the scene, for thinning out a rival it is all but touching. */
+  lens?: Vector3;
 }
 
 export interface BoatView {
@@ -384,10 +386,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // A rival near the lens thins out, so it never hides Tom Tom (./sabot/lens-fade.ts). Not on low quality,
   // whose tablets draw dearer when a shader may throw pixels away.
   const fading = high && !options.player && !options.seeThrough;
+  const lensShare = { value: 1 };
   const dress = (mesh: Mesh) => {
     mesh.renderOrder = -2;
     dimSkyLight(mesh);
-    if (fading) lensFade(mesh.material as Material);
+    if (fading) lensFade(mesh.material as Material, lensShare);
     for (const apply of styles) apply(mesh);
   };
   const sailor = new Sailor(kit, {
@@ -434,9 +437,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   if (sunk) rudder.add(sunk);
   if (fading) {
     group.traverse((child) => {
-      if (child instanceof Mesh) lensFade(child.material as Material);
+      if (child instanceof Mesh) lensFade(child.material as Material, lensShare);
     });
-    lensFade(hullPaint);
+    lensFade(hullPaint, lensShare);
   }
   // The player's boat tells the rivals' sails how far off it is (see sailFocus).
   if (options.player && !options.seeThrough) {
@@ -724,12 +727,14 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;
       const showFine = !wrecked && dist <= 38;
       const showMid = dist <= 75;
+      if (fading) lensShare.value = frame.lens ? solidShare(frame.lens.distanceTo(group.position)) : 1;
       if (!wrecked) {
         ropes.mesh.visible = showFine;
         extension.visible = showFine;
         centreboard.visible = showFine;
         boomSoft.visible = showFine;
-        lid.visible = showMid;
+        // With the hull going, the water has to be let back in under it.
+        lid.visible = showMid && lensShare.value === 1;
       }
       hullSoft.visible = showMid;
       // The hiking strap goes over the boots, near enough to see that it does.

@@ -1007,7 +1007,7 @@ function frame(now: number) {
     // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
     const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
     views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : drawnTick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
-      waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance });
+      waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance, lens: chase.camera.position });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (drawnTick - boat.impact.tick) * TICK;
     if (age < 0.15 || age > 1.65) return;
