@@ -220,7 +220,7 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
             new Vector3(a, b, c), angle, tint);
         part(0, height - .095, 0, w + eaves * 2, .19, d + eaves * 2, 0x49443c);
         // Sandstone footings, which take up the slope the house stands on.
-        part(0, .3, 0, w + .3, 1.3, d + .3, tone < .5 ? 0x8f7752 : 0x77705f);
+        part(0, .3, 0, w + .3, 1.3, d + .3, tone < .5 ? 0x6b5f4a : 0x5e594e);
         // A paling fence down one side of the block, stepping with the ground and running toward the water.
         if (quality === "high" && tone < .6) {
           const range = Math.hypot(x, z) || 1, rx = -x / range, rz = -z / range;

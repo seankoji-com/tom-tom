@@ -324,7 +324,7 @@ function leafClusters(box: Box, count: number, radius: number, half: [number, nu
 }
 
 /** Says whether a place is within about 40 m of the water, from the baked shoreline. */
-function waterside(data: EnvironmentData) {
+export function waterside(data: EnvironmentData) {
   const view = data.shoreline;
   const cells = new Set<number>();
   const key = (i: number, j: number) => i * 10000 + j;

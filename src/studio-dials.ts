@@ -14,7 +14,7 @@ export const WATER_DIALS: readonly Dial[] = [
   { group: "River", label: "Ripples", id: "studioRipples", expression: "rippled * (ruffled + 0.55 * wash.x)" },
   { group: "River", label: "Sparkle", id: "studioSparkle", expression: "sunLight", match: "colour += sunLight * min(" },
   { group: "River", label: "Reflections", id: "studioReflection", expression: "0.98", match: "float fresnel = 0.02 + 0.98 * pow(" },
-  { group: "Wind & foam", label: "Gust contrast", id: "studioGust", expression: "(gustRange > 0.0 ? 0.50 : 0.10)" },
+  { group: "Wind & foam", label: "Gust contrast", id: "studioGust", expression: "(gustRange > 0.0 ? 0.42 : 0.10)" },
   { group: "Wind & foam", label: "Lull contrast", id: "studioLull", expression: "0.42 * lull" },
   { group: "Wind & foam", label: "Whitecaps", id: "studioCap", expression: "0.62 * spill" },
   { group: "Wind & foam", label: "Wake", id: "studioWake", expression: "wake", match: "float amount = max(max(cap, burst), max(wake, churn));" },

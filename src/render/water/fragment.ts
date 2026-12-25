@@ -361,7 +361,7 @@ export const waterFragment = /* glsl */ `
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
-    colour *= 1.0 - (gustRange > 0.0 ? 0.50 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.42 * lull;
+    colour *= 1.0 - (gustRange > 0.0 ? 0.42 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.42 * lull;
     // Dark water in a gust is a deep blue: its faces are turned up to the top of the sky.
     if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.76, 0.92, 1.16), catspaw);
 
