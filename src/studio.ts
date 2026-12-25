@@ -4,6 +4,7 @@ import { experimentalHandling, type Boat } from "./sim/boat";
 import type { World } from "./render/world";
 import type { BoatView } from "./render/boat";
 import type { GpuTimer } from "./render/gpuTimer";
+import { WATER_DIALS, withDial, type Dial } from "./studio-dials";
 import css from "./studio.css?inline";
 
 type Values = Record<string, number | string>;
@@ -91,9 +92,9 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
   const { scene, sun } = world;
   const sky = scene.children.find(o => o instanceof Sky);
   const ambient = scene.children.find(o => o instanceof HemisphereLight)!;
-  const water = scene.children.find(o => o instanceof Mesh && o.material instanceof ShaderMaterial && o.material.uniforms.wakeMap) as Mesh;
-  const material = water.material as ShaderMaterial;
-  const u = material.uniforms;
+  // The quiet river and the one with a powerboat's wash on it share their uniforms.
+  const waters = scene.children.flatMap(o => o instanceof Mesh && o.material instanceof ShaderMaterial && o.material.uniforms.wakeMap ? [o.material] : []);
+  const u = waters[0].uniforms;
   group("River");
   let waveScale = 1;
   field("Wave height", 1, n => waveScale = n);
@@ -101,22 +102,17 @@ export function mountStudio(world: World, renderer: WebGLRenderer, camera: Persp
     field(name, u[key].value, () => {});
   }
   // Add multipliers only when Studio is mounted. Keep the shipping shader unchanged.
-  function multiplier(label: string, id: string, expression: string, match = expression) {
-    if (!material.fragmentShader.includes(match)) throw Error("Missing water expression: " + expression);
-    material.fragmentShader = "uniform float " + id + ";\n" +
-      material.fragmentShader.replace(match, match.replace(expression, "(" + expression + " * " + id + ")"));
-    u[id] = { value: 1 };
-    field(label, 1, n => u[id].value = n);
+  function dials(group: Dial["group"]) {
+    for (const dial of WATER_DIALS.filter(dial => dial.group === group)) {
+      for (const material of waters) material.fragmentShader = withDial(material.fragmentShader, dial);
+      u[dial.id] = { value: 1 };
+      field(dial.label, 1, n => u[dial.id].value = n);
+    }
   }
-  multiplier("Ripples", "studioRipples", "(0.36 + 0.22 * catspaw)");
-  multiplier("Sparkle", "studioSparkle", "glitter * shadow");
-  multiplier("Reflections", "studioReflection", "F_Schlick(0.0204, 1.0, facing)");
+  dials("River");
   group("Wind & foam");
-  multiplier("Gust contrast", "studioGust", "(gustRange > 0.0 ? 0.34 : 0.21)");
-  multiplier("Lull contrast", "studioLull", "0.34 * lull");
-  multiplier("Whitecaps", "studioCap", "cap * 0.82");
-  multiplier("Wake", "studioWake", "wake", " + wake,");
-  material.needsUpdate = true;
+  dials("Wind & foam");
+  for (const material of waters) material.needsUpdate = true;
 
   group("Light");
   let azimuth = world.lighting.azimuth, elevation = world.lighting.elevation;
