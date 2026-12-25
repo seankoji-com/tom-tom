@@ -3,11 +3,15 @@
 // the soft shadow in the corners of the cockpit and where the sailor sits and stands.
 import { Vector4, type MeshPhysicalMaterial } from "three";
 import { detailTexture } from "./detail-texture";
-import { BOARD_Z, BOW_Z, LOA } from "./dims";
+import { BOARD_Z, BOW_Z, LOA, MAST_Z } from "./dims";
 import { BULKHEAD_Z, THWART_Z } from "./hull";
 
-/** Places the sailors press on the boat (hips and feet of two), in the boat's frame; w is the reach, 0 for none. */
-export const contactPoints = () => Array.from({ length: 6 }, () => new Vector4());
+/**
+ * What shades the cockpit, in the boat's frame. The first six are where the sailors press on the boat (hips and feet of
+ * two), w the reach and 0 for none (a Vector4 starts with w 1, so each is zeroed). The last is the boom: where its
+ * end is across (x) and along (y) the boat.
+ */
+export const contactPoints = () => Array.from({ length: 7 }, () => new Vector4(0, 0, 0, 0));
 
 export interface GelcoatOptions {
   time: { value: number };
@@ -21,7 +25,32 @@ const float = (n: number) => n.toFixed(3);
 
 // The hull's lines, as ./hull.ts draws them (beam, sheer, keel).
 const COCKPIT = /* glsl */ `
-  uniform vec4 contacts[6];
+  uniform vec4 contacts[7];
+  /** Sky hidden from a point by a body part standing over it: wider and fainter the higher the part is. */
+  float under(vec3 p, vec4 part, float strength) {
+    float high = part.y - p.y;
+    if (part.w < .001 || high < -.03) return 1.0;
+    float reach = part.w + .22 * max(high, 0.0);
+    vec2 d = p.xz - part.xz;
+    return 1.0 - strength * (part.w / reach) * exp(-dot(d, d) / (reach * reach));
+  }
+  /** The sailors over the floor and the tank: hips, thighs toward each boot, and the boots themselves. */
+  float overhead(vec3 p) {
+    float open_ = 1.0;
+    for (int i = 0; i < 6; i += 3) {
+      vec4 hips = contacts[i];
+      open_ *= under(p, vec4(hips.xyz, hips.w * .95), .6);
+      for (int k = 1; k < 3; k++) {
+        vec4 foot = contacts[i + k];
+        open_ *= under(p, vec4(mix(hips.xyz, foot.xyz, .45), hips.w * .6), .46);
+        open_ *= under(p, vec4(foot.xyz, foot.w * .9), .55);
+      }
+    }
+    // And the soft line of shade under the boom.
+    vec2 from = vec2(0.0, ${float(MAST_Z)}), along = contacts[6].xy - from;
+    vec2 off = p.xz - from - along * clamp(dot(p.xz - from, along) / max(dot(along, along), 1e-4), 0.0, 1.0);
+    return open_ * (1.0 - .3 * contacts[6].w * exp(-dot(off, off) / .012));
+  }
   float hullBeam(float t) { return t < .55 ? .3 + .3 * sin(1.5708 * t / .55) : .6 - .08 * pow((t - .55) / .45, 2.0); }
   float hullSheer(float t) { return t < .6 ? .3 + .085 * pow(1.0 - t / .6, 2.0) : .3 + .012 * pow((t - .6) / .4, 2.0); }
   float hullKeel(float t) { return t < .5 ? -.1 + .21 * pow(1.0 - t / .5, 2.2) : -.1 + .055 * pow((t - .5) / .5, 2.0); }
@@ -91,9 +120,10 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
       vec3 well = panel < .5 ? cockpit(hullLocal) : vec3(0.0, 1.0, 0.0);
       float inside = well.x * (1.0 - step(.05, vMapUv.y));
       float tread = inside * well.z;
-      diffuseColor.rgb *= 1.0 + tread * ((texture2D(wearDetail, hullLocal.xz * 3.6).r - .5) * .34 * grit - .04);
+      diffuseColor.rgb *= 1.0 + tread * ((texture2D(wearDetail, hullLocal.xz * 3.6).r - .5) * .34 * grit - .2);
       float pressed = 1.0;
       if (panel < .5) {
+        pressed = overhead(hullLocal);
         for (int i = 0; i < 6; i++) {
           vec3 d = (hullLocal - contacts[i].xyz) * vec3(1.0, 1.4, 1.0);
           pressed *= 1.0 - .44 * step(.001, contacts[i].w) * exp(-dot(d, d) / max(contacts[i].w * contacts[i].w, 1e-6));
@@ -144,11 +174,16 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
         #ifdef USE_ENVMAP
           iblIrradiance *= .65;
           radiance *= .42;
+          // Less of the sky reaches down into the cockpit, so the sun's shadows read there.
+          ${hull ? "iblIrradiance *= 1.0 - .3 * inside;" : ""}
           #ifdef USE_CLEARCOAT
             clearcoatRadiance *= ${detail ? "mix(.24, .75, max(outside, timber))" : ".24"};
           #endif
           ${hull ? "radiance *= held;" : ""}
         #endif
+      `).replace("#include <lights_fragment_end>", `
+        #include <lights_fragment_end>
+        ${hull ? "reflectedLight.directDiffuse *= (1.0 + .2 * inside) * mix(1.0, pressed, .35);" : ""}
       `);
   };
 }

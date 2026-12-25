@@ -8,7 +8,7 @@
 import {
   AlwaysStencilFunc, Color, CylinderGeometry, DoubleSide, EqualStencilFunc, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   MeshPhysicalMaterial, Object3D, Quaternion, ReplaceStencilOp, Vector3,
-  type BufferGeometry, type Texture,
+  type BufferGeometry, type Material, type Texture,
 } from "three";
 import { HULL_FLIGHT, hullPose, placeThrow, WreckDebris, wreckOrigin, type Throw } from "./wreck";
 import { Rescue } from "./rescue";
@@ -19,12 +19,12 @@ import { climbing, splashdown, spunAngle, thrownDistance } from "../sim/wash";
 import { TOM_TOM, type FleetBoat } from "../sim/fleet";
 import { COCKPIT_STENCIL, heelFor, toWorld, yawFor, type Quality } from "./frame";
 import {
-  BOARD_TRAVEL, BOOM_Y, boomBlockAt, ease, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, smoothstep,
+  BOARD_TRAVEL, BOOM_LEN, BOOM_Y, boomBlockAt, ease, EXTENSION_LEN, extensionDrawn, MAST_Z, RUDDER_MAX, RUDDER_Z, smoothstep,
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
   buildBoom, buildCentreboard, buildExtension, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, keel, SHEET_TAIL, STERN_TAIL,
-  stationAt, STERN_SHEET,
+  stationAt, STERN_SHEET, STRAP_ENDS,
 } from "./sabot/hull";
 import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
@@ -35,6 +35,9 @@ import { Sailor, TOBY_KIT, type SailorKit, type SailorLook, type SailorMemory } 
 import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { contactPoints, gelcoat } from "./sabot/hull-material";
+import { Strap } from "./sabot/strap";
+import { lensFade } from "./sabot/lens-fade";
+import { underwater } from "./sabot/underwater";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
 export type Livery =
@@ -301,6 +304,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom, study, !!options.riverStudy);
   const hullShell = add(rig, hull.painted, hullPaint);
   const hullSoft = add(rig, hull.soft, soft);
+  const strap = new Strap(hull.soft, STRAP_ENDS, hull.strap.start, hull.strap.count);
   const hullMetal = add(rig, hull.metal, metal);
 
   // Rudder and tiller turn about the pintles on the transom.
@@ -309,6 +313,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   rig.add(rudder);
   const helmParts = buildRudder(tomtom);
   add(rudder, helmParts.painted, painted);
+  // The player sees the blade carry on under the water; added after the draw order below is set.
+  const sunk = high && options.player && !options.seeThrough
+    ? underwater(helmParts.painted, atlas, rig, RUDDER_Z - 0.03, () => group.position.y) : null;
+  if (sunk) owned.push(sunk.material);
   const rudderHardware = helmParts.hardware ? add(rudder, helmParts.hardware, metal) : null;
   const extension = tomtom ? add(rig, buildExtension(), soft, false)
     : add(rig, new CylinderGeometry(.009,.011,EXTENSION_LEN,6).translate(0,EXTENSION_LEN/2,0),metal,false);
@@ -373,9 +381,13 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // The rigged sailor loads after the boat is built, so it is given the boat's draw settings, and any look
   // asked for through style(), when it arrives.
   const styles: ((mesh: Mesh) => void)[] = [];
+  // A rival near the lens thins out, so it never hides Tom Tom (./sabot/lens-fade.ts). Not on low quality,
+  // whose tablets draw dearer when a shader may throw pixels away.
+  const fading = high && !options.player && !options.seeThrough;
   const dress = (mesh: Mesh) => {
     mesh.renderOrder = -2;
     dimSkyLight(mesh);
+    if (fading) lensFade(mesh.material as Material);
     for (const apply of styles) apply(mesh);
   };
   const sailor = new Sailor(kit, {
@@ -419,6 +431,13 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   lid.renderOrder = -1;
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
+  if (sunk) rudder.add(sunk);
+  if (fading) {
+    group.traverse((child) => {
+      if (child instanceof Mesh) lensFade(child.material as Material);
+    });
+    lensFade(hullPaint);
+  }
   // The player's boat tells the rivals' sails how far off it is (see sailFocus).
   if (options.player && !options.seeThrough) {
     lid.onBeforeRender = (_renderer, _scene, camera) => {
@@ -467,6 +486,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       thrown.object.quaternion.copy(thrown.quaternion);
     }
     lid.visible = ropes.mesh.visible = extension.visible = true;
+    if (sunk) sunk.visible = true;
     debris?.group.removeFromParent();
   };
   /**
@@ -480,6 +500,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       wrecked = true;
       for (const thrown of throws) group.add(thrown.object);
       lid.visible = ropes.mesh.visible = extension.visible = false;
+      if (sunk) sunk.visible = false;
     }
     const hull = hullPose(age, Math.sign(w.spin) || 1, time);
     group.position.y += hull.lift;
@@ -696,6 +717,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       if (hullPaint !== painted) {
         sailor.contacts(contacts, 0, !boat.wreck);
         crew?.contacts(contacts, 3, !boat.wreck);
+        contacts[6].set(Math.sin(boat.boom) * BOOM_LEN, MAST_Z + Math.cos(boat.boom) * BOOM_LEN, 0, boat.wreck ? 0 : 1);
       }
 
       // Rival distance LOD: hide sub-pixel ropes/fittings/cockpit-mask on distant boats to save draw calls and GPU uploads.
@@ -710,6 +732,15 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         lid.visible = showMid;
       }
       hullSoft.visible = showMid;
+      // The hiking strap goes over the boots, near enough to see that it does.
+      if (showFine && (options.player || dist <= FAR_SAILOR)) {
+        strap.clear();
+        if (!boat.wreck) {
+          sailor.pressStrap(strap);
+          crew?.pressStrap(strap);
+        }
+        strap.lay();
+      }
       // A rival far off goes without the cockpit's shadows and non-skid: none of that shows at a few dozen pixels.
       hullShell.material = dist > 11 ? painted : hullPaint;
       sailor.setFar(dist > FAR_SAILOR);
