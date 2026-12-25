@@ -134,7 +134,7 @@ let studyAtlas: Texture | null = null;
 let sheetRope: Texture | null = null;
 let built = 0;
 /** Metres from the camera past which a rival's sailor is drawn in fewer triangles. */
-const FAR_SAILOR = 13;
+const FAR_SAILOR = 8.5;
 
 /** Coloured sailcloth is toned down a little: lit from both sides it otherwise reads paler than the roster's colour. */
 const CLOTH_IN_SUN = 0.8;
@@ -302,7 +302,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const hullColour = tomtom ? new Color(GRP)
     : fleet ? new Color(fleet.livery.hull).multiply(new Color(GRP))
     : new Color(livery.colour).multiplyScalar(0.7);
-  const stations = high ? 32 : 14;
+  // A rival is seen from a few metres at the nearest, and twenty of them at once: a third of the triangles do for her.
+  const stations = high ? (detailed ? 32 : 20) : 14;
   const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom, study, !!options.riverStudy);
   const hullShell = add(rig, hull.painted, hullPaint);
   const hullSoft = add(rig, hull.soft, soft);
@@ -362,7 +363,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // block → down under the plain boat block → up over the forward boom block → down through the ratchet block →
   // the hand → the tail lying on the floor.
   sheetRope ??= ropeTexture("#eceef0", "#3566c8");
-  const cut = high ? 1 : 0.5;
+  const cut = high ? (detailed ? 1 : 0.7) : 0.5;
   const ropes = new Ropes(
     [
       { segments: Math.round(6 * cut), radius: 0.006 },
@@ -371,7 +372,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       { segments: Math.round(10 * cut), radius: 0.007 },
       { segments: Math.round(18 * cut), radius: 0.0065 },
     ],
-    high ? 6 : 3,
+    high ? (detailed ? 6 : 4) : 3,
     sheetRope,
   );
   rig.add(ropes.mesh);
