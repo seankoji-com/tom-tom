@@ -422,7 +422,9 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .touch #rope{bottom:12px}
   .touch #tiller{bottom:8px}
   /* The map credit is one slim line along the top edge, between the race strip and the dial: no thumb goes there. */
-  .touch #credit{left:calc(50% + 24px);top:1px;bottom:auto;transform:translateX(-50%);font-size:9px;line-height:13px;padding:0 6px}
+  .touch #credit{left:calc(50% + 24px);top:1px;bottom:auto;transform:translateX(-50%);font-size:9px;line-height:13px;padding:0 6px;background:none;opacity:.8}
+  /* The terrain's credit is on the Credits page this line links to. */
+  .touch #credit span{display:none}
   #message{bottom:25px;max-width:calc(100% - 315px);font-size:15px}
   .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:15px}
   body:not(.touch) #message{bottom:83px}

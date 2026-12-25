@@ -172,7 +172,7 @@ const DETAIL = /* glsl */ `
     c *= 1.0 + boot * 0.45 * grain * near;
 
     // Skin: warmer and a little uneven, redder at the cheeks, nose, knees, elbows and knuckles.
-    float face = skin * step(1.21, p.y) * front;
+    float face = skin * smoothstep(1.195, 1.225, p.y) * smoothstep(-0.2, 0.25, vBindNormal.z);
     float flush = face * (blob(p, vec3(0.043, 1.278, 0.125), 0.02) + 0.7 * blob(p, vec3(0.0, 1.283, 0.152), 0.012))
       + skin * (blob(p, vec3(0.118, 0.415, 0.09), 0.04) + blob(p, vec3(0.28, 0.945, -0.01), 0.035) + 0.6 * blob(p, vec3(0.40, 0.81, 0.2), 0.05));
     c *= mix(vec3(1.0), vec3(0.91, 0.80, 0.73) * (1.0 + 0.11 * mottle + 0.09 * grain * near), skin);
@@ -192,7 +192,7 @@ const DETAIL = /* glsl */ `
     shade += 0.2 * step(0.175, ax) * step(0.82, p.y) * smoothstep(0.1, 0.8, -vBindNormal.x * sign(p.x));
     shade += 0.3 * blob(p, vec3(0.0, 0.67, 0.0), 0.075);
     shade += 0.18 * (1.0 - step(0.76, p.y)) * step(0.3, p.y) * smoothstep(0.2, 0.9, -vBindNormal.z);
-    shade += 0.32 * step(1.16, p.y) * step(p.y, 1.245) * smoothstep(0.05, 0.6, -vBindNormal.y) * front;
+    shade += 0.32 * smoothstep(1.13, 1.18, p.y) * (1.0 - smoothstep(1.215, 1.25, p.y)) * smoothstep(0.05, 0.6, -vBindNormal.y) * smoothstep(-0.35, 0.35, vBindNormal.z);
     // Under the peak of the cap, which shades the forehead and the tops of the eyes.
     shade += 0.42 * (face + eye) * smoothstep(1.296, 1.34, p.y);
     // The face's own shape, as soft light from above would pick it out: eyes set back under the brow, the sides of
@@ -201,7 +201,7 @@ const DETAIL = /* glsl */ `
     float nose = face * exp(-pow((ax - 0.014) / 0.0065, 2.0)) * smoothstep(1.262, 1.275, p.y) * (1.0 - smoothstep(1.296, 1.312, p.y));
     float beneath = face * (blob(p, vec3(0.0, 1.262, 0.156), 0.009) + 0.7 * blob(p, vec3(0.0, 1.238, 0.152), 0.009));
     float hollow = face * blob(p, vec3(0.052, 1.244, 0.12), 0.022);
-    float jaw = skin * step(1.18, p.y) * (1.0 - smoothstep(1.208, 1.232, p.y));
+    float jaw = skin * smoothstep(1.15, 1.2, p.y) * (1.0 - smoothstep(1.208, 1.24, p.y));
     shade += 0.2 * eyes * (face + eye) + 0.2 * nose + 0.24 * beneath + 0.16 * hollow + 0.2 * jaw;
     // And where it catches the light: the bridge of the nose, the cheekbones and the chin.
     float lit = face * (blob(p, vec3(0.0, 1.287, 0.158), 0.008) + blob(p, vec3(0.046, 1.283, 0.132), 0.015)

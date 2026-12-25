@@ -409,7 +409,7 @@ export const waterFragment = /* glsl */ `
     if (offshore < 2.6 + edge && distanceToEye < 340.0) {
       float waveLap = 0.5 + 0.5 * sin(offshore * 4.5 - time * 2.2 + detail.b * 4.0);
       shoreLap = (1.0 - smoothstep(0.25, 2.3 + edge, offshore)) * smoothstep(0.0, 0.3 + 0.35 * edge, offshore) * (0.35 + 0.65 * waveLap) * (0.45 + 0.55 * detail.b)
-        * (1.0 - smoothstep(150.0, 340.0, distanceToEye)) * 0.66;
+        * (1.0 - smoothstep(150.0, 340.0, distanceToEye)) * 0.9;
     }
     #ifdef MOTOR
     {

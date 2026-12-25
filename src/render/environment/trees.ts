@@ -271,6 +271,10 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       float trunk = smoothstep(.0, .05, diffuseColor.r - diffuseColor.g) * step(diffuseColor.b, diffuseColor.r);
       float heart = mix(.66, 1.22, smoothstep(.15, .95, length(crownAt.xy))) * mix(.45, 1.0, smoothstep(0.0, .34, cardAt.x));
       diffuseColor.rgb *= mix(heart, .92, trunk);
+      #ifdef CLUMPS
+        // Each cluster has a lit top and a shaded underside, and stands a little lighter or darker than its neighbours.
+        diffuseColor.rgb *= mix(.58, 1.24, smoothstep(-.75, .7, vMask.y)) * (.86 + .28 * fract(vMask.z * 3.71));
+      #endif
     `)
       .replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
       normal = normalize(crownNormal);
@@ -663,8 +667,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     triangles += cards ? members.length * (quality === "low" ? 4 : 8) : (members.length * geometry.attributes.position.count) / 3;
   }
   for (const [name, atlasOf, shape] of [
-    ["broad", atlas, () => leafClusters([.08, .38, .92, .96], 11, .34, [.16, .12])],
-    ["oak", spires, () => leafClusters([.1, .24, .9, .96], 9, .3, [.2, .1])],
+    ["broad", atlas, () => leafClusters([.08, .38, .92, .96], 17, .39, [.125, .095])],
+    ["oak", spires, () => leafClusters([.1, .24, .9, .96], 13, .33, [.16, .085])],
   ] as const) {
     const members = close[name];
     if (!atlasOf || !members.length) continue;

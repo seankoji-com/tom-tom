@@ -249,12 +249,18 @@ function cruiserDetail(b: MeshBuilder, sheer: (z: number) => number) {
     }
     for (const k of [5, 7, 9]) {
       const c = on(side, k, .55, .006);
-      const rim = Array.from({ length: 8 }, (_, i) => new Vector3(c.x, c.y + .011 * Math.sin(i * Math.PI / 4), c.z + .022 * Math.cos(i * Math.PI / 4)));
-      b.fan(rim, SMOKED, out);
+      // An oval light in a bright metal frame.
+      const oval = (size: number, proud: number) => Array.from({ length: 16 }, (_, i) =>
+        new Vector3(c.x + side * proud, c.y + (.008 + size) * Math.sin(i * Math.PI / 8), c.z + (.02 + size) * Math.cos(i * Math.PI / 8)));
+      b.fan(oval(.004, 0), 0xc6ced3, out);
+      b.fan(oval(0, .0015), SMOKED, out);
     }
     for (const k of [10, 15]) {
       const head = on(side, k, .96, .016);
-      b.cylinder(new Vector3(head.x, head.y - .085, head.z), .012, .06, 0xf0f0ea, 6);
+      // A fender: round, with tapered ends.
+      b.cylinder(new Vector3(head.x, head.y - .092, head.z), .005, .012, COVER, 10, .012);
+      b.cylinder(new Vector3(head.x, head.y - .08, head.z), .012, .048, 0xe9e9e2, 10);
+      b.cylinder(new Vector3(head.x, head.y - .032, head.z), .012, .012, COVER, 10, .004);
       b.box(new Vector3(head.x, head.y - .012, head.z), new Vector3(.003, .03, .003), 0, 0x8c9499);
     }
     // Raked struts to the canopy, and the rail round the swim platform.

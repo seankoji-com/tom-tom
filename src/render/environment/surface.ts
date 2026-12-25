@@ -191,7 +191,7 @@ const LIBRARY = /* glsl */ `
   vec3 tideline(vec3 col, vec3 w) {
     // Sampled across the ground both ways, so the patches stay short whichever way the shore runs.
     vec4 n = texture2D(detail, vec2(w.x, w.z + w.y * 3.0) / 2.3);
-    float wet = 1.0 - smoothstep(.22, .34, w.y + (n.r - .5) * .3);
+    float wet = 1.0 - smoothstep(.26, .50, w.y + (n.r - .5) * .34);
     col *= mix(vec3(1.0), vec3(.28, .30, .26), wet);
     float oyster = smoothstep(.06, .15, w.y) * (1.0 - smoothstep(.22, .36, w.y + (n.g - .5) * .3));
     col = mix(col, vec3(.40, .38, .31), oyster * smoothstep(.55, .68, n.r) * smoothstep(.42, .62, n.a));

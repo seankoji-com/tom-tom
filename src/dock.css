@@ -1,4 +1,4 @@
-body.docked { --menu:clamp(320px,38vw,640px); --stage-height:100% }
+body.docked { --menu:clamp(320px,32vw,560px); --stage-height:100% }
 #dock {
   display:none;
   position:fixed;
