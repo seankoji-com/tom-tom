@@ -23,8 +23,8 @@ export function raceLine(finish: boolean) {
   const ctx = canvas.getContext("2d")!;
   // A soft glow across the width round a fine bright core.
   const glow = ctx.createLinearGradient(0, 0, 0, 64);
-  const tint = finish ? "255,255,255" : "255,208,96";
-  for (const [at, alpha] of [[0, 0], [0.3, 0.1], [0.5, 0.3], [0.7, 0.1], [1, 0]]) glow.addColorStop(at, `rgba(${tint},${alpha})`);
+  const tint = finish ? "255,255,255" : "255,244,120";
+  for (const [at, alpha] of [[0, 0], [0.3, 0.08], [0.5, 0.24], [0.7, 0.08], [1, 0]]) glow.addColorStop(at, `rgba(${tint},${alpha})`);
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, 128, 64);
   if (finish) {
@@ -36,7 +36,7 @@ export function raceLine(finish: boolean) {
       ctx.fillRect(i * 16, 32, 16, 8);
     }
   } else {
-    ctx.fillStyle = "rgba(255,236,170,0.8)";
+    ctx.fillStyle = "rgba(255,252,160,0.46)";
     ctx.fillRect(0, 29, 128, 6);
   }
   const map = new CanvasTexture(canvas);

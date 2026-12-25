@@ -251,6 +251,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 /* A sustained fast reach turns the speed gold and pins a star to it. */
 #speed-card.fast #speed{color:var(--gold)}
 #speed-card.fast .label::after{content:" ★";color:var(--gold)}
+#windclock .speedo{position:relative}
+#windclock .speedo.fast::after{content:"★" / "";position:absolute;top:-4px;right:0;color:var(--gold);font-size:18px}
 #logbook{white-space:pre-line;line-height:1.6}
 .lesson #top .card:nth-child(3),.lesson #bearing,.lesson #controls .card:last-child,.lesson #pads-weight{display:none}
 #tools{align-items:center}
@@ -294,7 +296,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .rope-tail{position:absolute;top:27px;left:calc(50% + 4px);width:8px;border:1.5px solid #6e5427;border-radius:4px;
   background:repeating-linear-gradient(-55deg,#efdca7 0 4px,#c9a862 4px 7px)}
 /* The sheet's marker: as high as the sheet is eased. */
-.rope-knot{position:absolute;left:50%;bottom:-7px;width:36px;height:12px;transform:translateX(-50%);border-radius:6px;background:#fff;border:2.5px solid #0a2140}
+.rope-knot{position:absolute;left:calc(50% - 8px);bottom:-7px;width:36px;height:12px;transform:translateX(-50%);border-radius:6px;background:#fff;border:2.5px solid #0a2140}
 #rope.active .rope-tail{box-shadow:0 0 0 3px var(--gold)}
 .rope-trim{position:absolute;left:50%;width:30px;transform:translateX(-50%);border-radius:8px;background:var(--gold);opacity:.85}
 .feel .rope-trim{display:none!important}
@@ -319,12 +321,15 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #bearing{font-size:calc(18 * var(--u))}
   #message{bottom:calc(128 * var(--u));font-size:calc(20 * var(--u));max-width:min(92%,calc(620 * var(--u)))}
 }
-/* Between the race strip and the wind clock there is no room for the cue: it goes under them. */
-@media(min-width:951px) and (max-width:1199px){
+/* Beside the race strip the flags ran into the cue or the slab, so they hang under the chart. */
+@media(min-width:951px) and (min-height:540px){#top #start-flags{left:0;top:calc(26px + 222 * var(--u))}}
+@media(min-width:951px) and (min-height:540px) and (max-width:1199px){#top #start-flags{top:calc(26px + 62 * var(--u) + 12.8vw)}}
+/* Between the race strip and the wind clock there is no room for the longest club cue: it goes under them. */
+@media(min-width:951px) and (max-width:1399px){
   #bearing{top:calc(32px + 100 * var(--u))}
-  #minimap{width:16vw}
 }
-@media(min-width:951px) and (min-height:540px) and (max-width:1199px){#countdown{top:190px}}
+@media(min-width:951px) and (max-width:1199px){#minimap{width:16vw}}
+@media(min-width:951px) and (min-height:540px) and (max-width:1399px){#countdown{top:190px}}
 @media(max-width:950px){
   #top{left:8px;top:8px;gap:0;padding:6px 0}
   #top .card{padding:0 9px}
@@ -334,13 +339,14 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .round{width:41px;height:41px;font-size:17px}
 
   #skills{padding:7px 9px;font-size:12px}
-  #bearing{top:72px;font-size:14px}
+  #bearing{top:72px}
   #message,.touch #message{font-size:15px;padding:7px 14px}
+  #bearing{font-size:15px}
 }
 @media(max-width:690px){
   #top .card{padding:0 7px}
   #top .value{font-size:15px}
-  #top .label{font-size:12px}
+  #top .label{font-size:13px}
 
   #top #start-flags{top:calc(100% + 44px);left:0;font-size:12px}
   #tools{gap:5px}
@@ -370,27 +376,28 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   body:not(.river-run) #top:not([data-prestart]) .card:nth-child(3){display:none}
   .river-run #top .card:nth-child(4){display:none}
   .lesson #top .card:nth-child(4){display:grid}
-  #bearing{top:135px;max-width:calc(100% - 180px);font-size:13px}
-  .touch #message{font-size:14px}
+  #bearing{top:135px;max-width:calc(100% - 180px)}
 }
 @media(max-height:550px) and (orientation:landscape){
   #top{padding:4px 0}
   #top .card{padding:0 7px}
-  #top .value{font-size:15px}
-  #top .label{font-size:11px}
+  #top .value{font-size:16px}
+  #top .label{font-size:13px}
   #top #start-flags{top:calc(100% + 6px);left:96px}
 
   #skills{font-size:0}
   #skills svg{width:20px;height:20px}
-  #bearing{top:59px;font-size:12px;padding:6px 10px}
+  #bearing{top:59px;font-size:15px;padding:5px 11px}
+  /* The big numerals stand where the cue does, so the cue waits for them. */
+  body:has(#countdown:not([hidden])) #bearing{visibility:hidden}
   .pads,.touch{--pad:44px}
   .touch{--tiller-h:72px;--rope-h:clamp(110px,calc(100vh - var(--edge) - var(--dial) - 106px),330px)}
   /* No height to spare along the bottom: the map credit sits under the chart, out of both thumbs' way. */
   .touch #credit{left:8px;right:auto;bottom:auto;top:174px;transform:none;width:136px;white-space:normal;text-align:left;font-size:9px}
   .touch #rope{bottom:12px}
   .touch #tiller{bottom:8px}
-  #message{bottom:25px;max-width:calc(100% - 315px);font-size:13px}
-  .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:13px}
+  #message{bottom:25px;max-width:calc(100% - 315px);font-size:15px}
+  .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:15px}
   body:not(.touch) #message{bottom:83px}
   #controls{bottom:19px;padding:5px}
   #controls .card{min-width:0}
@@ -402,8 +409,8 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 }
 
 @media(max-height:700px) and (orientation:portrait){
-  #bearing{top:89px;left:8px;transform:none;max-width:calc(100% - 102px);font-size:12px;padding:4px 7px}
-  .touch #message{padding:5px 9px;line-height:1.12;font-size:13px}
+  #bearing{top:89px;left:8px;transform:none;max-width:calc(100% - 102px);font-size:14px;padding:4px 7px}
+  .touch #message{padding:5px 9px;line-height:1.12;font-size:14px}
 }
 @media(max-width:360px){
   #top .card{padding:0 5px}
@@ -557,7 +564,7 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   #windclock{padding:1px}
   #top #speed{font-size:21px}
   #top #speed-card{padding-inline:7px}
-  #top #speed-card .label{font-size:11px}
+  #top #speed-card .label{font-size:13px}
   .windclock-name{font-size:14px;padding:5px 8px}
   #skills{right:68px}
 }
@@ -599,7 +606,9 @@ body.feel #tools,.feel #skills{top:var(--edge)}
     grid-template-columns:calc(112 * var(--u)) calc(134 * var(--u));grid-template-rows:repeat(3,auto);column-gap:calc(12 * var(--u));
     row-gap:calc(5 * var(--u));align-content:center;padding:calc(10 * var(--u)) calc(14 * var(--u));background:var(--glass);
     border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--soft);text-align:left;color:var(--text)}
-  #windclock .compass{font-size:6.4px}
+  #windclock .compass{font-size:11px}
+  #windclock .breeze{font-size:11px}
+  #windclock .compass.between{display:none}
   #windclock .speedo{display:block;grid-column:1;grid-row:1/4;align-self:center}
   #windclock .speedo text{fill:var(--text);text-anchor:middle;font-weight:850;font-variant-numeric:tabular-nums}
   #windclock .speedo text:last-of-type{fill:var(--muted);font-weight:700}
@@ -619,8 +628,10 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 }
 @media(max-width:950px),(max-height:539px){
   #windclock .sector-speed,#windclock .wisps{display:none}
-  #windclock .compass{font-size:8px}
-  #windclock .breeze{font-size:10px}
+  /* A small dial keeps north and the wind's strength, large. */
+  #windclock .compass:not(.north){display:none}
+  #windclock .compass{font-size:15px}
+  #windclock .breeze{font-size:19px}
 }
 
 /* The key hints show to a new sailor, then get out of the way. A lit key or the pause card brings them back. */

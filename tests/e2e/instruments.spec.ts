@@ -182,7 +182,8 @@ test("short desktop and phone keep the dial and pause menu readable", async ({ p
   await startRiver(page);
   await expect(page.locator("#pause")).toHaveAccessibleName(/^Leg (Pre-start|Start line) Pause sailing$/i);
   await expect(page.locator("#windclock")).toHaveAccessibleName(/kn.*%/);
-  await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "7px");
+  // Dial units: 11 of them are about 15 px on the 180 px dial, the smallest the wind strength may be.
+  await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "11px");
   await page.screenshot({ path: ".artifacts/screens/short-panel.png" });
   await page.locator("#pause").click();
   for (const [width, height] of [[960, 540], [390, 844]]) {

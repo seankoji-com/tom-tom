@@ -241,7 +241,7 @@ export function createWindClock(host: HTMLElement) {
       "text",
       {
         ...font,
-        class: "compass",
+        class: "compass" + (i ? "" : " north") + (i % 2 ? " between" : ""),
         fill: i ? "#cddff2" : "#ff7a66",
         transform: "rotate(" + i * 45 + ") translate(0 -55)",
       },

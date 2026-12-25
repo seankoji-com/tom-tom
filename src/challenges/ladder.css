@@ -25,9 +25,8 @@ body.river-run #race-mode,body.river-run #ghost {display:none}
 .river-bottom .river-button:first-child:not(.secondary){background:var(--gold);color:var(--ink);box-shadow:0 3px var(--ink)}
 .river-card:enabled{border:2px solid var(--blue)}
 .river-card:enabled:hover{background:#b7eaff}
-body.river-run #windclock .windclock-name {border-radius:10px; background:#fbe09b; color:#343823}
 body.river-pop #message {animation:river-pop .48s ease-out}
-@keyframes river-pop {0%{scale:.93} 35%{scale:1.08;background:#fff0a7} 100%{scale:1}}
+@keyframes river-pop {0%{scale:.93} 35%{scale:1.08} 100%{scale:1}}
 @media(prefers-reduced-motion:reduce){body.river-pop #message {animation:none}}
 @media(max-width:640px) {#river-cards {grid-template-columns:1fr} .river-card {padding:6px 10px}
   .river-header h1{font-size:24px}}

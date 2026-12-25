@@ -256,6 +256,8 @@ export function syncHud(
   state: RaceState, best: number | null, { coachLine = "", savedRaces = 0, challenge, practice, debrief }: HudExtras = {},
 ) {
   const { boat } = state;
+  // The sheet gauge already says which way to move the sheet, so the coach's telltale version of it stays off screen.
+  if (/Ease the sheet|Sheet on a touch/.test(coachLine)) coachLine = "";
   const club = state.startMode === "club";
   const lesson = challenge?.lesson;
   const coached = challenge?.coached ? challenge : undefined;

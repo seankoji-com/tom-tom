@@ -29,6 +29,15 @@ export function createTargetArrow(scene: Scene) {
   document.body.append(tag);
   const distance = tag.querySelector("span")!;
   const at = new Vector3();
+  // The boxes the tag must not slide under (the chart, then the steering cue below it on small screens) and the
+  // tag's size, read only when one of them changes, not every frame.
+  const panels = [...document.querySelectorAll("#minimap, #bearing")];
+  let boxes: DOMRect[] = [];
+  let width = 0, height = 0;
+  const measure = () => { boxes = panels.map(panel => panel.getBoundingClientRect()); };
+  const resized = new ResizeObserver(measure);
+  panels.forEach(panel => resized.observe(panel));
+  addEventListener("resize", () => { measure(); width = 0; });
   return {
     group,
     /** Shows the chevron over `target` (sim metres) with its distance from `from`, or hides it for null. */
@@ -45,9 +54,18 @@ export function createTargetArrow(scene: Scene) {
       at.copy(group.position).project(camera);
       tag.hidden = !(at.z > 0 && at.z < 1 && Math.abs(at.x) < 0.94 && Math.abs(at.y) < 0.8);
       if (tag.hidden) return;
-      tag.style.transform = `translate(${((1 + at.x) * innerWidth) / 2}px, ${((1 - at.y) * innerHeight) / 2}px) translate(-50%, -100%)`;
       const text = from ? Math.ceil(Math.hypot(target.x - from.x, target.z - from.z)) + " m" : "";
-      if (distance.textContent !== text) distance.textContent = text;
+      if (distance.textContent !== text) {
+        distance.textContent = text;
+        width = 0;
+      }
+      if (!width) ({ offsetWidth: width, offsetHeight: height } = tag);
+      const x = ((1 + at.x) * innerWidth) / 2;
+      let y = ((1 - at.y) * innerHeight) / 2;
+      for (const box of boxes)
+        if (box.width && x + width / 2 > box.left && x - width / 2 < box.right && y > box.top && y - height < box.bottom)
+          y = box.bottom + height + 4;
+      tag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     },
   };
 }
