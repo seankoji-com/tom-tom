@@ -207,11 +207,68 @@ function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number)
     wrap(loop(y,.103,-.084,.164),bridge,CABIN);
     wrap(bridge,loop(.311,.087,-.02,.155),SMOKED);
     b.fan(bridge,DECK,new Vector3(0,1,0));
-    box(0,.37,.05,.213,.011,.237,COVER);
   } else {
     box(0,.145,aft+.003,.072,.049,.009,teak);
     for (const h of [.132,.145,.158]) box(0,h,aft+.008,.067,.002,.002,rubber);
     box(0,.179,.107,.087,.009,.081,CABIN);
+  }
+}
+
+/** A moulding with sloped ends and sides: its foot from `front` to `aft`, its top drawn in from both. */
+function raked(b: MeshBuilder, low: number, high: number, width: number, front: number, aft: number, rake: number, colour: number) {
+  const ring = (y: number, w: number, z0: number, z1: number) =>
+    [new Vector3(-w, y, z0), new Vector3(w, y, z0), new Vector3(w, y, z1), new Vector3(-w, y, z1)];
+  const foot = ring(low, width, front, aft), head = ring(high, width * 0.86, front + rake, aft - rake * 0.2);
+  const outward = [new Vector3(0, .4, -1), new Vector3(1, .2, 0), new Vector3(0, .2, 1), new Vector3(-1, .2, 0)];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    b.quad(foot[i], foot[j], head[j], head[i], colour, outward[i]);
+  }
+  b.quad(head[0], head[1], head[2], head[3], colour, new Vector3(0, 1, 0));
+}
+
+/**
+ * What breaks up a motor cruiser's high white sides: a boot top, a sheer stripe and a rubbing strake, portlights, fenders
+ * and cleats, a railed swim platform, and the struts and arched canvas over the flybridge.
+ */
+function cruiserDetail(b: MeshBuilder, sheer: (z: number) => number) {
+  const outline: [number, number][] = [[-.5, .004], [-.36, .102], [-.16, .156], [.1, .17], [.36, .153], [.5, .143]];
+  const curve = new CatmullRomCurve3(outline.map(([z, x]) => new Vector3(x, 0, z))).getPoints(20);
+  // A point on the hull's skin at a station, `f` of the way from the chine to the deck, standing `proud` of it.
+  const on = (side: number, k: number, f: number, proud = .0025) => {
+    const { x, z } = curve[k], top = sheer(z);
+    return new Vector3(side * (x * (.86 + .14 * f) + x * .075 * 4 * f * Math.max(0, 1 - f) + proud), -.02 + (top + .02) * f, z * (.96 + .04 * f));
+  };
+  const stripes: [number, number, number, number][] = [
+    [.14, .2, COVER, .003], [.73, .81, COVER, .003], [.93, 1.01, 0x39434b, .007],
+  ];
+  for (const side of [-1, 1]) {
+    const out = new Vector3(side, 0, 0);
+    for (const [from, to, colour, proud] of stripes) {
+      for (let k = 1; k < curve.length; k++) b.quad(on(side, k - 1, from, proud), on(side, k, from, proud), on(side, k, to, proud), on(side, k - 1, to, proud), colour, out);
+    }
+    for (const k of [5, 7, 9]) {
+      const c = on(side, k, .55, .006);
+      const rim = Array.from({ length: 8 }, (_, i) => new Vector3(c.x, c.y + .011 * Math.sin(i * Math.PI / 4), c.z + .022 * Math.cos(i * Math.PI / 4)));
+      b.fan(rim, SMOKED, out);
+    }
+    for (const k of [10, 15]) {
+      const head = on(side, k, .96, .016);
+      b.cylinder(new Vector3(head.x, head.y - .085, head.z), .012, .06, 0xf0f0ea, 6);
+      b.box(new Vector3(head.x, head.y - .012, head.z), new Vector3(.003, .03, .003), 0, 0x8c9499);
+    }
+    // Raked struts to the canopy, and the rail round the swim platform.
+    for (const [from, to] of [[.17, .085], [-.02, .03]]) {
+      const foot = new Vector3(side * .094, .3, from), head = new Vector3(side * .092, .383, to), wide = new Vector3(0, 0, .012);
+      b.quad(foot, head, head.clone().add(wide), foot.clone().add(wide), SPAR, out);
+    }
+    b.box(new Vector3(side * .137, .095, .555), new Vector3(.005, .065, .005), 0, SPAR);
+  }
+  b.box(new Vector3(0, .127, .562), new Vector3(.28, .005, .005), 0, SPAR);
+  const arch = (x: number, z: number) => new Vector3(x, .398 - 1.5 * x * x, z);
+  for (let i = -3; i < 3; i++) {
+    const x = i * .034, next = x + .034;
+    b.quad(arch(x, -.03), arch(x, .13), arch(next, .13), arch(next, -.03), COVER, new Vector3(3 * (x + .017), 1, 0).normalize());
   }
 }
 
@@ -318,23 +375,29 @@ function sloop(study: boolean) {
   return builder.build();
 }
 
-function cruiser(study: boolean) {
+function cruiser(study: boolean, fine: boolean) {
   const builder = new MeshBuilder();
-  const sheer = hull(builder, 0.34, 0.13, study ? .42 : .9, study);
+  const sheer = hull(builder, 0.34, 0.13, study ? .42 : .7, study);
   if (!study) {
-    builder.box(new Vector3(0, sheer(0) + 0.055, -0.02), new Vector3(0.25, 0.11, 0.42), 0, CABIN);
-    builder.box(new Vector3(0, sheer(0) + 0.07, -0.02), new Vector3(0.255, 0.045, 0.36), 0, GLASS);
-    // Flybridge with a canopy.
-    builder.box(new Vector3(0, sheer(0) + 0.14, 0.04), new Vector3(0.2, 0.05, 0.22), 0, CABIN);
-    builder.box(new Vector3(0, sheer(0) + 0.24, 0.05), new Vector3(0.21, 0.012, 0.24), 0, COVER);
+    // Seen from far off: a saloon with its screen raked back, a band of windows, and the flybridge under its canopy.
+    const y = sheer(0);
+    raked(builder, y, y + .04, .128, -.25, .2, .025, CABIN);
+    raked(builder, y + .04, y + .088, .122, -.222, .19, .06, GLASS);
+    raked(builder, y + .088, y + .112, .112, -.175, .215, .012, CABIN);
+    raked(builder, y + .112, y + .165, .082, -.075, .15, .04, CABIN);
+    raked(builder, y + .235, y + .248, .1, -.05, .17, .012, COVER);
   } else {
     deckhouse(builder, true, sheer);
     builder.cylinder(new Vector3(0,.374,.06), .028,.027, CABIN,10,.024);
     builder.cylinder(new Vector3(.072,.374,.12), .003,.144, SPAR,5,.001);
     builder.box(new Vector3(0,.055,.532), new Vector3(.29,.018,.07), 0, DECK);
-  }
-  for (const [x, z] of [[-0.09, -0.05], [0.09, -0.05], [-0.09, 0.15], [0.09, 0.15]]) {
-    builder.box(new Vector3(x, sheer(0) + 0.2, z), new Vector3(0.008, 0.08, 0.008), 0, SPAR);
+    if (fine) cruiserDetail(builder, sheer);
+    else {
+      builder.box(new Vector3(0, .37, .05), new Vector3(.213, .011, .237), 0, COVER);
+      for (const [x, z] of [[-.09, -.05], [.09, -.05], [-.09, .15], [.09, .15]]) {
+        builder.box(new Vector3(x, sheer(0) + .2, z), new Vector3(.008, .08, .008), 0, SPAR);
+      }
+    }
   }
   return builder.build();
 }
@@ -428,7 +491,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
     const boats = all.filter((yacht) => yacht.motor === motor);
     if (!boats.length) continue;
     const colours = boats.map((boat) => new Color(HULLS[boat.hull % HULLS.length]));
-    const near = new InstancedMesh(motor ? cruiser(study) : sloop(study), material, boats.length);
+    const near = new InstancedMesh(motor ? cruiser(study, quality === "high") : sloop(study), material, boats.length);
     near.name = motor ? "yachts-cruisers" : "yachts-sloops";
     colours.forEach((c, k) => near.setColorAt(k, c));
     near.frustumCulled = false;
@@ -436,7 +499,7 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
     group.add(near);
     let far: InstancedMesh | null = null;
     if (study) {
-      far = new InstancedMesh(motor ? cruiser(false) : sloop(false), farMaterial, boats.length);
+      far = new InstancedMesh(motor ? cruiser(false, false) : sloop(false), farMaterial, boats.length);
       far.name = motor ? "yachts-cruisers-far" : "yachts-sloops-far";
       colours.forEach((c, k) => far!.setColorAt(k, c));
       far.count = 0;

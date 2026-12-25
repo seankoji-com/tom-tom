@@ -2,7 +2,7 @@
 import { CylinderGeometry, Group, SphereGeometry, TorusGeometry } from "three";
 import { smoothstep } from "../sabot/dims";
 import { helmsman } from "./helmsman";
-import { band, deck, type Lines, mould, type Plan, pipe, railing, roof, skin, strake, transom, wall, well, windows, Yard } from "./kit";
+import { band, capping, deck, framed, type Lines, mould, type Plan, pipe, railing, rod, roof, skin, transom, wall, well, Yard } from "./kit";
 
 const IVORY = 0xf1efe7, BLUE = 0x173e6d, BOTTOM = 0x5e2020, GRAPHITE = 0x171c21, STEEL = 0xc3ccd2, TEAK = 0xa87747, CREAM = 0xe4dccb;
 
@@ -31,7 +31,10 @@ export function cruiser() {
   deck(gloss, IVORY, lines, 0.36, 1, 0, 0.32);
   well(gloss, IVORY, TEAK, lines, 0.68, 0.985, 0.3, 0.62, matt);
   for (let i = -6; i <= 6; i++) mould(matt, 0x6d4626, [i * 0.15, 0.624, 2.9], [0.012, 0.008, 2.5], 0.003);
-  strake(matt, GRAPHITE, lines, 0.042, 0, 1, -0.04, 0.012);
+  // A bevelled teak capping, and under it a rubbing strake faced with stainless.
+  capping(matt, TEAK, lines, 0.085);
+  band(matt, GRAPHITE, lines, 0.915, 0.97, 0, 1, 0.028);
+  band(metal, STEEL, lines, 0.933, 0.95, 0.01, 0.99, 0.035);
   railing(metal, STEEL, lines, 0.02, 0.5, 7, 0.52);
 
   // Portlights in the topsides.
@@ -51,11 +54,12 @@ export function cruiser() {
   const head = plan(2.14, 0.98, -0.78, 1.52), eave = plan(2.22, 1.06, -0.98, 1.98), top = plan(2.28, 1.02, -0.92, 1.94);
   wall(gloss, IVORY, base, sill);
   wall(gloss, IVORY, sill, head);
-  windows(yard, sill, head, [
+  // Recessed windows in alloy frames: the raked screen forward, then the side lights.
+  for (const [from, to] of [
     [0.012, 0.105], [0.895, 0.988],
     [0.128, 0.225], [0.237, 0.32], [0.332, 0.392],
     [0.775, 0.872], [0.68, 0.763], [0.608, 0.668],
-  ]);
+  ]) framed(yard.glass, metal, 0xdfe4e6, sill, head, from, to);
   wall(gloss, IVORY, head, eave);
   wall(gloss, IVORY, eave, top);
   roof(gloss, IVORY, top, 0.07);
@@ -96,6 +100,11 @@ export function cruiser() {
     }
     const ring = new TorusGeometry(0.19, 0.05, 10, 28).rotateY(Math.PI / 2).translate(side * 1.15, 1.32, 1.9);
     gloss.add(ring, 0xe2541c);
+  }
+  // Navigation lights on the roof edge and the exhausts in the transom.
+  for (const side of [-1, 1]) {
+    mould(gloss, side < 0 ? 0xc1271d : 0x1d9150, [side * 0.99, 2.33, -0.45], [0.06, 0.08, 0.16], 0.014);
+    rod(metal, STEEL, 0.06, [side * 0.7, 0.2, 4.3], [side * 0.7, 0.2, 4.4], 10);
   }
   // Anchor on its roller.
   mould(metal, STEEL, [0, 1.47, -4.42], [0.12, 0.05, 0.34], 0.02);

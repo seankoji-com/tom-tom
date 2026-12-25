@@ -2,21 +2,22 @@
 // Wharf next door, modelled from club photos on the mapped footprints: looking inland from the
 // river, boatshed -> angled launch area -> long rigging platform -> shallow slip -> second
 // platform -> two-storey brick clubhouse with pale grey over-water extension -> Longueville Wharf.
-import { type BufferGeometry, Color, Matrix4, ShapeUtils, Vector2, Vector3 } from "three";
-import { cabinLaunch, dinghy, supportRib } from "../craft/club-fleet";
+import { type BufferGeometry, Matrix4, ShapeUtils, TorusGeometry, Vector2, Vector3 } from "three";
+import { cabinLaunch, dinghy, rigPlan, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
+import {
+  boards, bollard, brickwork, concrete, type Face, glazing, Paint, roundPile, sail, sign, weatherboards,
+} from "./club-fittings";
 import { hash, type EnvironmentData } from "./data";
 
-const BRICK_DARK = 0x5c3629;
+const BRICK_DARK = 0x744536;
 const BRICK_TRIM = 0x4b2c22;
 const BROWN_FRAME = 0x3b2820;
 const ROLLER_BROWN = 0x583a2d;
 const PALE_WEATHERBOARD = 0xb9bec0;
 const SHED_GREY = 0x8e9599;
-const SHED_RIB = 0x70777b;
 const FASCIA_METAL = 0x67635c;
 const FASCIA_RIB = 0x4f4c47;
-const GLASS = 0x232c31;
 const GLASS_TINT = 0x31444e;
 const WHITE = 0xeef0ec;
 const STEEL = 0xb9bfc2;
@@ -24,9 +25,7 @@ const DARK_RAIL = 0x2c3034;
 const DARK_TIMBER = 0x3d362e;
 const DECK = 0x8d877b;
 const GRATING = 0x4d5357;
-const GRATING_WET = 0x3d4347;
 const BOARD_SILVER = 0x969890;
-const SLAT_DARK = 0x827d73;
 const SAFETY_YELLOW = 0xffca18;
 const SAFETY_EDGE = 0xd59d12;
 const CONCRETE = 0x8f8c84;
@@ -42,38 +41,9 @@ const SHED_FLOOR = 1.35;
 /** Height of the low shoreline planked launching platforms above the water. */
 const PLATFORM_Y = 0.38;
 
-/**
- * A racked boat's sail, hanging with some shape in it: full in the middle, twisting at the head, creased along the
- * mast, with its panel seams, battens and window. The spars it hangs on are the dinghy model's (../craft/club-fleet.ts).
- */
-function rigSail(builder: MeshBuilder, place: Matrix4, colours: readonly number[], skiff: boolean, seed: number) {
-  const length = skiff ? 3.55 : 2.45, height = skiff ? 4.9 : 3.65, foot = 0.96, clew = length * 0.6, mastZ = -length * 0.22;
-  const ROWS = 18, COLUMNS = 8;
-  const point = (u: number, up: number) => {
-    const chord = clew * ((1 - up) ** 0.58 * 0.93 + 0.07 * (1 - up * 0.6) + (skiff ? 0.1 * (1 - up) : 0));
-    const belly = 0.2 * chord * Math.sin(Math.PI * u ** 0.7) * (1 - 0.4 * up);
-    const crease = 0.025 * Math.sin(up * 34 + u * 5 + seed) * Math.max(0, 1 - u * 2.6);
-    const twist = 0.3 * u * up * up;
-    return new Vector3(0.17 * u * (1 - up) + belly + crease + twist, foot + (height - 0.62) * up + 0.06 * u * (1 - up), mastZ + 0.03 + chord * u + 0.05 * up)
-      .applyMatrix4(place);
-  };
-  const tone = new Color();
-  for (let row = 0; row < ROWS; row++) {
-    const up = row / ROWS, next = (row + 1) / ROWS;
-    const colour = colours[Math.min(colours.length - 1, Math.floor(up * colours.length))];
-    for (let c = 0; c < COLUMNS; c++) {
-      const u = c / COLUMNS, to = (c + 1) / COLUMNS;
-      tone.setHex(colour).multiplyScalar(0.9 + 0.1 * hash(Math.floor(row / 3), 7));
-      if (row >= 2 && row < 5 && c >= 2 && c < 5) tone.setHex(colour).lerp(new Color(0x7d949c), 0.45);
-      const seam = row % 3 === 2 ? 0.16 : 0.0;
-      const mid = next - seam * (next - up);
-      builder.quad(point(u, up), point(to, up), point(to, mid), point(u, mid), tone);
-      if (seam) builder.quad(point(u, mid), point(to, mid), point(to, next), point(u, next), tone.clone().multiplyScalar(c > 4 && row % 6 === 5 ? 1.7 : 0.62));
-    }
-  }
-}
-
-export function addClub(builder: MeshBuilder, data: EnvironmentData, study = false) {
+/** `fine` adds the small fittings; without it (low quality) the club is built from far fewer triangles. */
+export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true) {
+  const paint = new Paint();
   const { club, wharf } = data.manifest;
 
   // Local frame: u runs along the long side of the footprint (north/inland is +u, river is -u),
@@ -120,7 +90,9 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   };
   const overWater = (u: number, f: number) => groundAt(u, f) < 0.45;
   const pile = (u: number, f: number, top: number, size = 0.34, tone = CONCRETE) => {
-    if (overWater(u, f)) box(u, (top - 1.2) / 2, f, size, top + 1.2, size, tone);
+    if (!overWater(u, f)) return;
+    if (fine) roundPile(builder, at(u, 0, f), size * 0.56, top, tone);
+    else box(u, (top - 1.2) / 2, f, size, top + 1.2, size, tone);
   };
   const frontNormal = at(0, 0, 1).sub(at(0, 0, 0));
   const riverNormal = at(deckSide, 0, 0).sub(at(0, 0, 0));
@@ -150,14 +122,21 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   const extCentre = deckSide * (w / 2 - extLen / 2);
   box(brickCentre, FLOOR + 1.5, 0, brickLen, 3, d, BRICK_DARK);
   box(extCentre, FLOOR + 1.5, 0, extLen, 3, d, PALE_WEATHERBOARD);
-  if (study) {
-    // Subtle horizontal weatherboard ribs on the pale grey over-water extension.
-    for (let i = 0; i < 11; i++) {
-      const y = FLOOR + 0.22 + i * 0.25;
-      box(extCentre, y, frontFace + 0.02, extLen, 0.03, 0.03, SHED_RIB);
-      box(deckSide * (w / 2 + 0.02), y, 0, 0.03, 0.03, d, SHED_RIB);
-    }
+  const upper = FLOOR + 3;
+  // The walls as they are seen: along each, at a height, so far out from the face.
+  const facade: Face = (u, y, o) => at(u, y, frontFace + o);
+  const riverEnd: Face = (f, y, o) => at(deckSide * (w / 2 + o), y, f);
+  const slabFoot = upper - 0.11;
+  if (fine) {
+    const brickFrom = Math.min(-deckSide * (w / 2), -deckSide * (w / 2 - brickLen));
+    brickwork(paint, facade, brickFrom, brickFrom + brickLen, FLOOR, upper, BRICK_DARK, slabFoot, 3);
+    brickwork(paint, (f, y, o) => at(-deckSide * (w / 2 + o), y, f), -d / 2, d / 2, FLOOR, upper, BRICK_DARK, upper + 1, 5);
   }
+  const extFrom = extCentre - extLen / 2;
+  weatherboards(paint, facade, extFrom, extFrom + extLen, FLOOR, upper, PALE_WEATHERBOARD, slabFoot);
+  weatherboards(paint, riverEnd, -d / 2, d / 2, FLOOR, upper, PALE_WEATHERBOARD, upper + 0.6);
+  // White corner boards.
+  for (const u of [extFrom, deckSide * (w / 2)]) box(u, FLOOR + 1.5, frontFace + 0.04, 0.12, 3, 0.08, WHITE);
 
   // Brown roller doors opening directly onto the rigging area (river end and front bay).
   const rigWall = deckSide * (w / 2 + 0.04);
@@ -167,17 +146,17 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
     for (let s = 0; s < 6; s++) {
       box(rigWall + deckSide * 0.06, FLOOR + 0.3 + s * 0.34, f, 0.04, 0.035, 3.34, BRICK_TRIM);
     }
+    box(rigWall + deckSide * 0.06, FLOOR + 2.46, f, 0.14, 0.14, 3.7, FASCIA_METAL);
   }
   // Front-facing brown roller door & brown-framed window band on lower storey.
   box(brickCentre + deckSide * 0.6, FLOOR + 1.22, frontFace + 0.04, 3.2, 2.35, 0.1, BROWN_FRAME);
   box(brickCentre + deckSide * 0.6, FLOOR + 1.2, frontFace + 0.07, 2.95, 2.2, 0.08, ROLLER_BROWN);
-  // Wide river-facing window band on the pale grey weatherboard extension.
-  box(extCentre, FLOOR + 1.85, frontFace + 0.04, extLen - 0.9, 1.55, 0.1, BROWN_FRAME);
-  const extPanes = 4;
-  for (let k = 0; k < extPanes; k++) {
-    const pw = (extLen - 1.3) / extPanes;
-    box(extCentre - (extLen - 1.3) / 2 + pw * (k + 0.5), FLOOR + 1.85, frontFace + 0.08, pw - 0.12, 1.32, 0.08, k === 1 ? GLASS_TINT : GLASS);
-  }
+  // Wide river-facing windows on the weatherboard extension, and one in the brick by the door.
+  glazing(paint, facade, extFrom + 0.45, extFrom + extLen - 0.45, FLOOR + 1.12, FLOOR + 2.5, 4, { seed: 11, fine });
+  const porch = -deckSide * (w / 2 - 1.1);
+  glazing(paint, facade, porch - 0.7, porch + 0.7, FLOOR + 1.05, FLOOR + 2.35, 2, { seed: 23, fine });
+  sign(paint, facade, "SAILING CLUB", extCentre, FLOOR + 0.24, 0.68, 0.07);
+
   // Orange life ring mounted on the front wall.
   const ringPoint = (k: number, r: number) => {
     const a = k * Math.PI / 8;
@@ -203,51 +182,61 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
     box(u, FLOOR + 0.54, frontFace + walkW + 0.02, 0.08, 1.08, 0.08, WHITE);
   }
 
-  // Upper storey balcony slab with dark railings.
-  const upper = FLOOR + 3;
+  // Upper storey balcony slab, its balustrade of uprights under a timber handrail.
   box(0, upper + 0.02, frontFace + balcony / 2 - 0.2, w + 0.4, 0.26, balcony + 0.4, DARK_TIMBER, DECK);
+  box(0, upper - 0.02, frontFace + balcony + 0.01, w + 0.44, 0.2, 0.05, WHITE);
   const railFront = frontFace + balcony - 0.1;
-  for (const height of [0.42, 0.76, 1.1]) box(0, upper + 0.15 + height, railFront, w + 0.3, height > 1 ? 0.07 : 0.035, 0.05, DARK_RAIL);
-  for (let u = -w / 2 - 0.1; u <= w / 2 + 0.11; u += (w + 0.2) / 10) box(u, upper + 0.7, railFront, 0.055, 1.1, 0.055, DARK_RAIL);
+  box(0, upper + 1.26, railFront, w + 0.3, 0.07, 0.12, 0xa06d42);
+  box(0, upper + 0.3, railFront, w + 0.3, 0.035, 0.05, DARK_RAIL);
+  for (let u = -w / 2 - 0.1; u <= w / 2 + 0.11; u += (w + 0.2) / 10) box(u, upper + 0.7, railFront, 0.07, 1.12, 0.07, DARK_RAIL);
+  const balusters = fine ? 120 : 30;
+  for (let i = 0; i <= balusters; i++) {
+    const u = -w / 2 - 0.1 + (w + 0.2) * (i / balusters);
+    paint.quad([at(u, upper + 0.3, railFront), at(u + 0.025, upper + 0.3, railFront), at(u + 0.025, upper + 1.23, railFront), at(u, upper + 1.23, railFront)], DARK_RAIL);
+  }
   for (const side of [-1, 1]) {
     for (const height of [0.42, 0.76, 1.1]) {
       box(side * (w / 2 + 0.12), upper + 0.15 + height, frontFace + balcony / 2 - 0.1, 0.05, height > 1 ? 0.07 : 0.035, balcony, DARK_RAIL);
     }
   }
 
-  // Upper storey: predominantly dark brown brick with wide horizontal brown-framed window band & ribbed metal fascia.
+  // Upper storey: brick with a wide window band onto the balcony, under a ribbed metal fascia.
   const upperDepth = d - 1.0;
   const upperCentre = -0.5;
   box(0, upper + 1.5, upperCentre, w, 3, upperDepth, BRICK_DARK);
-  // Wide horizontal window band facing the balcony (+f).
   const bandW = w - 2.6;
-  box(deckSide * 0.6, upper + 1.52, upperCentre + upperDepth / 2 + 0.04, bandW, 2.15, 0.1, BROWN_FRAME);
-  const topPanes = 8;
-  for (let i = 0; i < topPanes; i++) {
-    const bay = (bandW - 0.4) / topPanes;
-    const u = deckSide * 0.6 + (i - (topPanes - 1) / 2) * bay;
-    const f = upperCentre + upperDepth / 2 + 0.09;
-    box(u, upper + 1.52, f, bay - 0.08, 1.9, 0.06, i % 3 ? GLASS_TINT : GLASS);
-    box(u - bay / 2, upper + 1.52, f + 0.04, 0.07, 2.08, 0.07, BROWN_FRAME);
-  }
-  box(deckSide * 0.6, upper + 2.05, upperCentre + upperDepth / 2 + 0.12, bandW, 0.06, 0.06, BROWN_FRAME);
-
-  // River-end (-u) and inland-end (+u) upper window bands in brown frames.
-  for (const side of [-1, 1]) {
-    const endWall = side * (w / 2 + 0.04);
-    box(endWall, upper + 1.52, upperCentre, 0.1, 1.95, upperDepth * 0.78, BROWN_FRAME);
-    for (let i = 0; i < 4; i++) {
-      const f = upperCentre + (i - 1.5) * upperDepth * 0.18;
-      box(endWall + side * 0.04, upper + 1.52, f, 0.07, 1.72, upperDepth * 0.16, i % 2 ? GLASS_TINT : GLASS);
+  const balconyWall: Face = (u, y, o) => at(u, y, upperCentre + upperDepth / 2 + o);
+  const eaveFoot = upper + 2.99;
+  if (fine) {
+    brickwork(paint, balconyWall, -w / 2, w / 2, upper + 0.15, upper + 3, BRICK_DARK, eaveFoot, 7);
+    for (const side of [-1, 1]) {
+      brickwork(paint, (f, y, o) => at(side * (w / 2 + o), y, f), upperCentre - upperDepth / 2, upperCentre + upperDepth / 2, upper, upper + 3, BRICK_DARK, eaveFoot, side + 9);
     }
   }
+  glazing(paint, balconyWall, deckSide * 0.6 - bandW / 2, deckSide * 0.6 + bandW / 2, upper + 0.4, upper + 2.45, 8, { seed: 31, sill: BROWN_FRAME, fine });
+  // River-end and inland-end windows.
+  for (const side of [-1, 1]) {
+    glazing(paint, (f, y, o) => at(side * (w / 2 + o), y, f), upperCentre - upperDepth * 0.39, upperCentre + upperDepth * 0.39, upper + 0.75, upper + 2.4, 4,
+      { seed: 41 + side, fine });
+  }
 
-  // Deep ribbed metal fascia and roof cap.
+  // Deep ribbed metal fascia and roof cap, its gutter and downpipes.
   box(0, upper + 3.42, upperCentre, w + 0.72, 0.86, upperDepth + 0.72, FASCIA_METAL, ROOF);
   for (let i = 0; i < 5; i++) {
     const y = upper + 3.06 + i * 0.16;
     box(0, y, upperCentre + upperDepth / 2 + 0.37, w + 0.72, 0.026, 0.025, FASCIA_RIB);
     box(deckSide * (w / 2 + 0.37), y, upperCentre, 0.025, 0.026, upperDepth + 0.72, FASCIA_RIB);
+  }
+  box(0, upper + 2.96, upperCentre + upperDepth / 2 + 0.4, w + 0.8, 0.1, 0.12, WHITE);
+  box(0, upper + 3.87, upperCentre + upperDepth / 2 + 0.36, w + 0.78, 0.06, 0.06, WHITE);
+  for (const [u, f, foot, head] of [
+    [-w / 2 + 0.18, upperCentre + upperDepth / 2 + 0.09, upper, upper + 2.95],
+    [w / 2 - 0.18, upperCentre + upperDepth / 2 + 0.09, upper, upper + 2.95],
+    [-w / 2 + 0.18, frontFace + 0.1, FLOOR, upper - 0.15],
+    [w / 2 - 0.18, frontFace + 0.1, FLOOR, upper - 0.15],
+  ]) {
+    builder.cylinder(at(u, foot, f), 0.055, head - foot, 0xd7dbd8, 6);
+    box(u, head - 0.08, f, 0.17, 0.17, 0.15, 0xd7dbd8);
   }
 
   // Shallow curved white balcony canopy on thin supports.
@@ -302,7 +291,8 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   const deckCentre = deckFrom + (deckSide * deckLength) / 2;
   const deckDepth = d * 0.8;
   const deckF = frontFace + 0.9 - deckDepth / 2;
-  box(deckCentre, FLOOR - 0.12, deckF, deckLength, 0.24, deckDepth, DARK_TIMBER, GRATING);
+  box(deckCentre, FLOOR - 0.17, deckF, deckLength, 0.24, deckDepth, DARK_TIMBER);
+  boards(paint, (across, along) => at(deckFrom + deckSide * deckLength * along, FLOOR, deckF + deckDepth * (across - 0.5)), Math.round(deckLength / (fine ? 0.3 : 0.6)), 71);
   for (let u = 1.2; u < deckLength; u += 3.2) {
     for (let f = deckF + deckDepth / 2 - 0.5; f > deckF - deckDepth / 2; f -= 3.2) {
       pile(deckFrom + deckSide * u, f, FLOOR - 0.22, 0.3, DARK_TIMBER);
@@ -323,14 +313,12 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   const joinMidU = (joinU0 + joinU1) / 2;
   const joinSpanU = Math.abs(joinU1 - joinU0);
   const joinF0 = deckFront;
-  builder.quad(
-    at(joinU0, FLOOR, joinF0), at(joinU1, FLOOR, joinF0),
-    at(joinU1, PLATFORM_Y, joinF1), at(joinU0, PLATFORM_Y, joinF1),
-    SLAT_DARK, up,
-  );
-  for (let i = 1; i < 8; i++) {
-    const t = i / 8;
-    box(joinMidU, FLOOR + (PLATFORM_Y - FLOOR) * t + 0.02, joinF0 + (joinF1 - joinF0) * t, joinSpanU, 0.05, 0.08, BOARD_SILVER);
+  const join: (across: number, along: number) => Vector3 = (across, along) =>
+    at(joinU0 + (joinU1 - joinU0) * across, FLOOR + (PLATFORM_Y - FLOOR) * along, joinF0 + (joinF1 - joinF0) * along);
+  boards(paint, join, 12, 61);
+  for (let i = 1; i < 6; i++) {
+    const t = i / 6;
+    box(joinMidU, FLOOR + (PLATFORM_Y - FLOOR) * t + 0.02, joinF0 + (joinF1 - joinF0) * t, joinSpanU, 0.04, 0.05, DARK_TIMBER);
   }
 
   // ============================================================================
@@ -338,18 +326,14 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   //    Looking inland from river (left -> right):
   //    boatshed -> angled launch area -> long rigging platform -> shallow slip -> second platform -> clubhouse
   // ============================================================================
-  const addPlankedPlatform = (fFrom: number, fTo: number, uFrom: number, uTo: number, y: number, slatCount: number) => {
+  const addPlankedPlatform = (fFrom: number, fTo: number, uFrom: number, uTo: number, y: number) => {
     const fMid = (fFrom + fTo) / 2;
     const uMid = (uFrom + uTo) / 2;
     const sf = Math.abs(fTo - fFrom);
     const su = Math.abs(uTo - uFrom);
-    // Low timber substructure + weathered silver-grey deck surface.
-    box(uMid, y - 0.15, fMid, su, 0.28, sf, DARK_TIMBER, BOARD_SILVER);
-    // Darker widely spaced timber slats running across the platform.
-    for (let i = 0; i < slatCount; i++) {
-      const f = fFrom + ((i + 0.5) / slatCount) * (fTo - fFrom);
-      box(uMid, y + 0.006, f, su - 0.14, 0.024, 0.22, SLAT_DARK);
-    }
+    // Low timber substructure under weathered boards laid across it.
+    box(uMid, y - 0.19, fMid, su - 0.04, 0.28, sf - 0.04, DARK_TIMBER);
+    boards(paint, (across, along) => at(uFrom + (uTo - uFrom) * across, y, fFrom + (fTo - fFrom) * along), Math.round(sf / (fine ? 0.3 : 0.6)), Math.round(sf * 10));
     // Corner and mid-span timber fender piles (keep water edge open for launching).
     for (const f of [fFrom + 0.5, fMid, fTo - 0.5]) {
       pile(uFrom + 0.35, f, y - 0.05, 0.26, DARK_TIMBER);
@@ -360,38 +344,29 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // Second low shoreline platform (between clubhouse ramp and shallow launch slip).
   const p2U0 = deckSide * 14.4;
   const p2U1 = deckSide * 8.4;
-  addPlankedPlatform(p2F0, p2F1, p2U0, p2U1, PLATFORM_Y, 10);
+  addPlankedPlatform(p2F0, p2F1, p2U0, p2U1, PLATFORM_Y);
 
   // Diagonal timber fillet joining the second platform smoothly into the launch slip.
   builder.quad(
     at(p2U0, PLATFORM_Y, p2F1), at(p2U1, PLATFORM_Y, p2F1),
     at(p2U1 * 0.72, PLATFORM_Y, p2F1 + 1.4), at(p2U0 * 0.9, PLATFORM_Y - 0.05, p2F1 + 1.4),
-    BOARD_SILVER, up,
+    0x8f8c84, up,
   );
 
-  // Broad shallow launch slip interrupting the two platforms (sloping into water, wet grating + slats).
+  // Broad shallow launch slip interrupting the two platforms: a concrete ramp with a wet, weedy foot.
   const slipUTop = deckSide * 2.2;
   const slipUBot = deckSide * 12.6;
   const slipTopY = 0.52;
   const slipBotY = -0.24;
-  builder.quad(
-    at(slipUTop, slipTopY, slipF0), at(slipUTop, slipTopY, slipF1),
-    at(slipUBot, slipBotY, slipF1), at(slipUBot, slipBotY, slipF0),
-    GRATING_WET, up,
-  );
-  for (let i = 1; i < 12; i++) {
-    const t = i / 12;
-    const u = slipUTop + (slipUBot - slipUTop) * t;
-    const y = slipTopY + (slipBotY - slipTopY) * t + 0.025;
-    box(u, y, (slipF0 + slipF1) / 2, 0.14, 0.04, slipF1 - slipF0 - 0.2, i % 2 ? SLAT_DARK : BOARD_SILVER);
-  }
+  concrete(paint, (across, along) => at(slipUTop + (slipUBot - slipUTop) * along, slipTopY + (slipBotY - slipTopY) * along, slipF0 + (slipF1 - slipF0) * across), 18, 83, fine);
 
   // Long low rigging platform running along the shoreline to the left of the slip.
   const p1U0 = deckSide * 10.2;
   const p1U1 = deckSide * 4.2;
-  addPlankedPlatform(p1F0, p1F1, p1U0, p1U1, PLATFORM_Y + 0.02, 14);
+  addPlankedPlatform(p1F0, p1F1, p1U0, p1U1, PLATFORM_Y + 0.02);
   // Step-up join from the shoreline edge behind the long platform to the bank.
-  box(p1U1 - deckSide * 1.1, PLATFORM_Y + 0.25, (p1F0 + p1F1) / 2, 2.2, 0.5, p1F1 - p1F0, DARK_TIMBER, GRATING);
+  box(p1U1 - deckSide * 1.1, PLATFORM_Y + 0.21, (p1F0 + p1F1) / 2, 2.2, 0.42, p1F1 - p1F0, 0x6e5c46);
+  boards(paint, (across, along) => at(p1U1 - deckSide * 2.2 * (1 - across), PLATFORM_Y + 0.48, p1F0 + (p1F1 - p1F0) * along), Math.round((p1F1 - p1F0) / (fine ? 0.3 : 0.6)), 97);
 
   // Angled sloping launch section meeting the boatshed staging apron.
   const angleU0 = deckSide * 8.2;
@@ -399,10 +374,7 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   const edge = (outer: boolean, t: number) =>
     at(outer ? angleU0 : angleU1, PLATFORM_Y + .02, angleF0)
       .lerp(at(outer ? -4.5 : .8, SHED_FLOOR, bend), t);
-  for (let i = 0; i < 20; i++) {
-    builder.quad(edge(true,i/20),edge(false,i/20),edge(false,(i+1)/20),edge(true,(i+1)/20),
-      i % 2 ? GRATING : SLAT_DARK, up);
-  }
+  concrete(paint, (across, along) => edge(true, along).lerp(edge(false, along), across), 14, 89, fine);
 
   // ============================================================================
   // 4. SEPARATE BOATSHED & CHARCOAL-GREY STAGING AREA (far left along shoreline)
@@ -465,13 +437,9 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // Boatshed body: grey horizontal cladding, dark windows, open end door & smaller personnel door.
   const shedH = 3.1;
   box(shedUMid, SHED_FLOOR + shedH / 2, shedFMid, shedDepth, shedH, shedLen, SHED_GREY);
-  if (study) {
-    for (let i = 0; i < 10; i++) {
-      const y = SHED_FLOOR + 0.24 + i * 0.28;
-      box(shedRiverU + deckSide * 0.02, y, shedFMid, 0.03, 0.03, shedLen, SHED_RIB);
-      box(shedUMid, y, shedF0 - 0.02, shedDepth, 0.03, 0.03, SHED_RIB);
-    }
-  }
+  const shedRiver: Face = (f, y, o) => at(shedRiverU + deckSide * o, y, f);
+  weatherboards(paint, shedRiver, shedF0, shedF1, SHED_FLOOR, SHED_FLOOR + shedH, SHED_GREY);
+  weatherboards(paint, (u, y, o) => at(u, y, shedF0 - o), shedUMid - shedDepth / 2, shedUMid + shedDepth / 2, SHED_FLOOR, SHED_FLOOR + shedH, SHED_GREY);
   // Large open end door facing the angled launch apron (f = shedF0).
   box(shedUMid, SHED_FLOOR + 1.35, shedF0 - 0.04, 3.6, 2.55, 0.1, WHITE);
   box(shedUMid, SHED_FLOOR + 1.3, shedF0 - 0.08, 3.3, 2.4, 0.08, 0x202528);
@@ -479,9 +447,9 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   box(shedRiverU + deckSide * 0.04, SHED_FLOOR + 1.08, shedF0 + 2.1, 0.09, 2.08, 1.05, WHITE);
   box(shedRiverU + deckSide * 0.07, SHED_FLOOR + 1.08, shedF0 + 2.1, 0.07, 1.94, 0.9, 0x4b5154);
   for (const fOff of [4.8, 7.6, 10.6]) {
-    box(shedRiverU + deckSide * 0.04, SHED_FLOOR + 1.82, shedF0 + fOff, 0.09, 1.08, 1.9, WHITE);
-    box(shedRiverU + deckSide * 0.08, SHED_FLOOR + 1.82, shedF0 + fOff, 0.06, 0.9, 1.72, GLASS);
+    glazing(paint, shedRiver, shedF0 + fOff - 0.86, shedF0 + fOff + 0.86, SHED_FLOOR + 1.37, SHED_FLOOR + 2.27, 2, { frame: WHITE, seed: Math.round(fOff * 10), fine });
   }
+  sign(paint, shedRiver, "BOATSHED", shedF0 + 7.6, SHED_FLOOR + 2.48, 0.46, 0.08);
 
   // Pale metal pitched roof on boatshed + two smaller projecting gables along the river elevation.
   const shedEave = SHED_FLOOR + shedH;
@@ -553,19 +521,23 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // 6. STAGED DINGHIES & SKIFFS (8 boats, ../craft/club-fleet.ts)
   // ============================================================================
   type SailKind = "white" | "red" | "blue" | "green" | "striped" | "skiff";
-  const sails: Record<SailKind, readonly number[]> = {
-    white: [0xf4f4ee], red: [0xc8372d], blue: [0x265c99], green: [0x2d7a4f], skiff: [0x262c34], striped: [0x245aa6, 0xf2c929, 0xc8372d],
+  // Cloth and head panel: mostly white dacron, as a club's boats are, each with her own colour aloft.
+  const cloths: Record<SailKind, [number, number]> = {
+    white: [0xecece4, 0xecece4], red: [0xecece4, 0xc8372d], blue: [0xecece4, 0x265c99], green: [0xecece4, 0x2d7a4f],
+    skiff: [0x8d979f, 0x333c46], striped: [0xf0c63a, 0x245aa6],
   };
+  let racked = 0;
   /** Puts a boat down with her bow along +u, turned by `deltaYaw`. */
   const moor = (model: BufferGeometry, u: number, y: number, f: number, deltaYaw: number) => {
     const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2);
     builder.graft(model, place.setPosition(at(u, y, f)));
   };
-  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, sail: SailKind) => {
-    const skiff = sail === "skiff";
-    moor(dinghy([], skiff), u, y, f, deltaYaw);
+  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, kind: SailKind) => {
+    const skiff = kind === "skiff";
+    moor(dinghy([], skiff, fine), u, y, f, deltaYaw);
     const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2).setPosition(at(u, y, f));
-    rigSail(builder, place, sails[sail], skiff, u + f);
+    const number = String(1000 + Math.floor(8000 * hash(++racked, 29)));
+    sail(paint, place, rigPlan(skiff), ...cloths[kind], number, u + f, fine);
   };
 
   // 3 dinghies/skiffs on the clubhouse rigging deck
@@ -584,19 +556,51 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // 7. SAFETY RIBS (3) & WHITE CABIN LAUNCH (1) MOORED OFF THE PLATFORMS
   // ============================================================================
   const addRib = (u: number, f: number, deltaYaw: number, tubeColour: number, withConsole: boolean) =>
-    moor(supportRib(tubeColour, withConsole).scale(0.94, 0.8, 1), u, -0.04, f, deltaYaw);
+    moor(supportRib(tubeColour, withConsole, fine), u, 0, f, deltaYaw);
 
-  // Larger console RIB (navy) moored off the second shoreline platform.
-  addRib(p2U0 + deckSide * 1.8, p2F0 + 3.6, 1.54, 0x1b3252, true);
-  // Bright blue compact RIB moored off the long rigging platform.
-  addRib(p1U0 + deckSide * 1.7, p1F0 + 4.4, 1.52, 0x55646f, false);
-  // Red compact RIB moored off the outer edge near the boatshed staging apron.
-  addRib(apronU0 + deckSide * 2.1, shedF0 + 6.0, 1.6, 0x8c3b34, false);
+  // Larger console RIB moored off the second shoreline platform.
+  addRib(p2U0 + deckSide * 1.8, p2F0 + 3.6, 1.54, 0x6d7880, true);
+  // Compact RIB moored off the long rigging platform.
+  addRib(p1U0 + deckSide * 1.7, p1F0 + 4.4, 1.52, 0x8b949b, false);
+  // Another moored off the outer edge near the boatshed staging apron.
+  addRib(apronU0 + deckSide * 2.1, shedF0 + 6.0, 1.6, 0x7c868e, false);
 
   // Occasional white cabin launch moored off the outer end of the clubhouse deck.
   const launchU = deckEnd + deckSide * 2.6;
   const launchF = deckF - 1.2;
-  moor(cabinLaunch(), launchU, 0, launchF, 0.05 + Math.PI / 2);
+  moor(cabinLaunch(fine), launchU, 0, launchF, 0.05 + Math.PI / 2);
+
+  // Deck gear: bollards at the water's edges, lines from them to the boats, coiled rope and the wash-down hose.
+  const line = (a: Vector3, c: Vector3) => paint.line(0xd8d0ba, 0.016, [a, a.clone().lerp(c, 0.5).setY(Math.min(a.y, c.y) - 0.04), c], 8);
+  for (const [edge, centre, reach] of [[p2U0, p2F0 + 3.6, 1.7], [p1U0, p1F0 + 4.4, 1.45], [apronU0, shedF0 + 6, 1.45]] as const) {
+    const y = edge === apronU0 ? SHED_FLOOR : PLATFORM_Y + 0.01;
+    for (const end of [-1, 1]) {
+      const foot = at(edge - deckSide * 0.22, y, centre + end * reach);
+      bollard(builder, foot);
+      line(foot.clone().setY(y + 0.24), at(edge + deckSide * 0.85, 0.42, centre + end * (reach - 0.1)));
+    }
+  }
+  for (const end of [-1, 1]) {
+    const foot = at(deckEnd - deckSide * 0.3, FLOOR, launchF + end * 1.9);
+    bollard(builder, foot);
+    line(foot.clone().setY(FLOOR + 0.24), at(launchU - deckSide * 0.9, 0.62, launchF + end * 2.3));
+  }
+  if (fine) {
+    const rope = 0xcdbd93;
+    paint.coil(rope, at(p2U0 - deckSide * 0.75, PLATFORM_Y, p2F0 + 1.2), 0.24);
+    paint.coil(rope, at(p1U0 - deckSide * 0.7, PLATFORM_Y + 0.02, p1F1 - 1.1), 0.26);
+    paint.coil(0x2f5f96, at(deckFrom + deckSide * 8.2, FLOOR, deckF - 2.6), 0.22);
+    // A hose off its reel by the roller door, snaking down the deck.
+    const reel = (u: number, y: number, f: number) => at(deckFrom + deckSide * u, FLOOR + y, deckF + f);
+    box(deckFrom + deckSide * 0.35, FLOOR + 0.3, deckF + 1.4, 0.3, 0.6, 0.42, DARK_RAIL);
+    paint.coil(0x2e8b57, reel(0.35, 0.6, 1.4), 0.2);
+    paint.line(0x2e8b57, 0.022, [reel(0.4, 0.55, 1.6), reel(0.8, 0.05, 2), reel(1.9, 0.035, 1.5), reel(2.8, 0.035, 2.3), reel(3.9, 0.035, 1.9), reel(4.5, 0.035, 2.4)], 30);
+    bollard(builder, reel(4.6, 0, 2.4));
+    // Tyres hung as fenders along the rigging deck.
+    for (let u = 1.4; u < deckLength; u += 2.4) {
+      paint.shape(new TorusGeometry(0.2, 0.075, 5, 12), 0x15181a, new Matrix4().makeRotationY(bearing(deckF)).setPosition(at(deckFrom + deckSide * u, FLOOR - 0.42, deckF + deckDepth / 2 + 0.1)));
+    }
+  }
 
   // ============================================================================
   // North Shore Rowing Club across the intervening beach. Approximate
@@ -677,4 +681,5 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   builder.quad(a2, b2, b1, a1, TILE, up);
   builder.tri(shedAt(-3.45, eave, -1.65), shedAt(-3.45, ridge - 0.15, 0), shedAt(-3.45, eave, 1.65), CREAM);
   builder.tri(shedAt(3.45, eave, -1.65), shedAt(3.45, ridge - 0.15, 0), shedAt(3.45, eave, 1.65), CREAM);
+  paint.graftInto(builder);
 }

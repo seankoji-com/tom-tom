@@ -2,7 +2,7 @@
 import { Group, SphereGeometry, TorusGeometry } from "three";
 import { smoothstep } from "../sabot/dims";
 import { helmsman } from "./helmsman";
-import { band, deck, type Lines, mould, pipe, type Point, sheet, skin, strake, transom, well, Yard } from "./kit";
+import { band, capping, deck, fender, type Lines, mould, outboard, pipe, type Point, rod, rods, sheet, skin, transom, well, Yard } from "./kit";
 
 const WHITE = 0xf3f4f1, RED = 0xa80a12, NAVY = 0x122a44, GRAPHITE = 0x14181d, STEEL = 0xc3ccd2, CREAM = 0xe9e3d3, TAN = 0xa9713f;
 
@@ -18,19 +18,6 @@ export const SPEEDBOAT: Lines = {
 };
 
 const FLOOR = 0.24;
-
-function outboard(yard: Yard, x: number) {
-  const { gloss, matt, metal } = yard;
-  mould(gloss, 0x20262c, [x, 0.98, 3.62], [0.42, 0.44, 0.62], 0.13, -0.1);
-  mould(gloss, 0x2d353d, [x, 1.16, 3.59], [0.37, 0.16, 0.56], 0.075, -0.1);
-  mould(gloss, WHITE, [x, 0.92, 3.64], [0.43, 0.035, 0.56], 0.012, -0.1);
-  mould(matt, GRAPHITE, [x, 0.55, 3.62], [0.2, 0.6, 0.3], 0.07, -0.1);
-  mould(matt, GRAPHITE, [x, 0.66, 3.36], [0.27, 0.36, 0.16], 0.03);
-  mould(matt, GRAPHITE, [x, 0.14, 3.68], [0.075, 0.6, 0.27], 0.03, -0.1);
-  gloss.add(new SphereGeometry(1, 14, 10).scale(0.07, 0.07, 0.27).translate(x, -0.12, 3.7), GRAPHITE);
-  mould(matt, GRAPHITE, [x, 0.12, 3.8], [0.3, 0.02, 0.4], 0.008);
-  pipe(metal, STEEL, 0.014, [x - 0.08, 0.8, 3.32], [x - 0.08, 0.6, 3.42]);
-}
 
 /** A bucket seat facing forward, its cushion at `y`. */
 function seat(yard: Yard, x: number, y: number, z: number, width = 0.5) {
@@ -71,7 +58,10 @@ export function speedboat() {
   deck(gloss, WHITE, lines, 0, 0.4, 0.13);
   deck(gloss, WHITE, lines, 0.4, 1, 0, 0.17);
   well(gloss, CREAM, TAN, lines, 0.4, 0.985, 0.17, FLOOR, matt);
-  strake(matt, GRAPHITE, lines, 0.032, 0, 1, -0.02, 0.012);
+  // A bevelled gunwale, and under it a rubbing strake faced with stainless.
+  capping(gloss, WHITE, lines, 0.07);
+  band(matt, GRAPHITE, lines, 0.915, 0.975, 0, 1, 0.024);
+  band(metal, STEEL, lines, 0.937, 0.953, 0.01, 0.99, 0.03);
   // Caulked deck planking on the sole.
   for (let i = -5; i <= 5; i++) mould(matt, 0x6d4626, [i * 0.135, FLOOR + 0.004, 1.1], [0.012, 0.008, 3.5], 0.003);
 
@@ -125,8 +115,22 @@ export function speedboat() {
   mould(matt, CREAM, [0, 0.8, 2.78], [1.6, 0.16, 0.72], 0.07);
   for (const x of [-0.4, 0, 0.4]) mould(matt, 0xcfc7b4, [x, 0.882, 2.78], [0.012, 0.008, 0.66], 0.003);
 
-  outboard(yard, -0.36);
-  outboard(yard, 0.36);
+  // Twin outboards on the transom, with teak swim steps either side of them.
+  for (const side of [-1, 1]) {
+    outboard(gloss, metal, side * 0.34, 0.74, 3.3, 1.12, 0x262d34, RED);
+    mould(gloss, WHITE, [side * 0.82, 0.3, 3.46], [0.42, 0.07, 0.36], 0.025);
+    mould(matt, TAN, [side * 0.82, 0.34, 3.46], [0.36, 0.012, 0.3], 0.005);
+    rods(metal, STEEL, 0.013, [[side * 0.98, 0.36, 3.34], [side * 0.98, 0.62, 3.42], [side * 0.7, 0.62, 3.42], [side * 0.7, 0.36, 3.34]], 5);
+    // Grab rails along the cockpit, a fender stowed inboard and the navigation light on the bow.
+    rods(metal, STEEL, 0.015, [[side * 0.98, 0.8, 1.9], [side * 0.96, 0.9, 2.02], [side * 0.95, 0.9, 2.6], [side * 0.97, 0.79, 2.72]], 6);
+    fender(matt, 0xf4f4f0, [side * 0.9, 0.72, 1.2], [side * 0.82, 0.45, 1.2], 0.07, 0.3);
+    mould(gloss, side < 0 ? 0xc1271d : 0x1d9150, [side * 0.16, 1.11, -3.06], [0.06, 0.05, 0.11], 0.012);
+    // Vents let into the topsides aft.
+    for (let i = 0; i < 4; i++) {
+      const [x, y, z] = skin(lines, side, 0.77 + i * 0.022, 0.8);
+      rod(matt, GRAPHITE, 0.012, [x + side * 0.012, y - 0.05, z + 0.03], [x + side * 0.012, y + 0.05, z - 0.03], 5);
+    }
+  }
   // Wakeboard arch.
   pipe(metal, STEEL, 0.034, [-0.97, 0.78, 1.55], [-0.93, 1.35, 1.42], [-0.72, 1.86, 1.24], [0, 1.95, 1.2], [0.72, 1.86, 1.24], [0.93, 1.35, 1.42], [0.97, 0.78, 1.55]);
   for (const side of [-1, 1]) pipe(metal, STEEL, 0.022, [side * 0.97, 0.78, 1.0], [side * 0.95, 1.2, 1.2], [side * 0.88, 1.52, 1.35]);

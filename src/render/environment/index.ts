@@ -41,7 +41,7 @@ export function buildEnvironment(data: EnvironmentData, quality: Quality, lighti
   // Jetties, the clubhouse and the wharf share one mesh: small parts, one draw call.
   const builder = new MeshBuilder();
   addJetties(builder, data, quality);
-  addClub(builder, data);
+  addClub(builder, data, quality === "high");
   const waterfront = new Mesh(builder.build(), sceneryMaterial({ doubleSided: true }));
   waterfront.name = "waterfront";
   waterfront.frustumCulled = false;
@@ -90,7 +90,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
     ? surfaceMaterial(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), "timber")
     : sceneryMaterial({ doubleSided: true });
   const clubBuilder = new MeshBuilder();
-  addClub(clubBuilder, data, riverStudy);
+  addClub(clubBuilder, data, quality === "high");
   const clubGeom = clubBuilder.build();
   clubGeom.computeBoundingSphere();
   const clubMesh = new Mesh(clubGeom, waterfrontMat);
