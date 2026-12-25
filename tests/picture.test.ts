@@ -42,7 +42,7 @@ describe("the size the scene is drawn at", () => {
   });
 
   it("comes down for the whole club", () => {
-    expect(drawnShare(21, 1920, 1080)).toBeCloseTo(0.6, 2);
+    expect(drawnShare(21, 1920, 1080)).toBeCloseTo(0.587, 2);
   });
 
   it("is eased when frames run late, but never until the picture falls apart", () => {

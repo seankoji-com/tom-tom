@@ -161,10 +161,13 @@ function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number)
       rail(tip,top,steel);
       tip = top;
     }
-    const roller = new Vector3(0,sheer(-.48),-.5);
-    const bend = new Vector3(0,.036,-.709);
-    rail(roller,bend,0xc9b08a);
-    rail(bend,new Vector3(0,.011,-.9),0xc9b08a);
+    // The mooring line hangs slack off the roller and goes under well short of its buoy.
+    let slack = new Vector3(0,sheer(-.48),-.5);
+    for (let i = 1; i <= 8; i++) {
+      const t = i / 8, next = new Vector3(0,(sheer(-.48)+.02)*(1-t)**2.4-.02,-.5-.2*t**.8);
+      rail(slack,next,0xa8946f);
+      slack = next;
+    }
   }
 
   // Raised hatch, teak runners and handholds along the cabin roof.
