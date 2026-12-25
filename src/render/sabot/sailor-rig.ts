@@ -63,6 +63,9 @@ export interface SailorState {
 
 const SIDES = ["_l", "_r"] as const;
 const X = new Vector3(1, 0, 0);
+const Z = new Vector3(0, 0, 1);
+/** How far the collarbones slope down from square, radians. */
+const SHOULDER_DROP = 0.09;
 const Y = new Vector3(0, 1, 0);
 const WRIST_LIMIT = 0.95;
 /** Furthest and nearest the steering hand holds the extension from its hinge: a short grip shows past the hand. */
@@ -90,7 +93,7 @@ const SHOULDER_CLEAR = 0.17;
 /** Height of the hiking strap above the cockpit floor at the sailor's feet. */
 export const STRAP_ABOVE_FLOOR = 0.085;
 /** How far to the sailor's side of the strap the ankles stay, so the webbing crosses the instep. */
-const STRAP_CLEAR = 0.045;
+const STRAP_CLEAR = 0.06;
 /**
  * Furthest forward a lone helm's feet go, taken midway between them: the mainsheet's coil lies against the thwart
  * forward of this (./hull.ts SHEET_TAIL).
@@ -320,6 +323,12 @@ export class SailorRig {
     }
   }
 
+  /** A point given in a foot joint's frame, in the boat's frame as last drawn: for the strap laid over the boot. */
+  onFoot(i: number, local: Vector3, out: Vector3) {
+    const tip = this.legs[i].tip;
+    return out.copy(local).applyQuaternion(this.q[tip]).add(this.p[tip]);
+  }
+
   private joint(name: string) {
     return this.index.get(name)!;
   }
@@ -422,14 +431,16 @@ export class SailorRig {
     const side = seat.side;
     const duck = this.duck;
     const swim = this.swim;
-    const breath = 0.012 * Math.sin(time * 1.75 + this.phase);
+    const breath = 0.02 * Math.sin(time * 1.75 + this.phase);
+    // Never quite still: small shifts to stay balanced, two slow waves that do not repeat together.
+    const balance = 0.022 * Math.sin(time * 0.93 + this.phase * 2.1) + 0.012 * Math.sin(time * 2.31 + this.phase);
     const cross = glare(boat, this.tick);
     const turn = seat.facing * (1 - 0.3 * duck);
     const crossing = cockpit.crossing ?? HELM_CROSSING;
     const leanForward = lerp(seat.leanForward, crossing.pitch, duck) + breath + tuck;
     // A gust lays her over, and the sailor leans out against it at once, more than the seat alone asks.
     const gust = smoothstep(4, 16, Math.abs(boat.heel)) * seat.seat * (1 - this.swim);
-    const leanOut = (seat.leanOut + 0.09 * gust) * (1 - duck);
+    const leanOut = (seat.leanOut + 0.09 * gust + balance * seat.seat * (1 - this.swim)) * (1 - duck);
     facing.set(-side * Math.sin(turn), 0, -Math.cos(turn));
     if (cross) {
       const delta = cross.bearing + side * turn;
@@ -614,8 +625,10 @@ export class SailorRig {
     const arm = this.arms[i];
     const shoulder = this.p[arm.root];
     this.clearOfShoulder(handTarget, shoulder, SHOULDER_CLEAR);
-    // Elbow down, out and a little back.
-    pole.copy(up).multiplyScalar(-0.7).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45);
+    // Elbow down by the ribs, a little out and back: further back for the hand drawing in the sheet than for the
+    // one on the tiller, which would otherwise wing out behind.
+    const steering = this.crew ? 0 : i === 1 ? this.swap : 1 - this.swap;
+    pole.copy(up).multiplyScalar(-0.8).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45 + 0.3 * steering);
     // The crew folds forward over the thwart with its hands on its knees: its elbows go out, not down onto it.
     if (this.crew) pole.copy(left).multiplyScalar(sign).addScaledVector(chestForward, -0.5).addScaledVector(Y, 0.15);
     this.swingElbow(i, shoulder, handTarget, step);
@@ -658,17 +671,27 @@ export class SailorRig {
   }
 
   /**
+   * Places a collarbone, let down from the chest's square shoulders as a relaxed child's are, and lifting a little
+   * with each breath.
+   */
+  private shoulder(i: number) {
+    const chest = this.joint("chest");
+    const drop = SHOULDER_DROP - 0.025 * Math.sin((this.tick / TICK_RATE) * 1.75 + this.phase);
+    q1.setFromAxisAngle(Z, i === 0 ? -drop : drop).premultiply(this.q[chest]);
+    return this.place("clavicle" + SIDES[i], q1);
+  }
+
+  /**
    * The crew's arms: one hand works the mainsheet and the other braces on a knee. Both hold the boat when the
    * sailor is in the water.
    */
   private poseCrewArms(step: number, cockpit: Cockpit, lee: number, stroke: number, block: Vector3) {
     const hips = this.p[this.joint("pelvis")];
-    const chest = this.joint("chest");
     const swim = this.swim;
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? 1 : -1;
       const arm = this.arms[i];
-      const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
+      const clavicle = this.shoulder(i);
       this.p[arm.root].copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
       handTarget.copy(hips).addScaledVector(facing, 0.27).addScaledVector(left, sign * 0.115).addScaledVector(Y, 0.15);
       if (i === 0) handTarget.addScaledVector(facing, -0.11 * stroke).addScaledVector(Y, 0.08 + 0.06 * stroke);
@@ -700,13 +723,12 @@ export class SailorRig {
     if (cockpit.follows !== undefined) stroke = 0;
     tillerTipNow.copy(tillerTip);
     const hips = this.p[this.joint("pelvis")];
-    const chest = this.joint("chest");
     const duck = this.duck;
     const swim = this.swim;
     const inboard = -seat.side * seat.seat;
     tillerGrip.copy(hips)
-      .addScaledVector(Y, 0.25 - 0.1 * (1 - seat.seat) - 0.08 * duck)
-      .addScaledVector(v1.set(inboard, 0, 0), 0.25);
+      .addScaledVector(Y, 0.22 - 0.07 * (1 - seat.seat) - 0.06 * duck)
+      .addScaledVector(v1.set(inboard, 0, 0), 0.31);
     tillerGrip.z += 0.1 + 0.16 * (1 - seat.seat);
     v1.copy(tillerGrip).sub(tillerTip);
     const span = v1.length();
@@ -729,7 +751,7 @@ export class SailorRig {
     const toRight = smoothstep(0.42, 0.58, this.swap);
     for (let i = 0; i < 2; i++) {
       const arm = this.arms[i];
-      const clavicle = this.place("clavicle" + SIDES[i], this.q[chest]);
+      const clavicle = this.shoulder(i);
       const shoulder = this.p[arm.root];
       shoulder.copy(this.offset[arm.root]).applyQuaternion(this.q[clavicle]).add(this.p[clavicle]);
       if (i === 0 ? toRight < 1 : toRight > 0) {
@@ -1138,7 +1160,7 @@ export class SailorRig {
         // Seated on the side: feet on the floor in front, toward the middle of the boat.
         v1.copy(hips).addScaledVector(facing, 0.4).addScaledVector(pelvisLeft, sign * 0.1);
         // Toes under the strap: the ankles just to the sailor's side of it, the toes reaching across.
-        v1.x = side * (STRAP_CLEAR + 0.015);
+        v1.x = side * (STRAP_CLEAR + 0.005);
         v1.y = floor;
         footTarget.lerp(v1, settled);
         pole.copy(Y).addScaledVector(facing, lerp(1.4, 0.35, settled)).addScaledVector(pelvisLeft, sign * 0.5 * (1 - settled));

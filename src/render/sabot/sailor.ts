@@ -16,6 +16,7 @@ import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
 import { glare, HELM_CROSSING, HIP_ABOVE_SEAT, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
 import { Sway, type DeckMotion } from "./sailor-sway";
+import { INSTEP, type Strap } from "./strap";
 
 export type { SailorKit } from "./sailor-asset";
 
@@ -26,6 +27,8 @@ export type { SailorKit } from "./sailor-asset";
 export const TOBY_KIT: SailorKit = {
   jacket: 0xb00d16, straps: 0x0c0c0e, cap: 0x6a7078, sleeves: 0x14213f, cuffs: 0xd95a08, shorts: 0x151b29,
 };
+
+const instep = new Vector3();
 
 /** Where the rigged model is fetched from; null keeps every boat on the procedural stand-in. */
 export const sailorModel: { url: string | null } = { url: import.meta.env.BASE_URL + "sailor.glb" };
@@ -263,6 +266,13 @@ export class Sailor {
       if (at && aboard) out[from + i].set(at.x, at.y - (i ? 0.05 : 0.09), at.z, i ? 0.1 : 0.19);
       else out[from + i].set(0, 0, 0, 0);
     }
+  }
+
+  /** Lets the hiking strap know where the tops of this sailor's boots are, as last drawn. */
+  pressStrap(strap: Strap) {
+    const rig = this.rigged?.rig;
+    if (!rig) return;
+    for (let i = 0; i < 2; i++) for (const point of INSTEP) strap.press(rig.onFoot(i, point, instep));
   }
 
   /** True once the rigged model is the one being drawn. */
