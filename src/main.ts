@@ -64,7 +64,7 @@ import { createCruise } from "./cruise";
  * Share of the screen's width and height the scene is drawn at on high quality, before it is sharpened up to size: a
  * little less with the whole club on the water, whose boats and sailors cost far more to draw than the river they hide.
  */
-const drawnShare = (boats: number) => boats > 9 ? 0.66 : 0.72;
+const drawnShare = (boats: number) => boats > 9 ? 0.62 : 0.72;
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 

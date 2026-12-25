@@ -748,7 +748,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         strap.lay();
       }
       // A rival far off goes without the cockpit's shadows and non-skid: none of that shows at a few dozen pixels.
-      hullShell.material = dist > 9 ? painted : hullPaint;
+      hullShell.material = dist > 6.5 ? painted : hullPaint;
       sailor.setFar(dist > FAR_SAILOR);
       crew?.setFar(dist > FAR_SAILOR);
       hullMetal.visible = showMid;
