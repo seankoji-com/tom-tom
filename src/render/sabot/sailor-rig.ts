@@ -628,7 +628,7 @@ export class SailorRig {
     // Elbow down by the ribs, a little out and back: further back for the hand drawing in the sheet than for the
     // one on the tiller, which would otherwise wing out behind.
     const steering = this.crew ? 0 : i === 1 ? this.swap : 1 - this.swap;
-    pole.copy(up).multiplyScalar(-0.8).addScaledVector(left, sign * 0.55).addScaledVector(chestForward, -0.45 + 0.3 * steering);
+    pole.copy(up).multiplyScalar(-0.8 + 0.35 * this.duck).addScaledVector(left, sign * (0.55 + 0.45 * this.duck)).addScaledVector(chestForward, -0.45 + 0.3 * steering);
     // The crew folds forward over the thwart with its hands on its knees: its elbows go out, not down onto it.
     if (this.crew) pole.copy(left).multiplyScalar(sign).addScaledVector(chestForward, -0.5).addScaledVector(Y, 0.15);
     this.swingElbow(i, shoulder, handTarget, step);
@@ -730,6 +730,8 @@ export class SailorRig {
       .addScaledVector(Y, 0.22 - 0.07 * (1 - seat.seat) - 0.06 * duck)
       .addScaledVector(v1.set(inboard, 0, 0), 0.31);
     tillerGrip.z += 0.1 + 0.16 * (1 - seat.seat);
+    // Crossing under the boom the extension is held out toward the tiller, or it would lie along the forearm to the chest.
+    tillerGrip.lerp(tillerTip, 0.26 * duck);
     v1.copy(tillerGrip).sub(tillerTip);
     const span = v1.length();
     if (span > HOLD_FAR) tillerGrip.copy(tillerTip).addScaledVector(v1, HOLD_FAR / span);
@@ -738,8 +740,9 @@ export class SailorRig {
     }
 
     sheetHold.copy(hips)
-      .addScaledVector(facing, 0.27 + 0.04 * boat.sheetLoad - 0.12 * stroke)
-      .addScaledVector(Y, 0.27 + 0.05 * stroke - 0.16 * Math.max(duck, 1 - seat.seat));
+      // Ducking, over the knees and ahead of them, so the rope runs clear of the legs.
+      .addScaledVector(facing, 0.27 + 0.04 * boat.sheetLoad - 0.12 * stroke + 0.09 * duck)
+      .addScaledVector(Y, 0.27 + 0.05 * stroke - 0.16 * (1 - seat.seat) * (1 - duck) - 0.02 * duck);
     sheetHold.z -= 0.13 * seat.seat;
     sheetAxis.copy(sheetBlock).sub(sheetHold).normalize();
     // Under load the sheet pulls the hand toward its block.

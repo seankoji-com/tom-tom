@@ -210,6 +210,7 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
         attribute vec2 corner; attribute vec3 mask; attribute vec4 tile; varying vec3 vMask;
       #else
         attribute float bush;
+        float turning = 0.0; vec3 turned = vec3(0.0);
       #endif
       varying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n` +
       shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>
@@ -219,6 +220,9 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       #endif
     `).replace("#include <project_vertex>", `
       vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
+      #ifndef CLUMPS
+        if (turning > .5) mvPosition = vec4(turned, 1.0);
+      #endif
       #ifdef CLUMPS
         mvPosition.xyz += vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * (corner.x * length(instanceMatrix[0].xyz))
           + vec3(0.0, corner.y * length(instanceMatrix[1].xyz), 0.0);
@@ -235,13 +239,24 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       #endif
       // The card's own left-to-right, mirrored cards included.
       vec3 across = normalize(instanceMatrix[0].xyz);
+      #ifndef CLUMPS
+        // The one card inside a near tree's crown turns about its trunk to face the eye, so no two are seen to cross.
+        turning = step(1.5, length(instanceMatrix[2].xyz));
+        if (turning > .5) {
+          vec3 eye = normalize(vec3(cameraPosition.x - instanceMatrix[3].x, 0.0, cameraPosition.z - instanceMatrix[3].z) + vec3(1e-4));
+          // Mirrored pictures stay mirrored.
+          across = vec3(eye.z, 0.0, -eye.x) * (determinant(mat3(instanceMatrix)) < 0.0 ? -1.0 : 1.0);
+          world = instanceMatrix[3].xyz + across * position.x * length(instanceMatrix[0].xyz) + vec3(0.0, position.y * length(instanceMatrix[1].xyz), 0.0);
+          turned = world;
+        }
+      #endif
       vec3 toCamera = cameraPosition - world;
       vec3 level = normalize(vec3(toCamera.x, 0.0, toCamera.z) + vec3(1e-4));
       vec3 front = normalize(cross(across, vec3(0.0, 1.0, 0.0)));
       // A card near edge-on fades below the alpha test anyway (below): fold it away before it costs a single pixel.
       vec3 away = cameraPosition - instanceMatrix[3].xyz;
       #ifndef CLUMPS
-      if (abs(dot(front.xz, normalize(away.xz + vec2(1e-4)))) < .32) transformed = vec3(0.0);
+      if (turning < .5 && abs(dot(front.xz, normalize(away.xz + vec2(1e-4)))) < .32) transformed = vec3(0.0);
       #endif
       vec3 deep = normalize(instanceMatrix[2].xyz);
       crownNormal = mat3(viewMatrix) * normalize(across * spot.x * 1.9 + deep * position.z * 2.6
@@ -582,13 +597,19 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     } else {
       sectors = [members];
     }
+    /** Whether a tree is near enough for a crown of leaf clusters, round one card. */
+    const crowned = (x: number, z: number) => {
+      const away = Math.hypot(x, z);
+      return !!onWater && (tile < 4 || tile === 5) && (away < 200 || (away < 300 && onWater(x, z)));
+    };
     sectors.forEach((sector, sIdx) => {
       let cardCount = 0;
       if (cards) {
         for (const k of sector) {
           const o = k * stride;
-          const far = riverStudy && quality === "high" && Math.hypot(view.getInt16(o, true) * 0.1, view.getInt16(o + 2, true) * 0.1) > ONE_CARD;
-          cardCount += far ? 1 : 2;
+          const cx = view.getInt16(o, true) * 0.1, cz = view.getInt16(o + 2, true) * 0.1;
+          const far = riverStudy && quality === "high" && Math.hypot(cx, cz) > ONE_CARD;
+          cardCount += far || crowned(cx, cz) ? 1 : 2;
         }
       }
       const mesh = new InstancedMesh(geometry, cards ? (tile >= 4 ? narrow : foliage) : material, cards ? cardCount : sector.length);
@@ -619,7 +640,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           const warm = tile === 3 ? .4 : tile === 5 ? .7 + .3 * hash(k, 37) : hash(k, 37);
           colour.setRGB(gain * (.84 + .24 * warm), gain * (.94 + .04 * warm), gain * (1.1 - .32 * warm));
           // A single far card turns to face the course, where it is looked at from.
-          const planes = riverStudy && quality === "high" && dist > ONE_CARD ? 1 : 2;
+          const inCrown = crowned(x, z);
+          const planes = inCrown || (riverStudy && quality === "high" && dist > ONE_CARD) ? 1 : 2;
           // The narrow accents keep their pictures' proportions from the course, where a random turn would pinch them.
           const faced = planes === 1 || (tile >= 4 && quality === "high");
           const first = faced ? Math.atan2(-x, z) : tone * Math.PI;
@@ -628,7 +650,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           const reach = Math.abs(wide) * .18, ex = Math.cos(first) * reach, ez = Math.sin(first) * reach;
           const footing = Math.min(data.ground(x, z), data.ground(x + ex, z + ez), data.ground(x - ex, z - ez));
           position.y = footing - .15 - size * (SINK[tile] + .03 * hash(k, 36));
-          if (onWater && (tile < 4 || tile === 5) && (dist < 200 || (dist < 300 && onWater(x, z)))) {
+          if (inCrown) {
             turn.setFromAxisAngle(up, tone * Math.PI * 2);
             const span = Math.abs(wide);
             close[tile === 5 ? "oak" : "broad"].push({
@@ -638,7 +660,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           for (let i = 0; i < planes; i++) {
             turn.setFromAxisAngle(up, first + i * Math.PI / 2);
             const lesser = i && !(tile >= 4 && quality === "high");
-            matrix.compose(position, turn, scale.set(wide * (lesser ? .7 : 1), size * (lesser ? .8 : 1), 1));
+            matrix.compose(position, turn, scale.set(wide * (lesser ? .7 : 1), size * (lesser ? .8 : 1), inCrown ? 2 : 1));
             mesh.setMatrixAt(write, matrix);
             mesh.setColorAt(write, colour);
             write++;
@@ -667,8 +689,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     triangles += cards ? members.length * (quality === "low" ? 4 : 8) : (members.length * geometry.attributes.position.count) / 3;
   }
   for (const [name, atlasOf, shape] of [
-    ["broad", atlas, () => leafClusters([.08, .38, .92, .96], 17, .39, [.125, .095])],
-    ["oak", spires, () => leafClusters([.1, .24, .9, .96], 13, .33, [.16, .085])],
+    ["broad", atlas, () => leafClusters([.08, .38, .92, .96], 22, .40, [.12, .09])],
+    ["oak", spires, () => leafClusters([.1, .24, .9, .96], 18, .34, [.15, .08])],
   ] as const) {
     const members = close[name];
     if (!atlasOf || !members.length) continue;
