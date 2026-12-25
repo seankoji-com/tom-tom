@@ -11,7 +11,7 @@ export function place(boat: Boat, along: number, across = 0, heading = courseHea
 }
 
 /**
- * Whole-fleet races, the slowest of the racing rules tests. Vitest runs files side by side but the tests in
+ * Whole-fleet races, the slowest of the club race tests. Vitest runs files side by side but the tests in
  * one file in turn, so the seeds are shared out over the race-fleet-*.test.ts files.
  */
 export function everyBoatRoundsEveryMark(cases: (readonly ["club" | "learn", number])[]) {
