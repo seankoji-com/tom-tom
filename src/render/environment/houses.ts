@@ -89,7 +89,8 @@ function wallMaterial(lighting: Lighting, study: boolean) {
 
 function facadeMaterial(atlas: Texture, lighting: Lighting) {
   atlas.colorSpace = SRGBColorSpace;
-  atlas.anisotropy = 1;
+  // The side walls are seen at a slant: without this their windows smear into stripes.
+  atlas.anisotropy = 4;
   const material = sceneryShader(new MeshLambertMaterial({ map: atlas }), "river-elevations", shader => {
     shader.uniforms.windowGlow = { value: lighting.windowGlow };
     shader.vertexShader = "varying vec2 facadeTile; varying vec2 bays; varying float rise;\n" + shader.vertexShader.replace(

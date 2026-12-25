@@ -2,7 +2,7 @@
 // of the houses, sand and mangrove mud where they are mapped. Built as a strip that follows the
 // baked shoreline, over the terrain, which dips beneath it.
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion,
+  BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion,
   Vector3, type DataTexture,
 } from "three";
 import type { Quality } from "../frame";
@@ -41,21 +41,30 @@ const PROFILES = [
     rough: [0, 0, 0.05, 0.05, 0.05, 0.1],
   },
 ];
-/** A sandstone block, one unit each way: split along its bedding with its corners knocked about. Flat faces. */
+/**
+ * A sandstone block, one unit each way: eight corners round, near upright sides and a level top, so it stays convex
+ * and reads as a bed of rock rather than a shard. Flat faces, and no underside: it is always sunk.
+ */
 function ledge() {
-  const source = new BoxGeometry(1, 1, 1, 2, 2, 1);
-  const position = source.attributes.position;
-  for (let i = 0; i < position.count; i++) {
-    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-    // Shifts depend only on where the corner is, so faces that share it stay closed.
-    const jog = (seed: number) => hash(x * 3.1 + y * 5.7 + seed, z * 4.3 + y * 1.9) - 0.5;
-    const corner = Math.abs(x) > 0.4 && Math.abs(z) > 0.4 ? 0.74 : 1;
-    position.setXYZ(i, x * corner + 0.24 * jog(1), y * (y > 0 ? corner : 1) + 0.3 * jog(2), z * corner + 0.28 * jog(3));
+  const plan = [[.5, .28], [.3, .5], [-.3, .5], [-.5, .28], [-.5, -.28], [-.3, -.5], [.3, -.5], [.5, -.28]];
+  const foot: Vector3[] = [], top: Vector3[] = [];
+  plan.forEach(([x, z], i) => {
+    const jog = .9 + .2 * hash(i, 9);
+    foot.push(new Vector3(x * jog, -.5, z * jog));
+    top.push(new Vector3(x * jog * .93, .5, z * jog * .93));
+  });
+  const positions: number[] = [];
+  const triangle = (a: Vector3, b: Vector3, c: Vector3) => positions.push(...a.toArray(), ...b.toArray(), ...c.toArray());
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    triangle(foot[i], top[j], foot[j]);
+    triangle(foot[i], top[i], top[j]);
+    if (i > 0 && i < 7) triangle(top[0], top[j], top[i]);
   }
-  const flat = source.toNonIndexed();
-  flat.computeVertexNormals();
-  source.dispose();
-  return flat;
+  const block = new BufferGeometry();
+  block.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  block.computeVertexNormals();
+  return block;
 }
 
 const COLUMNS = 8;
@@ -120,27 +129,30 @@ export function createShore(data: EnvironmentData, quality: Quality, study = fal
           tone.setHex(GROUND).multiplyScalar(0.9 + 0.2 * hash(k, column));
         }
         positions.push(x + nx * inland, height, -(z + nz * inland));
-        if (fine) surf.push(along, kind === 1 ? 1 : 0, kind >= 2 ? 1 : 0, column < 5 ? 0 : column === 5 ? (kind === 1 ? 0.8 : 0.45) : 1);
+        // Below zero in the second place says ledges stand here, for the shade under them.
+        if (fine) surf.push(along, kind === 1 ? 1 : kind === 0 && Math.hypot(x, z) < 440 ? -1 : 0, kind >= 2 ? 1 : 0, column < 5 ? 0 : column === 5 ? (kind === 1 ? 0.8 : 0.45) : 1);
         if (study) shoreUV.push(along / 7, (inland + height * .5) / 7);
         colours.push(tone.r, tone.g, tone.b);
       }
-      // Sandstone ledges: flat-bedded blocks at the water and a broken second tier behind, along the rock and here
-      // and there on the beaches.
+      // Sandstone ledges: a course of flat-topped blocks at the water and a second set back above it, shoulder to
+      // shoulder in runs along the rock, with a few lone ones on the beaches and below the walls.
       if (fine && k + 1 < count && Math.hypot(x, z) < 440) {
         const nextX = view.getInt16(o + 8, true) * 0.1, nextZ = view.getInt16(o + 10, true) * 0.1;
         const run = Math.hypot(nextX - x, nextZ - z);
         const yaw = Math.atan2(nextZ - z, nextX - x);
-        const often = kind === 0 ? 0.75 : kind === 2 ? 0.14 : kind === 1 ? 0.07 : 0;
-        for (let i = 0; i * 1.9 < run; i++) {
-          const seed = k * 16 + i + chain * 7, t = (i + hash(seed, 1)) * 1.9 / Math.max(run, 1.9);
+        for (let i = 0; i * 1.7 < run; i++) {
+          const seed = k * 16 + i + chain * 977, t = (i + .5) * 1.7 / Math.max(run, 1.7);
           for (let tier = 0; tier < 2; tier++) {
-            if (hash(seed, 20 + tier) >= often * (tier ? 0.55 : 1)) continue;
-            const out = tier ? 1.2 + 1.8 * hash(seed, 2) : -0.9 + 1.2 * hash(seed, 3);
-            const size = 0.9 + 1.7 * hash(seed, 4 + tier) ** 2;
-            const high = 0.28 + 0.6 * hash(seed, 6 + tier) * (tier ? 1 : 0.7);
+            // One draw for each few points, so a course carries on rather than standing as single planks.
+            const stretch = Math.floor(k / 4) * 8 + chain * 613 + tier;
+            const stands = kind === 0 ? hash(stretch, 20) < (tier ? 0.55 : 0.8) : !tier && hash(seed, 21) < (kind === 2 ? 0.12 : 0.05);
+            if (!stands || t > 1) continue;
+            const out = tier ? 2.2 + .7 * hash(stretch, 2) : .25 + .5 * hash(stretch, 3) + .2 * hash(seed, 3);
+            const top = tier ? 1.05 + .35 * hash(stretch, 9) + .12 * hash(seed, 9) : .48 + .28 * hash(stretch, 8) + .1 * hash(seed, 8);
+            const bottom = tier ? .1 : -.5;
             ledges.push({
-              x: x + (nextX - x) * t + nx * out, z: z + (nextZ - z) * t + nz * out, size, high, deep: 0.8 + 1.1 * hash(seed, 8),
-              y: tier ? 0.6 + 0.55 * hash(seed, 9) : 0.14 + 0.2 * hash(seed, 9), seed, yaw: yaw + (hash(seed, 11) - 0.5) * 0.5,
+              x: x + (nextX - x) * t + nx * out, z: z + (nextZ - z) * t + nz * out, size: 1.9 + .7 * hash(seed, 4 + tier),
+              high: top - bottom, deep: 1.4 + .8 * hash(seed, 6), y: (top + bottom) / 2, seed, yaw: yaw + (hash(seed, 11) - 0.5) * 0.24,
             });
           }
         }

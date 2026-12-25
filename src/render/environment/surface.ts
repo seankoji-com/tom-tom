@@ -65,7 +65,8 @@ export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
     const j0 = Math.max(0, Math.floor((north - reach + SHADE_REACH) / cell)), j1 = Math.min(SHADE - 1, Math.ceil((north + reach + SHADE_REACH) / cell));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
-        const dx = i * cell - SHADE_REACH - x, dy = j * cell - SHADE_REACH - north;
+        // Measured to the middle of the texel, where the shader reads it.
+        const dx = (i + .5) * cell - SHADE_REACH - x, dy = (j + .5) * cell - SHADE_REACH - north;
         const u = (dx * cos + dy * sin) / a, v = (-dx * sin + dy * cos) / b;
         const inside = Math.min(1, Math.max(0, (1.45 - Math.sqrt(u * u + v * v)) / 0.9));
         const k = (j * SHADE + i) * 4 + channel;
@@ -80,8 +81,10 @@ export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
     if (Math.abs(x) > SHADE_REACH || Math.abs(north) > SHADE_REACH) continue;
     const h = data.trees.getUint8(o + 4) * 0.2;
     // The crown's shadow falls away from the sun; the foot of the trunk is dark whichever way it stands.
-    stamp(x - sun.x * h * 0.3, north + sun.z * h * 0.3, h * 0.36, h * 0.36, 0, 0, 0.8);
-    stamp(x, north, h * 0.2, h * 0.2, 0, 0, 0.95);
+    stamp(x - sun.x * h * 0.3, north + sun.z * h * 0.3, h * 0.3, h * 0.3, 0, 0, 0.5);
+    // Never narrower than the map can hold, or slim trees lose it between texels and seem to float.
+    const foot = Math.max(1.9, h * 0.17);
+    stamp(x, north, foot, foot, 0, 0, 1);
     stamp(x, north, h * 0.45, h * 0.45, 0, 1, 1);
   }
   const houses = data.manifest.sections.buildings;
@@ -101,41 +104,53 @@ const LIBRARY = /* glsl */ `
   // Hawkesbury sandstone: warm beds, grey weathering, thin dark partings and cracks.
   vec3 sandstone(vec3 w, float flatness) {
     float run = w.x * .83 + w.z * .56;
-    vec4 a = texture2D(detail, vec2(run / 23.0, w.y / 2.6 + (w.z - w.x * .6) / 61.0));
-    vec4 b = texture2D(detail, vec2(run / 3.7, (w.y + (w.z - w.x) * .45) / 1.9));
+    // Read across the ground with height sheared in, so neither a flat shelf nor a face smears the grain.
+    vec2 grain = w.xz + w.y * vec2(.7, 1.3);
+    vec4 a = texture2D(detail, grain / vec2(23.0, 17.0));
+    vec4 b = texture2D(detail, grain.yx / vec2(2.9, 3.7));
     vec3 col = mix(vec3(.21, .14, .072), vec3(.50, .37, .20), a.r);
     col = mix(col, vec3(.19, .175, .145), smoothstep(.50, .80, a.g));
-    float face = 1.0 - smoothstep(.55, .9, flatness);
-    float bed = fract(w.y * 2.6 + a.b * 1.5 + a.g);
-    col *= 1.0 - .46 * face * smoothstep(.76, .95, bed) * (1.0 - smoothstep(.2, .55, fwidth(w.y) * 2.6));
+    // Beds and joints belong to faces: on a slope they would draw as brush strokes.
+    float face = 1.0 - smoothstep(.35, .7, flatness);
     col *= .66 + .68 * b.b;
-    float course = floor(w.y / .62 + a.b * .8);
-    float along = run / 2.1 + fract(course * .618) + (a.g - .5) * .5;
-    float block = fract(sin(floor(along) * 12.99 + course * 78.23) * 43758.5);
-    float cut = smoothstep(.455, .495, abs(fract(along) - .5)) * (1.0 - smoothstep(.1, .4, fwidth(along)));
-    col *= mix(1.0, (.72 + .56 * block) * (1.0 - .55 * cut), face);
     col *= 1.0 - mix(.22, .45, face) * (1.0 - smoothstep(.012, .05, abs(b.r - .5)));
+    if (face > .01) {
+      float bed = fract(w.y * 2.6 + a.b * 1.5 + a.g);
+      col *= 1.0 - .46 * face * smoothstep(.76, .95, bed) * (1.0 - smoothstep(.2, .55, fwidth(w.y) * 2.6));
+      float course = floor(w.y / .62 + a.b * .8);
+      float along = run / 2.1 + fract(course * .618) + (a.g - .5) * .5;
+      float block = fract(sin(floor(along) * 12.99 + course * 78.23) * 43758.5);
+      float cut = smoothstep(.455, .495, abs(fract(along) - .5)) * (1.0 - smoothstep(.1, .4, fwidth(along)));
+      col *= mix(1.0, (.72 + .56 * block) * (1.0 - .55 * cut), face);
+    }
     return col;
   }
-  // The wet dark band the tide leaves, a ragged line of oysters in it and weed at the water.
+  // The wet dark band the tide leaves, clusters of oysters in it and weed at the water.
   vec3 tideline(vec3 col, vec3 w) {
-    vec4 n = texture2D(detail, vec2(w.x + w.z, w.y * 2.0) / 5.0);
-    float wet = 1.0 - smoothstep(.24, .32, w.y + (n.r - .5) * .2);
+    // Sampled across the ground both ways, so the patches stay short whichever way the shore runs.
+    vec4 n = texture2D(detail, vec2(w.x, w.z + w.y * 3.0) / 2.3);
+    float wet = 1.0 - smoothstep(.22, .34, w.y + (n.r - .5) * .3);
     col *= mix(vec3(1.0), vec3(.28, .30, .26), wet);
-    float oyster = smoothstep(.08, .15, w.y) * (1.0 - smoothstep(.22, .34, w.y + (n.g - .5) * .2));
-    col = mix(col, vec3(.40, .38, .31), oyster * smoothstep(.52, .72, n.a));
-    return mix(col, vec3(.030, .045, .022), 1.0 - smoothstep(.0, .09, w.y + (n.b - .5) * .08));
+    float oyster = smoothstep(.06, .15, w.y) * (1.0 - smoothstep(.22, .36, w.y + (n.g - .5) * .3));
+    col = mix(col, vec3(.40, .38, .31), oyster * smoothstep(.55, .68, n.r) * smoothstep(.42, .62, n.a));
+    return mix(col, vec3(.030, .045, .022), 1.0 - smoothstep(.0, .09, w.y + (n.b - .5) * .12));
   }
 `;
 
 const LAND = /* glsl */ `
   uniform sampler2D shadeMap;
+  // Red: the shade where trees, houses and walls meet the ground. Green: fallen leaves.
+  vec4 shadeAt(vec3 w) {
+    return texture2D(shadeMap, vec2(w.x, -w.z) / ${(2 * SHADE_REACH).toFixed(1)} + .5);
+  }
   // December on the north shore: lawns drying off, litter under the trees, sandy tracks, rock where it is steep.
-  vec3 landscape(vec3 col, vec3 w, float flatness) {
+  vec3 landscape(vec3 col, vec3 w, float flatness, vec4 shade) {
     vec4 big = texture2D(detail, w.xz / 113.0);
     vec4 mid = texture2D(detail, w.zx / 21.0 + big.rg * .2);
-    vec4 fine = texture2D(detail, w.xz / 4.3);
-    vec4 shade = texture2D(shadeMap, vec2(w.x, -w.z) / ${(2 * SHADE_REACH).toFixed(1)} + .5);
+    // The fine grain is under a pixel far off, and in the river's smaller mirror sooner: leave it unread there.
+    float near = 1.0 - smoothstep(.12, .24, max(fwidth(w.x), fwidth(w.z)));
+    vec4 fine = vec4(.5);
+    if (near > 0.0) fine = mix(fine, texture2D(detail, w.xz / 4.3), near);
     float green = smoothstep(.0, .035, col.g - max(col.r, col.b));
     col = mix(col, col * vec3(1.95, 1.34, .9), green * smoothstep(.40, .74, big.r * .45 + mid.g * .55));
     col *= mix(vec3(1.0), vec3(.76, .85, .78), green * smoothstep(.50, .82, mid.r));
@@ -147,35 +162,53 @@ const LAND = /* glsl */ `
     float rocky = smoothstep(.16, .34, 1.0 - flatness) * smoothstep(.58, .74, mid.r * .65 + big.b * .45);
     rocky = max(rocky, 1.0 - smoothstep(.75, 1.35, w.y + (mid.g - .5) * .9));
     if (rocky > .01) col = mix(col, sandstone(w, flatness), rocky);
-    return col * (1.0 - .6 * shade.r);
+    return col;
   }
 `;
 
 type Kind = "land" | "shore" | "rock" | "timber";
 
 const PAINT: Record<Kind, string> = {
-  land: "diffuseColor.rgb = landscape(diffuseColor.rgb, vWorld, vFlat);",
-  // surf: metres along the shore, then how much this is block wall, beach or mud, and ground behind.
+  land: /* glsl */ `
+    vec4 shade = shadeAt(vWorld);
+    diffuseColor.rgb = landscape(diffuseColor.rgb, vWorld, vFlat, shade) * (1.0 - .72 * shade.r);
+  `,
+  // surf: metres along the shore, then block wall (or, below zero, ledges), beach or mud, and ground behind.
   shore: /* glsl */ `
     vec4 grit = texture2D(detail, vWorld.xz / 2.9);
-    vec3 stone = sandstone(vWorld, vFlat);
-    // Weed, sheoak needles and soil gather on the flat of a shelf.
-    float soil = smoothstep(.52, .68, texture2D(detail, vWorld.xz / 7.3).r) * smoothstep(.6, .9, vFlat) * smoothstep(.2, .45, vWorld.y);
-    stone = mix(stone, vec3(.085, .09, .038) * (.5 + 1.3 * grit.a), soil * .85);
-    float course = floor(vWorld.y / .34);
-    float along = vSurf.x / 1.25 + course * .47;
-    float block = fract(sin(floor(along) * 12.99 + course * 78.23) * 43758.5);
-    vec2 joint = vec2(abs(fract(along) - .5) * 1.25, abs(fract(vWorld.y / .34) - .5) * .34);
-    vec2 soft = 1.0 - smoothstep(vec2(.02), vec2(.12), vec2(fwidth(vSurf.x), fwidth(vWorld.y)));
-    float mortar = max(smoothstep(.595, .615, joint.x) * soft.x, smoothstep(.140, .163, joint.y) * soft.y);
-    vec3 wall = mix(diffuseColor.rgb, stone, .45) * (.66 + .6 * block) * (.8 + .4 * grit.b) * (1.0 - .6 * mortar);
-    vec3 sand = diffuseColor.rgb * (.62 + .5 * grit.b + .34 * grit.a);
-    sand *= 1.0 - .5 * smoothstep(.62, .74, texture2D(detail, vec2(vSurf.x / 3.0, vSurf.x / 29.0)).b) * (1.0 - smoothstep(.04, .11, abs(vWorld.y - .3)));
-    vec3 face = mix(mix(stone, wall, vSurf.y), sand, vSurf.z);
+    vec4 shade = shadeAt(vWorld);
     float behind = smoothstep(.0, .8, vSurf.w + (grit.r - .5) * .7);
-    if (behind < .99) face = tideline(face, vWorld);
-    if (behind > .01) face = mix(face, landscape(diffuseColor.rgb, vWorld, vFlat), behind);
-    diffuseColor.rgb = face;
+    vec3 face = vec3(0.0);
+    if (behind < .99) {
+      // Only the faces this stretch is made of are worked out.
+      float walled = max(vSurf.y, 0.0);
+      if (vSurf.z < .99) {
+        face = sandstone(vWorld, vFlat);
+        // Weed, sheoak needles and soil gather on the flat of a shelf.
+        float soil = smoothstep(.52, .68, grit.g) * smoothstep(.6, .9, vFlat) * smoothstep(.2, .45, vWorld.y);
+        face = mix(face, vec3(.085, .09, .038) * (.5 + 1.3 * grit.a), soil * .85);
+        if (walled > .01) {
+          float course = floor(vWorld.y / .34);
+          float along = vSurf.x / 1.25 + course * .47;
+          float block = fract(sin(floor(along) * 12.99 + course * 78.23) * 43758.5);
+          vec2 joint = vec2(abs(fract(along) - .5) * 1.25, abs(fract(vWorld.y / .34) - .5) * .34);
+          vec2 soft = 1.0 - smoothstep(vec2(.02), vec2(.12), vec2(fwidth(vSurf.x), fwidth(vWorld.y)));
+          float mortar = max(smoothstep(.595, .615, joint.x) * soft.x, smoothstep(.140, .163, joint.y) * soft.y);
+          vec3 wall = mix(diffuseColor.rgb, face, .45) * (.66 + .6 * block) * (.8 + .4 * grit.b) * (1.0 - .6 * mortar);
+          face = mix(face, wall, walled);
+        }
+      }
+      if (vSurf.z > .01) {
+        vec3 sand = diffuseColor.rgb * (.62 + .5 * grit.b + .34 * grit.a);
+        sand *= 1.0 - .5 * smoothstep(.62, .74, texture2D(detail, vec2(vSurf.x / 3.0, vSurf.x / 29.0)).b) * (1.0 - smoothstep(.04, .11, abs(vWorld.y - .3)));
+        face = mix(face, sand, vSurf.z);
+      }
+      // The bank is shaded under and between the sandstone ledges standing on it.
+      face *= 1.0 - .45 * max(-vSurf.y, 0.0) * (1.0 - smoothstep(.45, 1.3, vWorld.y + (grit.b - .5) * .6));
+      face = tideline(face, vWorld);
+    }
+    if (behind > .01) face = mix(face, landscape(diffuseColor.rgb, vWorld, vFlat, shade), behind);
+    diffuseColor.rgb = face * (1.0 - .72 * shade.r);
   `,
   rock: "diffuseColor.rgb = tideline(sandstone(vWorld, vFlat) * (.6 + 1.3 * diffuseColor.rgb), vWorld);",
   timber: /* glsl */ `

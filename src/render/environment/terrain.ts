@@ -202,7 +202,9 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
     };
     addTiled(data.near, 2, 2, "terrain", nearColour, () => false, () => 0);
     const far = gridMesh(data.far, 2, farColour, farSkip, farLower)!;
-    const farMesh = new Mesh(far, material);
+    // The far hills are behind the haze, where the ground's grain could not be seen: plain colour, which costs least.
+    const plain = fine ? sceneryShader(new MeshLambertMaterial({ vertexColors: true }), "terrain-far") : material;
+    const farMesh = new Mesh(far, plain);
     farMesh.name = "terrain-far";
     farMesh.matrixAutoUpdate = false;
     farMesh.updateMatrix();
