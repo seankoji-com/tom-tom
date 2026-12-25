@@ -81,7 +81,12 @@ export interface SceneFrame {
 const DISPLAY = '"Lilita One", "Arial Rounded MT Bold", sans-serif';
 const BODY = '"Nunito Variable", "Nunito", system-ui, sans-serif';
 const INK = "#072f59";
-const PANEL = "rgba(255, 254, 247, 0.92)";
+// The HUD cards match the single-player instruments: navy glass, a hairline edge, white figures.
+const PANEL = "rgba(14, 36, 64, 0.88)";
+const EDGE = "rgba(190, 220, 255, 0.25)";
+const TEXT = "#f4f8fc";
+const MUTED = "#a9c2dc";
+const TRACK = "rgba(255, 255, 255, 0.16)";
 
 function makeRipples() {
   if (typeof document === "undefined") return null;
@@ -648,29 +653,26 @@ export class CouchView {
     const order = standings(race);
     const place = order.indexOf(follow) + 1;
     const cardW = u * 12.5, cardH = u * 3.6;
-    ctx.fillStyle = PANEL;
-    roundRect(ctx, view.x + pad, view.y + pad, cardW, cardH, u * 0.8);
-    ctx.fill();
+    this.card(view.x + pad, view.y + pad, cardW, cardH, u);
     ctx.fillStyle = player.colour;
     roundRect(ctx, view.x + pad, view.y + pad, u * 0.7, cardH, u * 0.35);
     ctx.fill();
-    ctx.fillStyle = INK;
+    ctx.fillStyle = MUTED;
     ctx.textAlign = "left";
-    ctx.font = `${Math.round(u * 1.05)}px ${BODY}`;
+    ctx.font = `700 ${Math.round(u * 1.05)}px ${BODY}`;
     ctx.fillText(`${player.tag} · ${racer.fleet.name}`, view.x + pad + u * 1.4, view.y + pad + u * 1.45);
-    ctx.font = `${Math.round(u * 1.6)}px ${DISPLAY}`;
+    ctx.fillStyle = TEXT;
+    ctx.font = `850 ${Math.round(u * 1.6)}px ${BODY}`;
     const placeText = race.racers.length > 1 ? (boat.finished ? `Finished ${ordinal(place)}` : ordinal(place)) : boat.finished ? "Finished" : "Time trial";
     ctx.fillText(placeText, view.x + pad + u * 1.4, view.y + pad + u * 3.1);
     // Clock, top middle, with the wind arrow under it.
     const clock = race.status === "countdown" ? `-${countdownLeft(race).toFixed(1)}` : formatTime(boat.finished ? boat.finishTime : raceClock(race));
     ctx.textAlign = "center";
-    ctx.font = `${Math.round(u * 1.7)}px ${DISPLAY}`;
+    ctx.font = `850 ${Math.round(u * 1.7)}px ${BODY}`;
     const clockW = Math.max(u * 6.5, ctx.measureText(clock).width + u * 1.6);
     const cx = view.x + view.w / 2;
-    ctx.fillStyle = "rgba(4,30,64,0.72)";
-    roundRect(ctx, cx - clockW / 2, view.y + pad, clockW, u * 2.6, u * 0.8);
-    ctx.fill();
-    ctx.fillStyle = "#fff";
+    this.card(cx - clockW / 2, view.y + pad, clockW, u * 2.6, u);
+    ctx.fillStyle = TEXT;
     ctx.fillText(clock, cx, view.y + pad + u * 1.95);
     this.drawWindArrow(cx, view.y + pad + u * 4.4, u, race.wind.from - camera.heading, race.wind.speed);
     // Next mark, top right.
@@ -684,13 +686,12 @@ export class CouchView {
     ctx.textAlign = "right";
     const rightX = view.x + view.w - pad;
     const nextW = u * 12;
-    ctx.fillStyle = PANEL;
-    roundRect(ctx, rightX - nextW, view.y + pad, nextW, cardH, u * 0.8);
-    ctx.fill();
-    ctx.fillStyle = INK;
-    ctx.font = `${Math.round(u * 1.45)}px ${DISPLAY}`;
+    this.card(rightX - nextW, view.y + pad, nextW, cardH, u);
+    ctx.fillStyle = TEXT;
+    ctx.font = `850 ${Math.round(u * 1.35)}px ${BODY}`;
     ctx.fillText(next, rightX - u * 0.9, view.y + pad + u * 1.75);
-    ctx.font = `${Math.round(u * 0.95)}px ${BODY}`;
+    ctx.fillStyle = MUTED;
+    ctx.font = `700 ${Math.round(u * 0.95)}px ${BODY}`;
     ctx.fillText(detail, rightX - u * 0.9, view.y + pad + u * 3.05);
     // Off-screen next mark.
     if (!boat.finished) {
@@ -752,43 +753,41 @@ export class CouchView {
     const pad = u * 0.9;
     const w = u * 11.5, h = u * 7;
     const x = view.x + pad, y = view.y + view.h - pad - h;
-    ctx.fillStyle = PANEL;
-    roundRect(ctx, x, y, w, h, u * 0.8);
-    ctx.fill();
+    this.card(x, y, w, h, u);
     ctx.textAlign = "left";
-    ctx.fillStyle = INK;
-    ctx.font = `${Math.round(u * 2)}px ${DISPLAY}`;
+    ctx.fillStyle = TEXT;
+    ctx.font = `850 ${Math.round(u * 2)}px ${BODY}`;
     ctx.fillText(knots(boat.speed).toFixed(1), x + u * 0.9, y + u * 2.3);
     const kw = ctx.measureText(knots(boat.speed).toFixed(1)).width;
     ctx.font = `${Math.round(u * 0.85)}px ${BODY}`;
     ctx.fillText("kn", x + u * 1.1 + kw, y + u * 2.3);
-    const trim = boat.recover > 0 ? ["Capsized!", "#d7262f"] : boat.trimState === "into wind" ? ["In irons: bear away", "#d7262f"]
-      : boat.trimState === "flapping" ? ["Luffing: sheet in", "#c25e00"] : boat.trimState === "tight" ? ["Too tight: ease", "#c25e00"]
-      : ["Sail drawing", "#087a4a"];
+    const trim = boat.recover > 0 ? ["Capsized!", "#ff8266"] : boat.trimState === "into wind" ? ["In irons: bear away", "#ff8266"]
+      : boat.trimState === "flapping" ? ["Luffing: sheet in", "#ffc94a"] : boat.trimState === "tight" ? ["Too tight: ease", "#ffc94a"]
+      : ["Sail drawing", "#7af2c4"];
     ctx.fillStyle = trim[1];
     ctx.font = `${Math.round(u * 0.95)}px ${BODY}`;
     ctx.fillText(trim[0], x + u * 0.9, y + u * 3.6);
     // Heel bar: centre is flat, red past 25°.
     const barX = x + u * 0.9, barW = w - u * 1.8, barY = y + u * 4.6, barH = u * 0.55;
-    ctx.fillStyle = "#cfe7f3";
+    ctx.fillStyle = TRACK;
     roundRect(ctx, barX, barY, barW, barH, barH / 2);
     ctx.fill();
     const heel = clamp(boat.heel / 50, -1, 1);
-    ctx.fillStyle = Math.abs(boat.heel) > 25 ? "#d7262f" : Math.abs(boat.heel) > 14 ? "#ffb61b" : "#1aa36a";
+    ctx.fillStyle = Math.abs(boat.heel) > 25 ? "#ff8266" : Math.abs(boat.heel) > 14 ? "#ffc94a" : "#7af2c4";
     const mid = barX + barW / 2;
     ctx.fillRect(Math.min(mid, mid + heel * barW / 2), barY, Math.abs(heel * barW / 2), barH);
-    ctx.fillStyle = INK;
+    ctx.fillStyle = TEXT;
     ctx.fillRect(mid - 1, barY - u * 0.15, 2, barH + u * 0.3);
     // Sheet bar: how far eased against where the wind wants it.
     const sheetY = y + u * 5.75;
-    ctx.fillStyle = "#cfe7f3";
+    ctx.fillStyle = TRACK;
     roundRect(ctx, barX, sheetY, barW, barH, barH / 2);
     ctx.fill();
-    ctx.fillStyle = "#087ab9";
+    ctx.fillStyle = "#8fd4f5";
     ctx.fillRect(barX, sheetY, barW * boat.sheet, barH);
     ctx.textAlign = "left";
     ctx.font = `${Math.round(u * 0.7)}px ${BODY}`;
-    ctx.fillStyle = INK;
+    ctx.fillStyle = MUTED;
     ctx.textAlign = "right";
     ctx.fillText("heel", barX + barW, barY - u * 0.2);
     ctx.fillText("sheet eased", barX + barW, sheetY - u * 0.2);
@@ -801,9 +800,7 @@ export class CouchView {
     const pad = u * 0.9;
     const x0 = view.x + view.w - pad - size, y0 = view.y + view.h - pad - size * 0.8;
     const layout = miniMapLayout(race.course, size, size * 0.8);
-    ctx.fillStyle = "rgba(4,30,64,0.62)";
-    roundRect(ctx, x0, y0, size, size * 0.8, u * 0.8);
-    ctx.fill();
+    this.card(x0, y0, size, size * 0.8, u);
     const px = (p: Point) => x0 + layout.x(p), py = (p: Point) => y0 + layout.y(p);
     ctx.setLineDash([3, 3]);
     ctx.strokeStyle = "rgba(197,242,255,0.6)";
@@ -855,6 +852,17 @@ export class CouchView {
     ctx.font = `${Math.round(u * 0.75)}px ${DISPLAY}`;
     ctx.textAlign = "right";
     ctx.fillText("N ↑", x0 + size - u * 0.5, y0 + u * 1.1);
+  }
+
+  /** One instrument card, as the single-player HUD draws it. */
+  private card(x: number, y: number, w: number, h: number, u: number) {
+    const { ctx } = this;
+    ctx.fillStyle = PANEL;
+    roundRect(ctx, x, y, w, h, u * 0.8);
+    ctx.fill();
+    ctx.strokeStyle = EDGE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   private bigText(text: string, x: number, y: number, size: number, colour: string) {

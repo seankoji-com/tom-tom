@@ -12,12 +12,18 @@ export function savedBoat() {
 function badge(boat: FleetBoat) {
   const { sail, lifeJacket, rig, nameColour } = boat.livery;
   const edge = rig?.ink ?? nameColour;
-  return `<svg aria-hidden="true" viewBox="0 0 48 48" stroke-width="2">
-    <path d="M14 2 9 34h31Q29 13 17 2Z" fill="${sail}"/>
-    ${rig?.whitePanel ? '<path d="m13 21 20 11H11" stroke="none" fill="white"/>' : ""}
-    <path d="m13 12 11-1m-5 12 13-1" stroke="${rig?.battens ?? edge}"/>
-    <path d="M3 37h42l-5 7H10Z" fill="${rig?.cockpit ?? lifeJacket}"/>
-    <path d="M10 37h23" stroke="white" stroke-width="1.4"/>
+  const cockpit = rig?.cockpit ?? lifeJacket;
+  // Lit from the left: the leech and the far end of the hull fall into shade, and the boat sits on its reflection.
+  return `<svg aria-hidden="true" viewBox="0 0 64 56">
+    <path d="M13 46h38M19 50h24M25 53.5h14" stroke="#fff" stroke-width="1.6" opacity=".45"/>
+    <path d="M22 3 17 37h33Q40 15 25 3Z" fill="${sail}" stroke="${edge}" stroke-width="1"/>
+    ${rig?.whitePanel ? '<path d="m20 25 23 12H18Z" fill="white"/>' : ""}
+    <path d="M25 3Q40 15 50 37h-8Q36 17 25 3Z" fill="#000" opacity=".14"/>
+    <path d="m21 14 12-1m-13 13 22-1" stroke="${rig?.battens ?? edge}" stroke-width="1.6"/>
+    <path d="M22 1 16.5 40" stroke="#e8eef4" stroke-width="1.6"/>
+    <path d="M6 39h50l-6 8H14Z" fill="${cockpit}"/>
+    <path d="M6 39h50l-1.6 2.4H7.6Z" fill="#fff" opacity=".85"/>
+    <path d="M34 41h22l-6 6H36Z" fill="#000" opacity=".22"/>
   </svg>`;
 }
 

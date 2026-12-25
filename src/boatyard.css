@@ -8,70 +8,68 @@
 }
 #boatyard[open] { display:grid }
 #boatyard::backdrop { background:none }
-.boat-stage { position:relative; background:linear-gradient(transparent 76%,#023d7088) }
-#boatyard .round { position:absolute; width:clamp(44px,4.8vw,68px); font-size:clamp(18px,2.1vw,31px) }
-#boatyard .round svg { stroke-width:3.4 }
-#fleet-count { position:absolute; top:5%; right:4%; padding:.26em .8em; border-radius:2em;
-  font:950 clamp(15px,1.5vw,23px) "Nunito Variable",sans-serif; color:white; background:#073762e8; box-shadow:0 2px 0 #ffffff66 }
+.boat-stage { position:relative; background:linear-gradient(transparent 76%,#00183acc) }
+#boatyard .round { position:absolute; width:clamp(44px,3.5vw,64px); min-height:0; padding:0; font-size:clamp(18px,1.6vw,28px) }
+#boatyard .round svg { stroke-width:3 }
+#fleet-count { position:absolute; top:5%; right:4%; padding:.35em .9em; border-radius:99px; border:1px solid var(--line);
+  font-size:15px; font-weight:850; color:var(--text); background:var(--glass); font-variant-numeric:tabular-nums }
 #fleet-back { top:4%; left:4% }
 #fleet-prev,#fleet-next { top:47%; translate:0 -50% }
 #fleet-prev { left:4% }
 #fleet-next { right:4% }
-.boat-name { position:absolute; bottom:4%; left:50%; transform:translateX(-50%) rotate(-2deg);
-  white-space:nowrap; color:white; font:clamp(24px,min(5vw,6vh),82px)/1.2 var(--display) }
-.boat-name strong { display:block; font-weight:400; paint-order:stroke; -webkit-text-stroke:.15em var(--ink);
-  filter:drop-shadow(0 .08em var(--ink)) }
-.boat-name span { display:inline-block; background:var(--gold); color:var(--ink); font:1000 .46em/1.25 "Nunito Variable",sans-serif;
-  padding:.15em 1.2em; border-radius:.4em; border:2px solid var(--ink); box-shadow:0 3px var(--ink) }
-.sail-loft { display:flex; flex-direction:column; min-height:0; padding:clamp(15px,3.6vh,46px) 4% clamp(18px,4vh,54px);
-  background:linear-gradient(#fffef7 0%,#effaff 100%); border-left:4px solid var(--ink); box-shadow:-8px 0 #03345c29; z-index:1 }
-#fleet-heading { font-size:clamp(32px,3.55vw,56px); margin:0 0 3% }
+.boat-name { position:absolute; bottom:4%; left:50%; transform:translateX(-50%); text-align:center;
+  white-space:nowrap; color:var(--text); font:clamp(24px,min(4vw,6vh),56px)/1.05 var(--display); text-shadow:0 2px 10px #00142ecc }
+.boat-name strong { display:block; font-weight:400 }
+.boat-name span { display:inline-block; font:850 clamp(14px,.36em,18px)/1.25 "Nunito Variable",sans-serif; color:var(--gold);
+  padding:.35em 1em; border:1px solid var(--line); border-radius:99px; background:var(--glass); text-shadow:none }
+.sail-loft { display:flex; flex-direction:column; min-height:0; padding:clamp(14px,2.6vh,28px) clamp(10px,1.6vw,26px);
+  background:var(--solid); border-left:1px solid var(--line); box-shadow:-8px 0 30px #00081833; z-index:1 }
+#fleet-heading { margin:0 0 12px }
 #fleet-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); flex:1; overflow:auto;
-  padding:7px; gap:10px; align-content:start; scroll-padding:7px; scrollbar-color:#65bbd6 transparent; overscroll-behavior:contain; scrollbar-width:thin }
+  padding:5px; margin:0 -5px; gap:8px; align-content:start; scroll-padding:7px; scrollbar-color:#ffffff55 transparent;
+  overscroll-behavior:contain; scrollbar-width:thin }
 #fleet-list button { display:grid; grid-template-columns:auto 1fr; align-items:center; text-align:left; position:relative;
-  border:2px solid #b6d8e8; border-radius:16px; padding:.55em .5em; column-gap:.52em; background:white;
-  font:950 clamp(14px,1.26vw,20px)/1.08 "Nunito Variable",sans-serif; box-shadow:0 3px #cbdfeb; min-height:4.3em }
-#fleet-list svg { grid-row:span 2; width:2.1em; height:2.1em }
-#fleet-list span { align-self:end }
-#fleet-list small { align-self:start; color:#26698d; margin-top:.15em; font-size:.9em; letter-spacing:.04em }
-#fleet-list button[aria-pressed=true] { background:#cdf5ff; border-color:var(--blue); box-shadow:0 3px var(--blue) }
-#fleet-list button[aria-pressed=true]::after { content:"✓"; position:absolute; right:-4px; bottom:-4px;
-  background:var(--blue); color:white; border-radius:50%; text-align:center; width:1.4em; line-height:1.4em }
-#fleet-list button:focus-visible { outline-width:3px; outline-offset:1px }
-#fleet-confirm { display:flex; align-items:center; justify-content:center; gap:.4em; margin:4% auto 0;
-  padding:.35em 1.15em .5em; border:3px solid; border-radius:.85em; font:clamp(24px,2.3vw,36px)/1 var(--display) }
+  padding:6px; column-gap:10px; font-size:clamp(14px,1.1vw,17px); line-height:1.15; min-height:88px }
+/* Each boat on its own patch of sunlit river. */
+#fleet-list svg { grid-row:span 2; width:clamp(64px,5.6vw,92px); height:clamp(60px,5vw,80px); padding:3px 4px; stroke:none;
+  border-radius:8px; background:radial-gradient(ellipse at 30% 15%,#fffbe8cc,transparent 55%),
+    linear-gradient(#8ec9ee 0,#d6eefb 72%,#3f86ab 72%,#1d5478) }
+#fleet-list span { align-self:end; overflow-wrap:anywhere }
+#fleet-list small { align-self:start; color:var(--muted); margin-top:3px; font-size:var(--small); font-variant-numeric:tabular-nums }
+#fleet-list button[aria-pressed=true] { border-color:var(--gold); background:#ffc94a1f; box-shadow:inset 0 0 0 1px var(--gold) }
+#fleet-list button[aria-pressed=true] small { color:var(--gold) }
+#fleet-list button[aria-pressed=true]::after { content:"✓" / ""; position:absolute; right:5px; top:5px; width:20px; line-height:20px;
+  border-radius:50%; text-align:center; font-size:13px; background:var(--gold); color:var(--on-chosen) }
+#fleet-list button:focus-visible { outline-offset:1px }
+#fleet-confirm { display:flex; flex:none; align-items:center; justify-content:center; gap:.5em; margin-top:12px;
+  min-height:52px; font:400 22px/1 var(--display) }
 #fleet-confirm svg { width:1em; height:1em }
-@media(hover:hover) {
-  #fleet-confirm:hover { translate:0 -2px }
-  #fleet-list button:hover { border-color:var(--blue) }
-}
+@media(hover:hover) { #fleet-list button:hover { background:#ffffff26 } }
 @media(orientation:landscape) and (max-width:1080px) {
   .choosing { --loft:clamp(265px,40vw,410px) }
   #fleet-list { grid-template-columns:1fr }
-  #fleet-heading { font-size:clamp(24px,3.6vw,34px) }
-  #fleet-list button { min-height:54px; padding:.4em .65em; font-size:16px }
-  #fleet-confirm { font-size:21px }
+  #fleet-list button { min-height:66px; font-size:16px }
+  #fleet-list svg { width:72px; height:56px }
   .boat-name { font-size:clamp(19px,5.3vh,30px) }
 }
 @media(orientation:portrait) {
   .choosing { --stage:47% }
   .choosing #scene { width:100%; height:var(--stage) }
   #boatyard { grid-template-columns:100%; grid-template-rows:var(--stage) 1fr }
-  .boat-name { font-size:clamp(18px,3.2vh,38px); bottom:3% }
-  .sail-loft { border:0; border-top:3px solid; padding:1.5vh 2% max(2.5vh,env(safe-area-inset-bottom)) }
-  #fleet-heading { font-size:clamp(24px,3.7vh,42px); margin-bottom:1vh }
-  #fleet-confirm { font-size:clamp(21px,3.1vh,32px); margin-top:1.2vh }
-  #fleet-list { gap:8px }
-  .boat-name { line-height:1.08 }
-  #fleet-list button { column-gap:.35em; font-size:clamp(14px,3.7vw,20px); padding:.36em; min-height:3.85em }
-  #fleet-list svg { width:1.9em }
+  .boat-name { font-size:clamp(18px,3.2vh,38px); line-height:1.1; bottom:3% }
+  .sail-loft { border:0; border-top:1px solid var(--line); padding:12px 10px max(12px,env(safe-area-inset-bottom)) }
+  #fleet-heading { font-size:clamp(22px,3.4vh,36px); margin-bottom:8px }
+  #fleet-confirm { margin-top:8px }
+  #fleet-list button { min-height:72px; column-gap:7px; padding:5px; font-size:clamp(13px,3.6vw,18px) }
+  #fleet-list svg { width:clamp(48px,14vw,84px); height:clamp(52px,12vw,74px) }
 }
 @media(max-width:360px) {
   #fleet-list { grid-template-columns:1fr }
 }
 @media(max-height:460px) {
-  #fleet-list button { min-height:46px; font-size:14px }
-  #fleet-confirm { font-size:19px; margin-top:7px }
-  #fleet-heading { font-size:23px; margin-bottom:4px }
-  .sail-loft { padding-top:8px; padding-bottom:13px }
+  #fleet-list button { min-height:52px; font-size:14px; padding:4px }
+  #fleet-list svg { width:56px; height:44px }
+  #fleet-confirm { font-size:19px; margin-top:7px; min-height:44px }
+  #fleet-heading { font-size:22px; margin-bottom:4px }
+  .sail-loft { padding-top:8px; padding-bottom:10px }
 }

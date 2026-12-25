@@ -20,6 +20,19 @@
   --mint:#7af2c4;
   --radius:14px;
   --soft:0 8px 22px #00081833;
+  /* The menus' family, shared by every dialog and card: one surface, one button, one gold main button, one ring. */
+  --title:clamp(24px,3.2vw,36px);
+  --heading:20px;
+  --small:14px;
+  --sheet-radius:18px;
+  --button-radius:12px;
+  --button-fill:#ffffff17;
+  --well:#030f2080;
+  --chosen:#f4f8fc;
+  --on-chosen:#08213d;
+  --gold-fill:linear-gradient(180deg,#ffd768,#ffc03a);
+  --lift:0 24px 60px #00081866;
+  --scrim:#030f20b3;
   /* One HUD unit: a CSS pixel at 1920 by 1080, never smaller, so text stays readable. */
   --u:clamp(1px,min(.0521vw,.0926vh),1.4px);
   font:750 16px/1.25 "Nunito Variable",system-ui,sans-serif;
@@ -43,7 +56,7 @@ button svg{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:2.4;strok
 .docked :is(.hud,.pads,.helm-touch),.docked #pause,.docked #retry,.docked #home,
 body:not(.docked) #settings,.reviewing #skills,.reviewing :is(.pads,.helm-touch){display:none!important}
 .round{display:flex;align-items:center;justify-content:center;transition:transform .15s,background-color .15s}
-button.primary,#result #again{background:linear-gradient(180deg,#ffd768,#ffc03a);color:#08213d;font-weight:900;
+button.primary,#result #again{background:var(--gold-fill);color:var(--on-chosen);font-weight:900;
   box-shadow:inset 0 1px #fff7,0 4px 12px #00102840}
 #tools{position:fixed;z-index:5;display:flex;gap:12px;top:16px;right:16px}
 .round{width:46px;height:46px;border:1px solid var(--line);border-radius:50%;font-size:19px;background:var(--glass);color:var(--text);
@@ -114,14 +127,28 @@ kbd.lit,.pad.lit{background:var(--gold);color:#08213d;border-color:var(--gold);b
 #credit{right:6px;bottom:1px;font-size:10px;line-height:1.3;color:#e6eef7;text-shadow:0 1px 2px #001831;padding:2px 6px;border-radius:4px;background:#061a3173}
 #credit a{pointer-events:auto;color:inherit}
 #result{inset:0;display:grid;place-items:center;pointer-events:auto;background:#030f208c;z-index:6;overflow:auto;padding:10px}
-#result .card,dialog{background:var(--panel);color:var(--ink);border-radius:18px;padding:clamp(16px,3vw,32px);box-shadow:0 24px 60px #00081866;
-  border:1px solid #072f5940;text-align:center;max-width:95vw}
+#result .card,dialog{background:var(--solid);color:var(--text);border-radius:var(--sheet-radius);padding:clamp(16px,3vw,28px);
+  box-shadow:var(--lift);border:1px solid var(--line);text-align:left;max-width:95vw}
 dialog{width:min(490px,95vw);max-height:90dvh;overscroll-behavior:contain}
-dialog::backdrop{background:#030f208c}
-#result h1,dialog h2{margin:0 0 8px;font:clamp(26px,4vw,38px)/1.1 var(--display)}
-/* The race's own screens wear the instruments' navy. */
-:is(#options,#briefing,#outing),dialog#timesheet[open],#result .card{background:var(--solid);color:var(--text);border:1px solid var(--line)}
-:is(#options,#briefing,#outing,#timesheet,#result) :focus-visible{outline-color:var(--gold)}
+dialog::backdrop{background:var(--scrim)}
+#result h1,dialog h1,dialog h2{margin:0 0 10px;font:400 var(--title)/1.1 var(--display)}
+dialog h3{margin:18px 0 8px;font:400 var(--heading)/1.15 var(--display)}
+/* :where keeps these under any component's own rule. */
+:where(dialog,#result) button{border:1px solid var(--line);border-radius:var(--button-radius);background:var(--button-fill);
+  color:var(--text);min-height:44px;padding:9px 16px;font-weight:850;line-height:1.2}
+:where(dialog,#result) button.primary{border-color:transparent;background:var(--gold-fill);color:var(--on-chosen);font-weight:900}
+:where(dialog,#result) button:disabled{opacity:.55}
+:is(dialog,#result) :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+/* The footer every dialog closes from: the gold button first, under a hairline. */
+.dialog-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+/* A short list of choices, the chosen one lit. */
+.segmented{display:flex;gap:2px;padding:3px;background:var(--well);border:1px solid var(--line);border-radius:var(--radius)}
+.segmented>button{flex:1;border:0;border-radius:10px;background:none;color:var(--muted)}
+.segmented>button[aria-pressed=true]{background:var(--chosen);color:var(--on-chosen)}
+#outing button{display:block;width:100%;margin-top:8px}
+#outing p{margin:0 0 6px;line-height:1.4}
+#outing #outing-back{width:auto;margin-top:16px}
+#options #sailing-settings,#options #sailing-settings .assist-choice{justify-content:flex-start}
 .trophy{font-size:52px;color:var(--gold);text-shadow:0 3px 10px #00081888}
 #logbook{max-width:44ch;margin:14px auto}
 /* The placing colours the trophy: gold, silver, bronze, then the club's blue. */
@@ -189,7 +216,7 @@ dialog::backdrop{background:#030f208c}
 #series-table{border-collapse:collapse;margin:14px auto;font-size:clamp(11px,2.8vw,15px)}
 #series-table th,#series-table td{padding:5px .45em;border-bottom:1px solid #ccd5d9}
 #series-table th[scope=row]{text-align:left}
-#sound-card,.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+#sound-card,.actions{display:flex;flex-wrap:wrap;gap:10px}
 #sound-card label{width:100%;display:flex;gap:15px;align-items:center}
 #volume{flex:1;accent-color:var(--gold)}
 #options[open]{display:flex;flex-direction:column;padding:0;width:min(600px,95vw);overflow:hidden;font-size:16px}
@@ -392,10 +419,10 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   body:has(#countdown:not([hidden])) #bearing{visibility:hidden}
   .pads,.touch{--pad:44px}
   .touch{--tiller-h:72px;--rope-h:clamp(110px,calc(100vh - var(--edge) - var(--dial) - 106px),330px)}
-  /* No height to spare along the bottom: the map credit sits under the chart, out of both thumbs' way. */
-  .touch #credit{left:8px;right:auto;bottom:auto;top:174px;transform:none;width:136px;white-space:normal;text-align:left;font-size:9px}
   .touch #rope{bottom:12px}
   .touch #tiller{bottom:8px}
+  /* The map credit is one slim line along the top edge, between the race strip and the dial: no thumb goes there. */
+  .touch #credit{left:calc(50% + 24px);top:1px;bottom:auto;transform:translateX(-50%);font-size:9px;line-height:13px;padding:0 6px}
   #message{bottom:25px;max-width:calc(100% - 315px);font-size:15px}
   .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:15px}
   body:not(.touch) #message{bottom:83px}
@@ -403,6 +430,11 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #controls .card{min-width:0}
   #controls .card:last-child,#controls .keys{display:none}
   #credit{font-size:9px}
+}
+/* Too narrow for that gap: it runs along the bottom edge, under the tiller. */
+@media(max-height:550px) and (max-width:759px) and (orientation:landscape){
+  .touch #credit{left:50%;top:auto;bottom:0}
+  .touch #tiller,.touch #rope{bottom:15px}
 }
 @media(max-height:420px) and (max-width:660px){
   .touch #message{top:101px;bottom:auto;max-width:60%}
@@ -588,9 +620,9 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 #top #pause{pointer-events:auto;border:0;text-align:left;cursor:pointer}
 #top #pause .label:after{content:"  Ⅱ" / "";font-size:.72em;color:var(--muted)}
 #windclock{background:none;border:0;box-shadow:none}
-#windclock .goal,#windclock .speedo{display:none}
+#windclock .goal,#windclock .escape,#windclock .speedo{display:none}
 #windclock.perfect .active-bearing{fill:var(--bearing-gold)}
-#windclock.no-go .active-bearing{fill-opacity:.45}
+#windclock.no-go .active-bearing{fill:var(--coral);fill-opacity:.45}
 #windclock .dial-boom.gleam path{stroke:#ffc94a}
 #windclock .sail-force.gleam{fill:#ffc94a}
 #windclock .sector-speed,#windclock .breeze{paint-order:stroke;stroke:#08192fcc;stroke-width:1.1px;font-variant-numeric:tabular-nums}
@@ -603,10 +635,10 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   body:not(.feel) #top #speed-card{display:none}
   #windclock{padding:0}
   #windclock .instruments{position:absolute;right:calc(100% + 8px);top:0;display:grid;
-    grid-template-columns:calc(112 * var(--u)) calc(134 * var(--u));grid-template-rows:repeat(3,auto);column-gap:calc(12 * var(--u));
+    grid-template-columns:calc(112 * var(--u)) calc(134 * var(--u));grid-template-rows:auto repeat(2,calc(38 * var(--u)));column-gap:calc(12 * var(--u));
     row-gap:calc(5 * var(--u));align-content:center;padding:calc(10 * var(--u)) calc(14 * var(--u));background:var(--glass);
     border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--soft);text-align:left;color:var(--text)}
-  #windclock .compass{font-size:11px}
+  #windclock .compass{font-size:10px}
   #windclock .breeze{font-size:11px}
   #windclock .compass.between{display:none}
   #windclock .speedo{display:block;grid-column:1;grid-row:1/4;align-self:center}
@@ -623,6 +655,15 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   .goal b{font-weight:800}
   .goal small{grid-column:2;font-size:calc(15 * var(--u));color:var(--gold)}
   .goal small:empty,.trim-goal small,.auto-balance .goal small{display:none}
+  #windclock .balance-goal{grid-row:2}
+  #windclock .trim-goal{grid-row:3}
+  /* Head to wind both goals are out of reach, so their two rows say which way to turn instead. */
+  #windclock.no-go .goal{visibility:hidden}
+  #windclock.no-go .escape{display:grid;grid-column:2;grid-row:2/4;grid-template-columns:auto 1fr;column-gap:calc(10 * var(--u));
+    align-content:center;align-items:center}
+  .escape i{grid-row:span 2;font-style:normal;font-size:calc(34 * var(--u));line-height:1;color:var(--gold)}
+  .escape b{font-size:calc(17 * var(--u));line-height:1.2;color:var(--text)}
+  .escape small{font-size:calc(14 * var(--u));line-height:1.2;color:var(--muted)}
   #windclock .goal.gleam{color:var(--text);filter:none}
   .goal.gleam:before{background:var(--gold);border-color:var(--gold)}
 }
@@ -630,7 +671,7 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   #windclock .sector-speed,#windclock .wisps{display:none}
   /* A small dial keeps north and the wind's strength, large. */
   #windclock .compass:not(.north){display:none}
-  #windclock .compass{font-size:15px}
+  #windclock .compass{font-size:14px}
   #windclock .breeze{font-size:19px}
 }
 
@@ -640,22 +681,6 @@ body.simple:is(.underway,.keys-known) .sheet-end .word{display:none}
 body.simple #controls:has(.lit),body.simple:has(#options[open]) #controls{opacity:1}
 body.simple:has(#options[open]) .sheet-end .word{display:inline}
 
-dialog#timesheet[open]{border-radius:18px;box-shadow:0 24px 60px #00081866;font:16px/1.35 "Nunito Variable",system-ui,sans-serif}
-dialog#timesheet .sheet-pins{display:none}
-dialog#timesheet header{padding:0}
-dialog#timesheet :is(h2,h3){font:24px/1.15 var(--display);letter-spacing:.01em;text-transform:none}
-dialog#timesheet .sheet-pennant path:first-child{stroke:#cfe4ff}
-dialog#timesheet .sheet-tabs button{background:#ffffff17;color:var(--text);min-height:40px;font-size:15px}
-dialog#timesheet .sheet-tabs [aria-pressed=true]{background:#f4f8fc;color:#08213d}
-dialog#timesheet :is(#sheet-facts,table,.sheet-summary,#sheet-won,#sheet-season-note){font:15px/1.35 "Nunito Variable",system-ui,sans-serif;font-variant-numeric:tabular-nums}
-dialog#timesheet #sheet-facts dt{color:var(--muted)}
-dialog#timesheet :is(.sheet-scroll,.sheet-summary){border:1px solid var(--line);border-radius:12px}
-dialog#timesheet thead th{background:#122a48;border-bottom:1px solid var(--line)}
-dialog#timesheet tbody :is(td,th){border-bottom:1px solid #bedcff1f;padding:4px 8px}
-dialog#timesheet tbody tr:nth-child(even){background:#ffffff0a}
-dialog#timesheet tbody tr.mine{background:#ffc94a2e}
-@media(max-width:560px){dialog#timesheet tbody :is(td,th),dialog#timesheet thead th{padding:4px}}
-dialog#timesheet #sheet-close{align-self:flex-end;min-height:44px;font:20px var(--display);color:#08213d}
 /* The replay's panels are instruments too. */
 body #review :is(button,select){background:#ffffff17;color:var(--text);border-color:var(--line)}
 body #review #play{background:var(--gold);color:#08213d}

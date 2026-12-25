@@ -73,6 +73,12 @@ function table(player: FleetBoat, series: SeriesState) {
     <tbody>${rows}</tbody></table>`;
 }
 
+/** What a page with nothing on it yet says: what goes here and how to get it. */
+function empty(title: string, text: string) {
+  return `<div class="club-empty"><svg viewBox="0 0 58 20" aria-hidden="true">${pennant(book.flag)}</svg>
+    <strong>${title}</strong><span>${text}</span></div>`;
+}
+
 function scorebook(player: FleetBoat) {
   const history = book.history[liveryKey(player)];
   const number = Math.ceil(history.length / rounds) || 1;
@@ -86,7 +92,7 @@ function scorebook(player: FleetBoat) {
   const rival = records.find(row => fleet.includes(row.boat))?.boat ?? fleet[1];
   return `<h3>Season ${number} · ${label(player)}</h3>
     <div class="club-course" aria-label="${races} of 9 races sailed">${Array.from({ length: rounds }, (_, i) =>
-      `<div>Series ${i + 1} ${SERIES_WINDS.map((_, j) => j < (current[i]?.results.length ?? 0) ? "●" : "○").join("")}</div>`).join("")}</div>
+      `<div>Series ${i + 1} <i>${SERIES_WINDS.map((_, j) => j < (current[i]?.results.length ?? 0) ? "<b>●</b>" : "○").join("")}</i></div>`).join("")}</div>
     <p>${cup ? "🏆 " + cup + " cup!" : places.length === rounds ? "Season over. Start a new series to try again." : ""}
     ${places.length ? "Series places " + places.join(" + ") + " = " + total + " points." : ""}</p>
     <p>Finish all nine club races in this boat for bronze. Add your three series places. Score 9 or less for silver, 6 or less for gold.</p>
@@ -95,13 +101,13 @@ function scorebook(player: FleetBoat) {
       ${history.map((s, i) => `<details ${i === history.length - 1 ? "open" : ""}><summary>Season ${Math.floor(i / rounds) + 1} · Series ${i % rounds + 1}</summary>${table(player, s)}</details>`).reverse().join("")}
       <h3>Rivalries</h3><table><thead><tr><th>Rival</th><th>Wins</th><th>Losses</th><th>Ties</th></tr></thead>
       <tbody>${records.map(r => `<tr><th scope="row">${label(r.boat)}</th><td>${r.wins}</td><td>${r.losses}</td><td>${r.ties}</td></tr>`).join("")}</tbody></table>`
-    : "<p>Start a club series from the dock to fill your scorebook.</p>"}`;
+    : empty("Your scorebook is waiting", "Start a club series from the dock to fill your scorebook.")}`;
 }
 
 function locker() {
   const cups = trophies(book);
   const available = unlocked();
-  return `<h3>Season cups</h3>${cups.map(c => `<p>🏆 ${c.cup} · ${label(c.boat)} · Season ${c.number}</p>`).join("") || "<p>Finish all nine races of a season for your first cup.</p>"}
+  return `<h3>Season cups</h3>${cups.map(c => `<p>🏆 ${c.cup} · ${label(c.boat)} · Season ${c.number}</p>`).join("") || empty("No cups yet", "Finish all nine races of a season for your first cup.")}
     <h3>Skill badges</h3><p>Finish a race to keep your badges.</p>
     ${Object.entries(badges).map(([key, text]) => `<div class="club-badge"><b aria-label="${book.badges.includes(key) ? "Earned" : "To earn"}">${book.badges.includes(key) ? "★" : "☆"}</b> ${text}</div>`).join("")}
     <h3>Dock pennants</h3><p>Choose a flag for your mast at the dock.</p>
@@ -118,9 +124,9 @@ export function bindClubhouse(): void {
   const dialog = document.createElement("dialog");
   dialog.id = "clubhouse";
   dialog.setAttribute("aria-labelledby", "club-title");
-  dialog.innerHTML = `<header><h2 id="club-title">Clubhouse</h2><button id="club-done">Done</button></header>
-    <nav>${["Season", "Awards", "Sailors"].map(name => `<button data-view="${name}">${name}</button>`).join("")}</nav>
-    <p role="alert"></p><section></section>`;
+  dialog.innerHTML = `<header><h2 id="club-title">Clubhouse</h2>
+    <nav class="segmented">${["Season", "Awards", "Sailors"].map(name => `<button data-view="${name}">${name}</button>`).join("")}</nav></header>
+    <p role="alert"></p><section></section><footer class="dialog-actions"><button id="club-done" class="primary">Done</button></footer>`;
   document.body.append(dialog);
   const content = dialog.querySelector("section")!;
   const alert = dialog.querySelector('[role="alert"]')!;
