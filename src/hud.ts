@@ -24,6 +24,19 @@ const byId = (id: string) => document.getElementById(id)!;
 let windClock: ReturnType<typeof createWindClock> | null = null;
 let windSector: ReturnType<typeof bindWindSector> | undefined;
 const feelKey = "tom-tom-feel-mode";
+const keysKey = "tom-tom-keys-known";
+/** The sailor has sailed with the key hints before, so they stay out of the way until asked for. */
+let keysKnown = false;
+try { keysKnown = localStorage.getItem(keysKey) === "1"; } catch { /* storage unavailable */ }
+
+/** Twenty seconds of racing is enough to have met the helm. */
+function learnKeys(state: RaceState, racing: boolean) {
+  if (!keysKnown && racing && state.countdown <= 0 && state.boat.time > 20) {
+    keysKnown = true;
+    try { localStorage.setItem(keysKey, "1"); } catch { /* This visit only. */ }
+  }
+  document.body.classList.toggle("keys-known", keysKnown && racing);
+}
 
 /**
  * Feel mode hides the wind instruments (wind clock and bearing) so the sailor reads the
@@ -250,11 +263,14 @@ export function syncHud(
   state: RaceState, best: number | null, { coachLine = "", savedRaces = 0, challenge, practice, debrief }: HudExtras = {},
 ) {
   const { boat } = state;
+  // The sheet gauge already says which way to move the sheet, so the coach's telltale version of it stays off screen.
+  if (/Ease the sheet|Sheet on a touch/.test(coachLine)) coachLine = "";
   const club = state.startMode === "club";
   const lesson = challenge?.lesson;
   const coached = challenge?.coached ? challenge : undefined;
   const steps = coached?.course.steps ?? [];
   drawMinimap(byId("minimap") as HTMLCanvasElement, state, !challenge);
+  learnKeys(state, !challenge && state.mode === "sailing");
   const prestart = !challenge && state.countdown > 0;
   byId("top").toggleAttribute("data-prestart", prestart);
   setText(byId("clock-label"), prestart ? "Starts in" : "Time");
@@ -299,7 +315,7 @@ export function syncHud(
   // Coached steps give their own instructions (a tack sails into the wind on purpose), so say only what the sail is doing.
   const feel = (coached || prestart || state.assistance === "fun"
     ? { drawing: "Drawing", tight: "Sail too tight", flapping: "Sail flapping", "into wind": "Sail luffing · no drive" }
-    : { drawing: "Drawing", tight: "Too tight · Ease ↓", flapping: "Luffing · Sheet in ↑", "into wind": "Turn out of the wind" })[boat.trimState];
+    : { drawing: "Drawing", tight: "Too tight · Ease ↓", flapping: "Luffing · Sheet in ↑", "into wind": "No drive" })[boat.trimState];
   setText(byId("sheet-feel"), feel);
   setText(byId("board"), boat.boardRaised ? "Board up" : "Board down");
   const boardPad = document.querySelector<HTMLElement>('#pads-weight [data-action="board"]');
@@ -335,7 +351,9 @@ export function syncHud(
     const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
       : delta < 0 ? "← Left · port" : "Right · starboard →";
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
-    setText(bearing, turn + " · " + (aim !== target ? "Sail upwind" : metres + " m") + (club ? " · " + bearingText(target) : ""));
+    const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
+    setText(bearing, [turn, aim !== target ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
+      .filter(Boolean).join(" · "));
   }
   const prompt = lesson ? lessonPrompt(challenge.index, boat) : undefined;
   // Coached lessons: a recent checkpoint line, else a warning, else the coach's instruction (guided) or the step name.
@@ -391,9 +409,7 @@ export function syncHud(
     else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {
-      if (state.assistance !== "fun" && boat.trimState === "tight") tip = "Ease the sheet until both telltales stream aft.";
-      else if (state.assistance !== "fun" && boat.trimState === "flapping") tip = "Sheet in until it stops flapping.";
-      else if (boat.trimState === "into wind") tip = "Turn out of the orange zone to catch the wind.";
+      if (boat.trimState === "into wind" && !document.body.classList.contains("touch")) tip = "Turn out of the orange zone to catch the wind.";
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }
   }

@@ -3,48 +3,48 @@
 #route { position: relative; height: clamp(240px, min(66vh, 64vw, 100dvh - 120px), 540px); background: #22628f; }
 #route-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #route-ribbon { position: absolute; left: 12px; top: 12px; z-index: 1; display: flex; align-items: center; gap: 10px;
-  max-width: calc(100% - 210px); padding: 8px 14px 8px 10px; border: 2.5px solid var(--ink); border-radius: 16px;
-  background: #fffef7f2; box-shadow: 0 3px 0 #04305066; }
+  max-width: calc(100% - 210px); padding: 8px 14px 8px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--glass); box-shadow: var(--soft); }
 #result #route-ribbon .trophy { font-size: 30px; line-height: 1; }
 #result #route-ribbon h1 { display: inline; margin: 0 10px 0 0; font-size: clamp(22px, 3vw, 28px); }
-#result #result-copy { display: inline; font-size: 14px; font-weight: 850; }
-#route-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 11px; margin: 6px 0 0; padding: 0; font-size: 12px; font-weight: 850; }
+#result #result-copy { display: inline; font-size: 15px; font-weight: 850; font-variant-numeric: tabular-nums; }
+#route-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 11px; margin: 6px 0 0; padding: 0; font-size: 15px; font-weight: 800; }
 #route-legend li { display: flex; align-items: center; gap: 5px; }
 #route-legend li::before { content: ""; width: 16px; height: 4px; border-radius: 2px; background: var(--swatch); box-shadow: 0 0 0 1.5px #042f50aa; }
-#route-legend li.more { color: #4d6478; }
+#route-legend li.more { color: var(--muted); }
 #route-legend li.more::before { display: none; }
 
 /* The three stars sit along the bottom of the map as chips; the Stats tab opens them out to say why. */
 #result #skill-stars { position: absolute; left: 0; right: 0; bottom: 10px; z-index: 3; display: flex; justify-content: center;
   gap: 8px; margin: 0; padding: 0 10px; max-width: none; pointer-events: none; }
-#result #skill-stars li { display: flex; flex-direction: row; gap: 5px; padding: 4px 12px 4px 7px; border-radius: 999px; background: #e9eef2;
-  box-shadow: inset 0 0 0 2px #c9d2db, 0 2px 0 #04305066; }
-#result #skill-stars li.earned { background: #fff1b0; box-shadow: inset 0 0 0 2px var(--gold), 0 2px 0 #04305066; }
+#result #skill-stars li { display: flex; flex-direction: row; gap: 5px; padding: 4px 13px 4px 8px; border-radius: 999px; background: #0b1f39eb;
+  box-shadow: inset 0 0 0 1px var(--line), var(--soft); }
+#result #skill-stars li.earned { background: #2b3040f2; box-shadow: inset 0 0 0 1.5px var(--gold), var(--soft); }
 #result #skill-stars .skill-badge { font-size: 18px; }
-#result #skill-stars strong { font-size: 14px; }
+#result #skill-stars strong { font-size: 15px; }
 #result #skill-stars small { display: none; }
 #result[data-tab=notes] #skill-stars li { flex-direction: column; border-radius: 14px; padding: 6px 10px; max-width: 200px; text-align: center; }
 #result[data-tab=notes] #skill-stars small { display: block; }
 
 .route-panel { position: absolute; left: 12px; right: 12px; top: 12px; bottom: 60px; z-index: 2; overflow: auto;
-  padding: 14px 18px; border: 2.5px solid var(--ink); border-radius: 16px; background: #fffef7; text-align: center; }
+  padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--solid); text-align: center; }
 #result:not([data-tab=route]) #route-ribbon { visibility: hidden; }
 #result[data-tab=notes] .route-panel { bottom: 104px; }
 #result .route-panel #logbook { margin: 6px auto; max-width: 60ch; }
 
 #result #route-play { position: absolute; right: 66px; top: 18px; z-index: 1; margin: 0; min-height: 32px; padding: 4px 10px;
-  border: 2px solid var(--ink); border-radius: 11px; background: #fffef7; font-size: 13px; font-variant-numeric: tabular-nums; }
-#route-play .clock { color: #0b5c7d; }
+  font-size: 15px; font-variant-numeric: tabular-nums; }
+#result #route-play.primary, #result #route-play { background: #0b1f39e6; }
+#route-play .clock { color: var(--gold); }
 #result:not([data-tab=route]) #route-play { display: none; }
 
-#result-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 3px solid var(--ink); }
+#result-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 #result-tabs, #result-tabs > [role=tablist] { display: flex; flex-wrap: wrap; gap: 3px; }
-#result-tabs { padding: 3px; border-radius: 14px; background: #dcefff; }
-#result #result-tabs button { margin: 0; min-height: 40px; padding: 6px 12px; border-radius: 11px; background: none; font-size: 14px; }
-#result #result-tabs [aria-selected=true] { background: var(--ink); color: #fffef7; }
+#result-tabs { padding: 3px; border-radius: var(--radius); background: #030f2080; }
+#result #result-tabs button { margin: 0; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 10px; font-size: 15px; }
+#result #result-tabs [aria-selected=true] { background: #f4f8fc; color: #08213d; }
 #result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 #result #result-actions button { margin: 0; }
-#result #result-actions #again { margin-bottom: 5px; }
 
 @media (max-width: 640px) {
   /* Upright, the map takes the height the narrow card leaves free. */
@@ -57,8 +57,8 @@
   #result-tabs { width: 100%; }
   #result #route-ribbon .trophy { display: none; }
   #result #skill-stars { gap: 4px; }
-  #result #skill-stars li { padding: 3px 8px 3px 5px; }
-  #result #skill-stars strong { font-size: 12px; }
+  #result #skill-stars li { padding: 3px 7px 3px 4px; gap: 3px; }
+  #result #skill-stars strong { font-size: 15px; }
 }
 /* A phone on its side: the tabs and buttons stand in a column beside the map, so the map keeps the full height. */
 @media (max-height: 500px) {
@@ -67,13 +67,12 @@
   #result #route-ribbon .trophy { display: none; }
   #route-ribbon { padding: 5px 10px; max-width: calc(100% - 128px); }
   #result #route-ribbon h1 { font-size: 20px; }
-  #result #result-copy { font-size: 12px; }
+  #result #result-copy { font-size: 15px; }
   #result #route-play { right: 10px; top: 76px; }
   #result-bar { flex-direction: column; align-items: stretch; flex-wrap: nowrap; width: 178px; padding: 8px; border-top: 0;
-    border-left: 3px solid var(--ink); overflow: auto; }
+    border-left: 1px solid var(--line); overflow: auto; }
   #result-tabs, #result-tabs > [role=tablist], #result-actions { flex-direction: column; flex-wrap: nowrap; width: 100%; margin: 0; }
-  #result #result-tabs button, #result #result-actions button { min-height: 36px; padding: 4px 10px; font-size: 14px; }
-  #result #result-actions #again { margin-bottom: 4px; }
+  #result #result-tabs button, #result #result-actions button { min-height: 36px; padding: 4px 10px; font-size: 15px; }
 }
 
 /* The replay's corner map, where the race minimap sits while racing. Select it to see it large. */
@@ -85,3 +84,6 @@
 @media (max-width: 950px) { #review #review-map { left: 8px; top: 112px; width: 170px; } }
 /* A phone on its side keeps the key moments on the left, so the map moves under the wind clock. */
 @media (max-height: 550px) and (orientation: landscape) { #review #review-map:not(.big) { left: auto; right: 8px; top: 108px; width: 150px; } }
+
+#series-table th, #series-table td { border-color: var(--line); }
+#podium div { color: #08213d; }

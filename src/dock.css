@@ -5,7 +5,7 @@ body.docked { --menu:clamp(320px,38vw,640px); --stage-height:100% }
   inset:0;
   z-index:4;
   grid-template-columns:var(--menu) 1fr;
-  color:#f4fbff;
+  color:var(--text);
   font-size:clamp(16px,min(1.55vw,2.55vh),26px);
   overflow:auto;
 }
@@ -20,12 +20,13 @@ body.docked:not(.choosing) #scene {
   flex-direction:column;
   justify-content:safe center;
   padding:2vh 10%;
-  background:linear-gradient(145deg,#103f59,#05283f 65%,#062338);
-  box-shadow:8px 0 30px #012b4326;
+  background:linear-gradient(160deg,#153152,#0a1d35 60%,#081a31);
+  border-right:1px solid var(--line);
+  box-shadow:8px 0 30px #00081833;
 }
 .launch h1 { margin:3vh 0 4vh; width:min(100%,49vh); transform:rotate(-2deg); font-size:inherit }
 .launch h1 svg { display:block; width:100%; height:auto; fill:white; font:400 93px var(--display); letter-spacing:-3px }
-#dock button:focus-visible { outline:3px solid #fff; outline-offset:2px }
+#dock button:focus-visible { outline:3px solid var(--gold); outline-offset:2px }
 .launch nav { display:grid }
 .launch button {
   display:flex;
@@ -38,29 +39,30 @@ body.docked:not(.choosing) #scene {
 }
 .launch button span[aria-hidden] { font-size:1.25em; font-weight:400 }
 .launch #sail {
-  background:linear-gradient(110deg,#ffdd69,#ffbb39);
-  color:#062943;
+  background:linear-gradient(180deg,#ffd768,#ffc03a);
+  color:#08213d;
   font-size:1.32em;
   font-weight:1000;
   min-height:max(48px,2.85em);
   border:0;
-  border-radius:.52em;
+  border-radius:var(--radius);
   padding:0 .95em;
   box-shadow:0 4px 12px #00162845,inset 0 1px #fff8;
 }
 #difficulty { margin:2.9vh 0 0; font-size:.9em }
 #difficulty strong { font-weight:900 }
-#difficulty div { display:grid; grid-template-columns:repeat(3,1fr); background:#001b30a6; padding:4px; border-radius:.8em; margin:.55em 0 }
-#difficulty button { justify-content:center; min-height:max(44px,2.6em); border:0; border-radius:.6em; color:#c6e1ef }
-#difficulty [aria-pressed=true] { background:#90ebde; color:#003447; font-weight:950 }
-#difficulty-note { margin:0; font-size:.9em; color:#badbe9; min-height:2.55em }
-#stars { font-size:.8em; color:#ffdb76 }
+#difficulty div { display:grid; grid-template-columns:repeat(3,1fr); background:#030f2080; border:1px solid var(--line); padding:4px; border-radius:var(--radius); margin:.55em 0 }
+#difficulty button { justify-content:center; min-height:max(44px,2.6em); border:0; border-radius:10px; color:var(--muted) }
+#difficulty [aria-pressed=true] { background:#f4f8fc; color:#08213d; font-weight:950 }
+#difficulty-note { margin:0; font-size:max(15px,.9em); color:var(--muted); min-height:2.55em }
+#stars { font-size:max(15px,.8em); color:var(--gold); margin-left:auto; margin-right:.6em }
+#ladder-open::after { content:"→" / ""; font-size:1.25em; font-weight:400 }
 #club { border:0 }
 #club svg { width:1.07em; stroke-width:1.6 }
 .club-links { display:grid; grid-template-columns:repeat(3,1fr); gap:.48em; margin-top:1.6vh }
 .launch .club-links button {
   justify-content:center; background:#ffffff10; text-align:center;
-  font-size:.8em; border-radius:.6em; border:1px solid #ffffff30; padding:3px;
+  font-size:max(15px,.8em); border-radius:var(--radius); border:1px solid var(--line); padding:3px;
 }
 .river-view { position:relative; background:linear-gradient(transparent 73%,#002039c9) }
 #choose-boat {
@@ -77,23 +79,23 @@ body.docked:not(.choosing) #scene {
   text-shadow:0 1px 4px #013148;
 }
 #dock-pennant { width:2em; stroke:none }
-#choose-boat small { display:block; letter-spacing:.05em; margin-bottom:.2em; font-size:.65em }
-.change-boat { margin-left:auto; white-space:nowrap; border:1px solid #ffffff80; border-radius:2em; padding:.75em 1em; font-size:.75em; background:#04294270 }
+#choose-boat small { display:block; letter-spacing:.05em; margin-bottom:.2em; font-size:max(15px,.65em) }
+.change-boat { margin-left:auto; white-space:nowrap; border:1px solid var(--line); border-radius:var(--radius); padding:.75em 1em; font-size:max(15px,.75em); background:#081a31a6 }
 .change-boat span { margin-left:.45em }
 .docked #tools {
   top:max(12px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right));
-  gap:0; background:#fffef5ee; border-radius:2em; box-shadow:0 2px 10px #0d334022;
+  gap:0; background:var(--glass); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--soft);
 }
 .docked #tools .round {
-  background:none; color:#07385b; box-shadow:none; border:0;
+  background:none; box-shadow:none; border:0;
   width:clamp(44px,3.5vw,64px); font-size:clamp(16px,1.35vw,24px); transform:none;
 }
 #dock button:active { opacity:.8 }
 @media(hover:hover) {
-  .launch button:hover { color:#90ebde }
+  .launch button:hover { color:var(--gold) }
   #difficulty button[aria-pressed=false]:hover,.launch .club-links button:hover { background:#ffffff20 }
   .launch #sail:hover { filter:brightness(1.08) }
-  #choose-boat:hover .change-boat { background:#042942 }
+  #choose-boat:hover .change-boat { background:#081a31 }
 }
 @media(max-width:680px) and (orientation:portrait), (max-aspect-ratio:3/4) {
   body.docked { --menu:0px; --stage-height:clamp(166px,44vh,100vh - 400px) }
@@ -110,16 +112,17 @@ body.docked:not(.choosing) #scene {
   body.docked { --menu:max(266px,42vw) }
   .launch { padding:4px 6%; font-size:15px }
   .launch h1 { width:min(38vh,60%); margin:0 auto 6px }
-  .launch nav { grid-template-columns:1fr 1fr; gap:0 10px }
+  .launch nav { grid-template-columns:.85fr 1.15fr; gap:0 10px }
   #sail,#difficulty,#club { grid-column:1/-1 }
   #difficulty { margin:7px 0 0 }
   #difficulty div { margin:2px 0; padding:2px }
   .launch button,#difficulty button,.launch #sail { min-height:38px }
   .club-links { margin:0 }
   #choose-boat { font-size:14px; bottom:1% }
+  .launch .club-links button,.change-boat,#difficulty-note { font-size:13px }
+  #choose-boat small { font-size:12px }
   .change-boat { padding:.6em }
-  #stars { display:none }
-  #ladder-open { justify-content:center }
+  #stars { font-size:12px; margin-right:.4em }
 }
 @media(max-height:360px) and (orientation:landscape) {
   .launch h1 { filter:drop-shadow(0 2px 3px #012d4caa); position:absolute; left:calc(var(--menu) + 10px); top:10px }

@@ -31,7 +31,7 @@ export function bindWindSector(host: HTMLElement) {
     // Head to wind and dead downwind each form a single sector across both tacks.
     const from = bounds.from === 0 ? -bounds.to : bounds.from;
     const to = bounds.to === 180 ? 360 - bounds.from : bounds.to;
-    sector.setAttribute("fill", name === "No-go zone" ? "#ffab52" : "#6049c5");
+    sector.setAttribute("fill", name === "No-go zone" ? "#ffab52" : "#4a86e8");
     sector.setAttribute("clip-path", name === "No-go zone" ? "none" : clip);
     sector.setAttribute("d", active ? "M0 0 L" + point(side * from) + " A" + radius + " " + radius +
       " 0 0 " + (side > 0 ? 1 : 0) + " " + point(side * to) + " Z" : "");

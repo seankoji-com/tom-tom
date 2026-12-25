@@ -92,6 +92,8 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
     : `Start → ${order} → Finish`;
   const route = [gate, ...visits.map(i => marks[i]), home];
   const same = (p: number[], q: number[]) => Math.abs(p[0] - q[0]) < 1 && Math.abs(p[1] - q[1]) < 1;
+  // Points along every leg, so no name is written over a dashed line or its arrow.
+  const track: number[][] = [];
   const legs = route.slice(1).map(([x, y], i) => {
     const [a, b] = route[i];
     const last = i === route.length - 2;
@@ -105,26 +107,41 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
     const qx = (a + x) / 2 + nx * bend * 2, qy = (b + y) / 2 + ny * bend * 2;
     const mx = (a + x) / 2 + nx * bend, my = (b + y) / 2 + ny * bend;
     const angle = Math.atan2(y - b, x - a) * 180 / Math.PI;
-    return `<g stroke="${last ? "#89f5cd" : "#ffdf55"}" stroke-width="5" fill="none" stroke-linecap="round">
-      <path d="M${a} ${b} Q${qx} ${qy} ${x} ${y}" stroke-dasharray="9 10"/>
-      <path transform="translate(${mx} ${my}) rotate(${angle})" d="M-7 -9 L5 0 -7 9"/>
+    for (let t = 0; t <= 1; t += 6 / Math.max(6, length)) {
+      const u = 1 - t;
+      track.push([u * u * a + 2 * u * t * qx + t * t * x, u * u * b + 2 * u * t * qy + t * t * y]);
+    }
+    track.push([mx - 6, my], [mx + 6, my], [mx, my - 6], [mx, my + 6]);
+    return `<g stroke="${last ? "#7af2c4" : "#ffc94a"}" stroke-width="3.5" fill="none" stroke-linecap="round">
+      <path d="M${a} ${b} Q${qx} ${qy} ${x} ${y}" stroke-dasharray="8 9"/>
+      <path transform="translate(${mx} ${my}) rotate(${angle})" d="M-6 -7 L4 0 -6 7"/>
     </g>`;
   });
   const boat = project(race?.boat ?? startPosition());
-  // Each name goes beside what it names, on whichever side leaves it furthest from the buoys, the boat and the
-  // names already placed, and inside the chart.
-  const taken: number[][] = [...marks, ...pins, ...finishPins ?? [], boat];
+  // Each name goes beside what it names, pushed outward from the middle of the course: clear of the legs, the
+  // buoys, the boat, the other names and the chart's edge.
+  const middle = [0, 1].map(axis => route.reduce((sum, p) => sum + p[axis], 0) / route.length);
+  const solids = [...marks.map(at => [...at, radius + 3]), ...[...pins, ...finishPins ?? []].map(at => [...at, 10]), [...boat, 20]];
+  // Left, top, right, bottom of everything already written: the wind's description and the north arrow first.
+  const taken: number[][] = [[14, 20, 300, 48], [438, 10, 476, 72]];
   const name = (text: string, [x, y]: number[], gap: number) => {
-    const width = text.length * 12;
+    const width = text.length * 11 + 6, height = 24;
+    const away = Math.atan2(y - middle[1], x - middle[0]);
     let best = [x, y + gap], score = -Infinity;
-    for (let k = 0; k < 8; k++) {
-      const angle = k * Math.PI / 4 + Math.PI / 2;
-      const cx = x + Math.cos(angle) * (gap + width / 2 - 8), cy = y + Math.sin(angle) * gap;
-      const room = Math.min(...taken.map(([tx, ty]) => Math.hypot((tx - cx) / Math.max(1, width / 40), ty - cy)));
-      const outside = Math.max(0, width / 2 + 8 - cx, cx + width / 2 - 492, 82 - cy, cy - 408);
-      if (room - outside * 10 > score) { score = room - outside * 10; best = [cx, cy]; }
+    for (let k = 0; k < 48; k++) {
+      const angle = (k % 16) * Math.PI / 8;
+      const reach = gap - 12 + Math.floor(k / 16) * 12;
+      const cx = x + Math.cos(angle) * (reach + width / 2 - 8), cy = y + Math.sin(angle) * reach;
+      const l = cx - width / 2, t = cy - height / 2, r = cx + width / 2, b = cy + height / 2;
+      const near = ([px, py]: number[], by: number) => px > l - by && px < r + by && py > t - by && py < b + by;
+      const lines = track.filter(p => near(p, 3)).length;
+      const buoys = solids.filter(s => near(s, s[2])).length;
+      const words = taken.filter(o => o[0] < r && o[2] > l && o[1] < b && o[3] > t).length;
+      const outside = Math.max(0, 6 - l, r - 494, 6 - t, b - 412);
+      const value = Math.cos(angle - away) * 6 - reach * 0.4 - lines * 9 - buoys * 60 - words * 80 - outside * 10;
+      if (value > score) { score = value; best = [cx, cy]; }
     }
-    taken.push(best);
+    taken.push([best[0] - width / 2, best[1] - height / 2, best[0] + width / 2, best[1] + height / 2]);
     return `<text x="${best[0]}" y="${best[1] + 8}">${text}</text>`;
   };
   const names = [
@@ -137,24 +154,24 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
   byId("chart").innerHTML = `<svg viewBox="0 0 500 418" role="img" aria-label="North up. ${windLabel}. Start, ${order}, finish.">
     <defs>
       <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
-        <path d="M0 28V0H28" fill="none" stroke="#a2eddf" opacity=".14"/>
+        <path d="M0 28V0H28" fill="none" stroke="#9cc4ee" opacity=".1"/>
       </pattern>
     </defs>
     <rect width="500" height="418" fill="url(#grid)"/>
     ${chartWind(wind)}
     <g fill="#fffef7" text-anchor="middle">
-      <text x="21" y="41" text-anchor="start" fill="#89f5cd">${windLabel}</text>
-      <path d="M456 13L445 45 456 39 467 45Z" fill="#fffef7"/><text x="456" y="68">N</text>
+      <text x="21" y="41" text-anchor="start" fill="#b9d3ea">${windLabel}</text>
+      <path d="M456 13L447 40 456 35 465 40Z" fill="#fffef7"/><text x="456" y="68">N</text>
       ${legs.join("")}
-      <path d="M${pins[0]} L${pins[1]}" stroke="#ffdf55" stroke-width="4" stroke-dasharray="6 4"/>
-      ${finishPins ? `<path d="M${finishPins[0]} L${finishPins[1]}" stroke="#fffef7" stroke-width="4" stroke-dasharray="6 4"/>` : ""}
-      ${[...pins, ...finishPins ?? []].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="8" fill="#ffdf55" stroke="#fff" stroke-width="3"/>`).join("")}
+      <path d="M${pins[0]} L${pins[1]}" stroke="#ffc94a" stroke-width="3" stroke-dasharray="6 4"/>
+      ${finishPins ? `<path d="M${finishPins[0]} L${finishPins[1]}" stroke="#fffef7" stroke-width="3" stroke-dasharray="6 4"/>` : ""}
+      ${[...pins, ...finishPins ?? []].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="7" fill="#ffc94a" stroke="#fff" stroke-width="2.5"/>`).join("")}
       ${marks.map(([x,y], i) => `<g transform="translate(${x} ${y})">
-        <circle r="${radius}" fill="#e54d15" stroke="#fff" stroke-width="4"/>
+        <circle r="${radius}" fill="#d9561f" stroke="#fff" stroke-width="3"/>
         <text y="${radius * 0.43}" font-size="${radius * 1.33}">${i+1}</text>
       </g>`).join("")}
       ${names.join("")}
-      <g visibility="${offChart ? "hidden" : "visible"}" transform="translate(${boat}) rotate(${race?.boat.heading ?? START_HEADING})" stroke="#063b48" stroke-width="2">
+      <g visibility="${offChart ? "hidden" : "visible"}" transform="translate(${boat}) rotate(${race?.boat.heading ?? START_HEADING})" stroke="#06192c" stroke-width="2">
         <path d="M0 -23Q16 -4 9 16H-9Q-16 -4 0 -23Z"/><path d="M0 -11L6 11H-4Z" fill="#32a7d3"/>
       </g>
     </g>
