@@ -102,7 +102,7 @@ body.docked:not(.choosing) #scene {
   #dock { grid-template-columns:100%; grid-template-rows:var(--stage-height) 1fr }
   .river-view { grid-row:1 }
   .launch { padding:8px 6% max(8px,env(safe-area-inset-bottom)) }
-  .launch h1 { filter:drop-shadow(0 2px 3px #012d4caa); position:absolute; top:16px; left:5%; width:min(30vw,180px); margin:0 }
+  .launch h1 { position:absolute; top:16px; left:5%; width:min(30vw,180px); margin:0 }
   #choose-boat { font-size:16px; bottom:3%; left:4%; right:4% }
   #difficulty { margin-top:1.6vh }
   #difficulty div { margin:.3em 0 }
@@ -125,5 +125,5 @@ body.docked:not(.choosing) #scene {
   #stars { font-size:12px; margin-right:.4em }
 }
 @media(max-height:360px) and (orientation:landscape) {
-  .launch h1 { filter:drop-shadow(0 2px 3px #012d4caa); position:absolute; left:calc(var(--menu) + 10px); top:10px }
+  .launch h1 { position:absolute; left:calc(var(--menu) + 10px); top:10px }
 }

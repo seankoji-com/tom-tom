@@ -409,7 +409,7 @@ export function syncHud(
     else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
     if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
     if (!tip && !boat.recover) {
-      if (boat.trimState === "into wind" && !document.body.classList.contains("touch")) tip = "Turn out of the orange zone to catch the wind.";
+      if (boat.trimState === "into wind" && !document.body.classList.contains("touch")) tip = "Turn out of the red zone to catch the wind.";
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";
     }
   }

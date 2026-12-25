@@ -7,7 +7,6 @@ import { LadderProgress } from "./progress";
 import type { InputEvent } from "../sim/race";
 import "./ladder.css";
 
-const icons = ["🎾", "🛟", "⛵", "🚩", "🌊", "⚓"];
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, value = "", css = "") => {
   const node = document.createElement(tag); node.textContent = value; node.className = css; return node;
 };
@@ -44,6 +43,12 @@ export function bindLadder(hooks: {
   function button(parent: HTMLElement, name: string, click: () => void, secondary = false) {
     const b = el("button", name, "river-button" + (secondary ? " secondary" : ""));
     b.onclick = click; parent.append(b); return b;
+  }
+  /** The row of buttons every ladder screen closes from. */
+  function footer(panel: HTMLElement) {
+    const row = el("div", "", "river-bottom dialog-actions");
+    panel.append(row);
+    return row;
   }
   /** How the next coached lesson is sailed: from which tack, and guided or on your own. Retries keep it. */
   let lessonOptions: LessonOptions = { side: 1, guided: true };
@@ -106,16 +111,16 @@ export function bindLadder(hooks: {
     header.append(el("h1", "Coach lessons"));
     panel.append(header, el("p", "Step-by-step lessons with no clock. Try each one guided, then on your own and from the other tack."));
     const cards = el("div"); cards.id = "lesson-cards"; panel.append(cards);
-    for (const lesson of lessons) {
+    lessons.forEach((lesson, i) => {
       const b = el("button", "", "river-card");
       b.dataset.lesson = lesson.id;
-      const icon = el("span", lesson.coached?.group ? "⚖️" : lesson.id === "wind-lab" ? "🌬️" : "⛵", "river-icon");
+      const icon = el("span", String(i + 1), "river-icon");
       icon.setAttribute("aria-hidden", "true");
       b.append(icon, el("strong", lesson.title), el("small", lesson.skill + (lesson.coached?.mirror ? " · both tacks" : "")));
       b.onclick = () => brief(lesson);
       cards.append(b);
-    }
-    const bottom = el("div", "", "river-bottom"); panel.append(bottom);
+    });
+    const bottom = footer(panel);
     button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
     button(bottom, "River ladder", showMenu, true);
   }
@@ -123,8 +128,7 @@ export function bindLadder(hooks: {
     menu = true;
     const panel = modal(true);
     panel.append(el("h2", c.title), el("p", controlNames(c.brief)), el("p", c.medals));
-    const row = el("div", "", "river-bottom");
-    panel.append(row);
+    const row = footer(panel);
     if (c.coached) {
       let side = lessonOptions.side;
       const tack = c.coached.mirror ? el("p", "", "lesson-tack") : null;
@@ -153,9 +157,10 @@ export function bindLadder(hooks: {
       b.disabled = !progress.unlocked(i);
       b.title = b.disabled ? "Earn a star in " + challenges[i - 1].title : controlNames(c.brief) + " " + c.medals;
       b.dataset.course = c.id;
-      const icon = el("span", icons[i], "river-icon");
+      b.dataset.state = b.disabled ? "locked" : n ? "done" : "next";
+      const icon = el("span", String(i + 1), "river-icon");
       icon.setAttribute("aria-hidden", "true");
-      b.append(icon, el("strong", c.title), el("small", c.skill + " · " + (b.disabled ? "Locked" : medals(n))));
+      b.append(icon, el("strong", c.title), el("small", c.skill), el("span", b.disabled ? "Locked" : medals(n), "river-stars"));
       b.onclick = () => brief(c);
       cards.append(b);
     });
@@ -163,7 +168,7 @@ export function bindLadder(hooks: {
     coach.append(el("strong", "Coach lessons"), el("span", "Tack, gybe, wind and balance ›"));
     coach.onclick = showLessons;
     panel.append(coach);
-    const bottom = el("div", "", "river-bottom"); panel.append(bottom);
+    const bottom = footer(panel);
     button(bottom, run ? "Back to race" : hooks.docked() ? "Main menu" : "Back to sailing", run ? exit : close, true);
     if (progress.club) button(bottom, "Club series", () => hooks.race(true));
     if (run && run.stars === null) button(bottom, "Continue challenge", close);
@@ -175,8 +180,7 @@ export function bindLadder(hooks: {
     if (run.lesson) {
       panel.append(el("div", "★", "trophy"), el("h2", "You’re sailing!"),
         el("p", "You turned to starboard and eased the sheet. See how a full sail makes your boat speed up?"));
-      const actions = el("div", "", "river-bottom");
-      panel.append(actions);
+      const actions = footer(panel);
       button(actions, "Race now", () => hooks.race(false)).focus();
       button(actions, "Coach lessons", showLessons, true);
       button(actions, "River ladder", showMenu, true);
@@ -191,7 +195,7 @@ export function bindLadder(hooks: {
       if (n) panel.append(el("p", c.coached.mirror
         ? "Now try it from " + (side > 0 ? "starboard" : "port") + " tack" + (guided ? ", or on your own." : ".")
         : guided ? "Now try it on your own, without the coach's hints." : "Pick another lesson, or run it again."));
-      const row = el("div", "", "river-bottom"); panel.append(row);
+      const row = footer(panel);
       if (n && c.coached.mirror) button(row, "Other tack", () => launch(c, [], { side: side > 0 ? -1 : 1 })).focus();
       button(row, guided ? "On your own" : "Guided", () => launch(c, [], { guided: !guided }), !!n && c.coached.mirror);
       button(row, controlNames("Retry (R)"), () => retry(), true);
@@ -204,7 +208,7 @@ export function bindLadder(hooks: {
     panel.append(title, el("div", medals(n), "river-medals"),
       el("p", n ? (progress.club ? "River ladder complete!" : "You can sail " + challenges[challenges.indexOf(c) + 1].title + " next.") : controlNames(run.line)),
       el("p", c.medals));
-    const row = el("div", "", "river-bottom"); panel.append(row);
+    const row = footer(panel);
     const next = challenges[challenges.indexOf(c) + 1];
     if (n && next) button(row, "Next skill", () => brief(next)).focus();
     if (n && progress.club && !next) button(row, "Club series", () => hooks.race(true)).focus();

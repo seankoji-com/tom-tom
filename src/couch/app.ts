@@ -797,9 +797,9 @@ const TEMPLATE = `
           <li>Numpad keys also work for Keyboard right. Some keyboards cannot register many keys at once: if a key sticks, use a gamepad.</li>
         </ul>
       </div>
-      <footer class="couch-actions">
-        <button type="button" class="couch-button" data-act="close">Back to dock</button>
+      <footer class="couch-actions dialog-actions">
         <button type="button" class="couch-button primary" data-act="start" data-default>Start</button>
+        <button type="button" class="couch-button" data-act="close">Back to dock</button>
       </footer>
     </div>
   </section>
@@ -807,7 +807,7 @@ const TEMPLATE = `
     <div class="couch-panel couch-small">
       <h2 id="couch-pause-title">Paused</h2>
       <p class="couch-reason"></p>
-      <footer class="couch-actions couch-stack">
+      <footer class="couch-actions dialog-actions couch-stack">
         <button type="button" class="couch-button primary" data-act="resume" data-default>Resume</button>
         <button type="button" class="couch-button" data-act="keyboard" hidden>Switch to keyboard and resume</button>
         <button type="button" class="couch-button" data-act="restart">Restart race</button>
@@ -822,7 +822,7 @@ const TEMPLATE = `
       <p class="couch-pass-time"></p>
       <p class="couch-pass-who"></p>
       <p>Player 1's run sails beside you as a ghost.</p>
-      <footer class="couch-actions couch-stack">
+      <footer class="couch-actions dialog-actions couch-stack">
         <button type="button" class="couch-button primary" data-act="pass-go" data-default>Player 2, go!</button>
         <button type="button" class="couch-button" data-act="setup">Change setup</button>
       </footer>
@@ -836,7 +836,7 @@ const TEMPLATE = `
         <tbody></tbody>
       </table>
       <p class="couch-series"></p>
-      <footer class="couch-actions couch-stack">
+      <footer class="couch-actions dialog-actions couch-stack">
         <button type="button" class="couch-button primary" data-act="next" data-default>Rematch</button>
         <button type="button" class="couch-button" data-act="setup">Change setup</button>
         <button type="button" class="couch-button" data-act="close">Leave two-player</button>

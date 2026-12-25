@@ -155,6 +155,10 @@ export function profilePath(knots: number, fraction = (a: number) => polarDrive(
 }
 
 let clockSerial = 0;
+/** The face's size inside the dial: its edge, and the no-go wedge, stop short of the ring of compass letters. */
+const FACE = 0.92;
+/** The compass letters' distance from the middle. */
+const LETTERS = 55.2;
 
 /** Builds the dial inside `host` and returns an updater. */
 export function createWindClock(host: HTMLElement) {
@@ -183,6 +187,7 @@ export function createWindClock(host: HTMLElement) {
   const profile = defs.querySelector(`#${prefix}sail-profile path`)!;
   const wisp = defs.querySelector(`#${prefix}wisps path`)!;
   make("circle", { r: "64", fill: "#0a1c33", "fill-opacity": ".94", stroke: "#cfe4ff", "stroke-opacity": ".35", "stroke-width": ".8" });
+  // The face is drawn a little inside the rim, leaving the compass letters a ring of their own.
   const face = make("g", {});
   const draw = (tag: string, attrs: Record<string, string>) => make(tag, attrs, face);
   draw("circle", { r: "50", fill: "#14304f", class: "wind-disc" });
@@ -228,7 +233,7 @@ export function createWindClock(host: HTMLElement) {
     make(
       "path",
       {
-        d: "M0 -63v" + (i % 15 ? 1.7 : 3.2),
+        d: "M0 -63v" + (i % 15 ? 1.2 : 2),
         stroke: "#cfe4ff",
         "stroke-opacity": ".55",
         "stroke-width": i % 15 ? ".3" : ".65",
@@ -236,20 +241,21 @@ export function createWindClock(host: HTMLElement) {
       },
       rim,
     );
-  ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((name, i) => {
+  const letters = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].map((name, i) => {
     const tick = make(
       "text",
       {
         ...font,
         class: "compass" + (i ? "" : " north") + (i % 2 ? " between" : ""),
         fill: i ? "#cddff2" : "#ff7a66",
-        transform: "rotate(" + i * 45 + ") translate(0 -55)",
+        y: "0",
+        dy: ".36em",
       },
       rim,
     );
     tick.textContent = name;
+    return tick;
   });
-  make("path", { d: "M-2 -64H2L0 -59Z", fill: "#ff7a66" }, rim);
   const bearing = make("circle", { r: "1.8", fill: "#ffffff", stroke: "#0a1c33", "stroke-width": ".7" });
   const hullShape = "M0 -16 Q8 -9 5 13H-5Q-8 -9 0 -16Z";
   const hull = make("path", { d: hullShape, fill: "#e5eff288", stroke: "#9dbac8", "stroke-width": ".9" });
@@ -283,6 +289,7 @@ export function createWindClock(host: HTMLElement) {
   panel.innerHTML = `<div class="windclock-name"></div>
     <div class="goal balance-goal"><b>Boat flat</b><small></small></div>
     <div class="goal trim-goal"><b>Trim ideal</b><small></small></div>
+    <div class="escape"><i></i><b></b><small>to get going</small></div>
     <div class="speedo"><svg viewBox="0 0 100 66">
     <text x="50" y="40" font-size="44"></text><text x="50" y="54" font-size="14"></text>
     <path d="M10 62H90" stroke="#ffffff29" stroke-width="3" stroke-linecap="round"/>
@@ -293,6 +300,8 @@ export function createWindClock(host: HTMLElement) {
   const trim = panel.querySelector(".trim-goal")!;
   const gauge = panel.querySelector(".speedo")!;
   const sweep = gauge.querySelector(".sweep")!;
+  const escapeArrow = panel.querySelector(".escape i")!;
+  const escapeWay = panel.querySelector(".escape b")!;
   const balanceHint = balanceGoal.querySelector("small")!;
   const trimHint = trim.querySelector("small")!;
   const [reading, unit] = Array.from(gauge.querySelectorAll("text"));
@@ -312,17 +321,20 @@ export function createWindClock(host: HTMLElement) {
   const spin = (boat: Boat) => {
     const pose = windClockPose(boat);
     const off = pose.boatDeg;
-    const bead = fraction ? (-22 - 28 * fraction(off)).toFixed(2) : "";
+    const bead = fraction ? (FACE * (-22 - 28 * fraction(off))).toFixed(2) : "";
     const key = [off.toFixed(2), boat.heading.toFixed(2), boat.steer.toFixed(3), pose.boomDeg.toFixed(2),
       pose.idealBoomDeg.toFixed(2), bead].join("/");
     if (key === lastSpin) return pose;
     lastSpin = key;
-    face.setAttribute("transform", `rotate(${(-off).toFixed(2)})`);
+    face.setAttribute("transform", `rotate(${(-off).toFixed(2)}) scale(${FACE})`);
     for (const { label, mid } of slices) {
       label.setAttribute("transform", `rotate(${mid}) translate(0 -38) rotate(${(off - mid).toFixed(2)})`);
     }
     breeze.setAttribute("transform", `translate(0 -36) rotate(${off.toFixed(2)})`);
     rim.setAttribute("transform", `rotate(${(-boat.heading).toFixed(2)})`);
+    // Each letter turns back about its own centre, so it stays upright wherever the rim puts it.
+    letters.forEach((letter, i) => letter.setAttribute("transform",
+      `rotate(${i * 45}) translate(0 ${-LETTERS}) rotate(${(boat.heading - i * 45).toFixed(2)})`));
     blade.setAttribute("transform", `rotate(${(-35 * boat.steer).toFixed(2)} 0 13)`);
     boom.setAttribute("transform", `rotate(${(-pose.boomDeg).toFixed(2)})`);
     ideal.setAttribute("transform", `rotate(${(-pose.idealBoomDeg).toFixed(2)})`);
@@ -405,6 +417,11 @@ export function createWindClock(host: HTMLElement) {
     ideal.setAttribute("visibility", pose.inNoGo || pose.trimmed ? "hidden" : "visible");
     set(name, pose.name);
     host.classList.toggle("no-go", pose.inNoGo);
+    // The short way out of the no-go zone: keep turning away from where the wind comes from.
+    if (pose.inNoGo) {
+      set(escapeArrow, off < 0 ? "←" : "→");
+      set(escapeWay, off < 0 ? "Turn left" : "Turn right");
+    }
     set(
       balanceHint,
       flat
