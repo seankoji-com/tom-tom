@@ -92,6 +92,11 @@ export const STRAP_ABOVE_FLOOR = 0.085;
 /** How far to the sailor's side of the strap the ankles stay, so the webbing crosses the instep. */
 const STRAP_CLEAR = 0.045;
 /**
+ * Furthest forward a lone helm's feet go, taken midway between them: the mainsheet's coil lies against the thwart
+ * forward of this (./hull.ts SHEET_TAIL).
+ */
+const COIL_CLEAR_Z = 0.29;
+/**
  * How fast the sailor moves about the boat, however fast the sim's weight moves: the hips' speed, metres per
  * second, and how fast the trunk turns and leans, radians per second. Crossing the boat takes about 0.6 s.
  */
@@ -1132,14 +1137,17 @@ export class SailorRig {
       } else {
         // Seated on the side: feet on the floor in front, toward the middle of the boat.
         v1.copy(hips).addScaledVector(facing, 0.4).addScaledVector(pelvisLeft, sign * 0.1);
-        v1.x = side * Math.min(Math.max(side * v1.x, STRAP_CLEAR), cockpit.halfBeam - 0.2);
+        // Toes under the strap: the ankles just to the sailor's side of it, the toes reaching across.
+        v1.x = side * (STRAP_CLEAR + 0.015);
         v1.y = floor;
         footTarget.lerp(v1, settled);
         pole.copy(Y).addScaledVector(facing, lerp(1.4, 0.35, settled)).addScaledVector(pelvisLeft, sign * 0.5 * (1 - settled));
       }
-      footTarget.z = Math.max(footTarget.z, footForward);
+      // Crouched or seated, a lone helm's feet stay aft of the sheet's coil.
+      const clear = behindThwart ? footForward : COIL_CLEAR_Z + sign * pelvisLeft.z * 0.09;
+      footTarget.z = Math.max(footTarget.z, clear);
       // Hiking: insteps hooked under the strap on the centreline.
-      v1.set(side * STRAP_CLEAR, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.045, Math.max(hips.z + sign * pelvisLeft.z * 0.09, footForward));
+      v1.set(side * STRAP_CLEAR, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.045, Math.max(hips.z + sign * pelvisLeft.z * 0.09, clear));
       footTarget.lerp(v1, hike);
       toe.copy(facing).addScaledVector(pelvisLeft, sign * 0.35 * (1 - settled));
       if (behindThwart) toe.lerp(v1.set(-side, 0, -0.25), settled);

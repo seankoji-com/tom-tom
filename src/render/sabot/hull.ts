@@ -8,7 +8,7 @@ import type { ClubRig } from "../../sim/fleet";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, EXTENSION_LEN, LOA, MAST_FOOT,
-  MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y,
+  MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y, lerp, smoothstep,
 } from "./dims";
 import { ATLAS, type UvRect } from "./textures";
 
@@ -498,9 +498,14 @@ export function buildWaterMask(stations: number) {
   });
 }
 
-/** Where the loose end of the mainsheet rests on the cockpit floor: just aft of the thwart, or aft in the two-up boat. */
-export const SHEET_TAIL: [number, number, number] = [0.13, floorAt(0.07) + 0.008, 0.07];
-export const STERN_TAIL: [number, number, number] = [0.04, floorAt(0.56) + 0.012, 0.56];
+/**
+ * Where the loose end of the mainsheet rests on the cockpit floor, on the centreline so neither tack's feet are in
+ * it: against the after edge of the thwart, forward of the feet, or in the two-up boat aft of them by the tank.
+ */
+export const SHEET_TAIL: [number, number, number] = [0, floorAt(0.005) + 0.008, 0.005];
+export const STERN_TAIL: [number, number, number] = [0, floorAt(0.755) + 0.012, 0.755];
+/** Half the coil's width and its length fore and aft, at most: what the feet are kept off. */
+export const COIL_REACH: [number, number] = [0.082, 0.072];
 
 /** The sheet's slack end coiled down by hand: a few uneven turns lying on each other, and the end run out. */
 function buildCoil(segments: number) {
@@ -509,14 +514,15 @@ function buildCoil(segments: number) {
   for (let i = 0; i <= 92; i++) {
     const a = (i / 92) * turns * Math.PI * 2;
     const turn = a / (Math.PI * 2);
-    const radius = .066 + .011 * Math.sin(turn * 2.3 + 1) + .006 * Math.sin(a * 2 + turn);
+    const radius = .052 + .008 * Math.sin(turn * 2.3 + 1) + .004 * Math.sin(a * 2 + turn);
     points.push(new Vector3(
-      Math.cos(a) * radius * 1.12 + .014 * Math.sin(turn * 2.9),
+      Math.cos(a) * radius * 1.12 + .008 * Math.sin(turn * 2.9),
       .0035 + .0038 * turn + .0035 * Math.sin(a * 3 + turn * 4),
-      Math.sin(a) * radius + .012 * Math.cos(turn * 3.7),
+      Math.sin(a) * radius + .007 * Math.cos(turn * 3.7),
     ));
   }
-  points.push(new Vector3(.02, .012, .11), new Vector3(-.035, .006, .125));
+  // The end run out to one side, along the thwart.
+  points.push(new Vector3(-.075, .01, .03), new Vector3(-.12, .006, -.005));
   const geometry = new TubeGeometry(new CatmullRomCurve3(points), segments, .0066, segments > 100 ? 5 : 3, false);
   // The braid repeats along the rope as it does on the moving parts.
   const uv = geometry.attributes.uv;
@@ -603,11 +609,14 @@ export function buildRudder(timber = true) {
   const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
   if (timber) steeringHead(painted, hardware);
   else painted.add(new BoxGeometry(.028,.46,.095), colour, at(0,.21,.06), map);
-  const blade = grid(7, 5, (r, c) => {
-    const down = r / 6;
+  const blade = grid(13, 5, (r, c) => {
+    const down = r / 12;
     const y = 0.02 - 0.6 * down;
-    const chord = (timber ? .166 : .2) - .05 * down ** 2;
     const lead = 0.02 + 0.07 * down;
+    // At the head the blade's trailing edge follows the stock's; it widens only below the water.
+    const head = timber ? .126 + (y + .12) * .1035 : .106;
+    const wide = lead + (timber ? .166 : .2) - .05 * down ** 2;
+    const chord = lerp(head, wide, smoothstep(.1, .24, -y)) - lead;
     const s = c / 4;
     const thick = 0.011 * Math.sin(Math.PI * Math.min(1, s * 1.15)) + 0.002;
     return [thick, y, lead + chord * s, s, down];

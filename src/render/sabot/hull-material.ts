@@ -2,6 +2,7 @@
 // hull also carries its wear (the waterline's stain, scuffs, the wet band above the water), the non-skid floor, and
 // the soft shadow in the corners of the cockpit and where the sailor sits and stands.
 import { Vector4, type MeshPhysicalMaterial } from "three";
+import { detailTexture } from "./detail-texture";
 import { BOARD_Z, BOW_Z, LOA } from "./dims";
 import { BULKHEAD_Z, THWART_Z } from "./hull";
 
@@ -47,20 +48,7 @@ const COCKPIT = /* glsl */ `
 `;
 
 const DETAIL = /* glsl */ `
-  // Set where a hull is too far off for its wear to show.
-  bool gelFar = false;
-  float gelHash(vec3 p) {
-    p = fract(p * .3183099 + vec3(.11, .37, .71));
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-  }
-  float gelNoise(vec3 p) {
-    if (gelFar) return .5;
-    vec3 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(gelHash(i), gelHash(i + vec3(1, 0, 0)), f.x), mix(gelHash(i + vec3(0, 1, 0)), gelHash(i + vec3(1, 1, 0)), f.x), f.y),
-               mix(mix(gelHash(i + vec3(0, 0, 1)), gelHash(i + vec3(1, 0, 1)), f.x), mix(gelHash(i + vec3(0, 1, 1)), gelHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-  }
+  uniform sampler2D wearDetail;
 `;
 
 export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts }: GelcoatOptions) {
@@ -69,45 +57,51 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
   material.onBeforeCompile = (shader) => {
     shader.uniforms.lightTime = time;
     if (hull) shader.uniforms.contacts = { value: contacts };
+    if (detail) shader.uniforms.wearDetail = { value: detailTexture() };
     shader.vertexShader = "varying vec3 hullPoint;\nvarying vec3 hullLocal;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
       hullPoint = (modelMatrix * vec4(position, 1.)).xyz;
       hullLocal = position;
     `);
     const wear = /* glsl */ `
-      gelFar = vViewPosition.z > 11.0;
       float outside = panel;
       float timber = step(.05, vMapUv.y) * (1.0 - panel);
       float grit = 1.0 - smoothstep(.0012, .004, fwidth(hullLocal.x) + fwidth(hullLocal.z));
-      float soil = gelNoise(hullLocal * vec3(9.0, 40.0, 9.0));
+      // The baked noise (./detail-texture.ts), laid along the sides.
+      vec2 side = vec2(hullLocal.z + hullLocal.x, hullLocal.y);
+      float soil = texture2D(wearDetail, side * vec2(.56, 2.5)).g;
+      vec4 patchy = texture2D(wearDetail, side * .42);
       // A ragged yellow-green line where she floats, and the small scratches of a boat dragged up a ramp.
       float line = exp(-pow((hullLocal.y - .012 - .02 * soil) / .016, 2.0)) * outside;
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(.76, .73, .55), line * (.25 + .5 * gelNoise(hullLocal * 30.0)));
-      float scuff = smoothstep(.76, .9, gelNoise(vec3(hullLocal.z * 11.0 + hullLocal.y * 30.0, hullLocal.y * 190.0 - hullLocal.z * 20.0, hullLocal.x * 11.0)))
-        * smoothstep(.5, .75, gelNoise(hullLocal * 6.0 + 3.0)) * outside;
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(.76, .73, .55), line * (.25 + .5 * texture2D(wearDetail, side * 1.9).g));
+      float scuff = smoothstep(.72, .86, texture2D(wearDetail, vec2(hullLocal.z * .34 + hullLocal.y * .94, hullLocal.y * 5.9 - hullLocal.z * .62)).a)
+        * smoothstep(.5, .75, patchy.g) * outside;
       diffuseColor.rgb *= 1.0 - .2 * scuff;
       // Gelcoat is never one even white: faintly yellowed and marbled.
-      diffuseColor.rgb *= 1.05 - (1.0 - timber) * (.05 * gelNoise(hullLocal * 7.0) + .025 * soil);
-      float wetLine = outside * (1.0 - smoothstep(.015, .075, hullLocal.y - .035 * gelNoise(hullLocal * vec3(22.0, 8.0, 22.0))));
-      float drops = outside * smoothstep(.8, .92, gelNoise(hullLocal * 140.0)) * (1.0 - smoothstep(.05, .2, hullLocal.y)) * grit;
+      diffuseColor.rgb *= 1.05 - (1.0 - timber) * (.05 * patchy.a + .025 * soil);
+      float wetLine = outside * (1.0 - smoothstep(.015, .075, hullLocal.y - .035 * texture2D(wearDetail, side * vec2(1.4, .5)).g));
+      float drops = outside * smoothstep(.78, .9, texture2D(wearDetail, side * 2.2).r) * (1.0 - smoothstep(.05, .2, hullLocal.y)) * grit;
       diffuseColor.rgb *= 1.0 - .07 * wetLine;
       diffuseColor.rgb *= 1.0 + .25 * drops;
       // Varnish over the grain, darker along some of its fibres.
-      diffuseColor.rgb *= 1.0 + timber * (.22 * gelNoise(hullLocal * vec3(160.0, 160.0, 7.0)) - .11);
+      diffuseColor.rgb *= 1.0 + timber * (.22 * texture2D(wearDetail, vec2(hullLocal.z * .11, (hullLocal.x + hullLocal.y) * 2.5)).r - .11);
     `;
     const floor_ = /* glsl */ `
-      vec3 well = cockpit(hullLocal);
+      // The topsides are most of the hull on screen and are never in the cockpit, so they skip all this.
+      vec3 well = panel < .5 ? cockpit(hullLocal) : vec3(0.0, 1.0, 0.0);
       float inside = well.x * (1.0 - step(.05, vMapUv.y));
       float tread = inside * well.z;
-      diffuseColor.rgb *= 1.0 + tread * ((gelHash(floor(hullLocal * 230.0)) - .5) * .3 * grit - .04);
+      diffuseColor.rgb *= 1.0 + tread * ((texture2D(wearDetail, hullLocal.xz * 3.6).r - .5) * .34 * grit - .04);
       float pressed = 1.0;
-      for (int i = 0; i < 6; i++) {
-        vec3 d = (hullLocal - contacts[i].xyz) * vec3(1.0, 1.4, 1.0);
-        pressed *= 1.0 - .44 * step(.001, contacts[i].w) * exp(-dot(d, d) / max(contacts[i].w * contacts[i].w, 1e-6));
+      if (panel < .5) {
+        for (int i = 0; i < 6; i++) {
+          vec3 d = (hullLocal - contacts[i].xyz) * vec3(1.0, 1.4, 1.0);
+          pressed *= 1.0 - .44 * step(.001, contacts[i].w) * exp(-dot(d, d) / max(contacts[i].w * contacts[i].w, 1e-6));
+        }
       }
-      float held = mix(1.0, max(well.y, .45), inside) * mix(1.0, pressed, 1.0 - panel);
+      float held = mix(1.0, max(well.y, .45), inside) * pressed;
       // Wet footprints and a little grit washed to the low side.
-      diffuseColor.rgb *= held * (1.0 - tread * .08 * smoothstep(.45, .8, gelNoise(hullLocal * 11.0)));
+      diffuseColor.rgb *= held * (1.0 - tread * .08 * smoothstep(.45, .8, texture2D(wearDetail, hullLocal.xz * .69).g));
     `;
     shader.fragmentShader = "varying vec3 hullPoint; varying vec3 hullLocal; uniform float lightTime;\n"
       + (detail ? DETAIL : "") + (hull ? COCKPIT : "") + shader.fragmentShader.replace(

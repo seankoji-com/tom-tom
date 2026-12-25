@@ -88,6 +88,22 @@ export class Ropes {
     }
   }
 
+  /**
+   * Lays a slack run from a to b as it falls: leaving a toward `by` and coming into b from there, without a corner.
+   */
+  drape(run: number, a: Vector3, by: Vector3, b: Vector3) {
+    const { segments, centre } = this.runs[run];
+    const c = this.centres;
+    for (let s = 0; s <= segments; s++) {
+      const t = s / segments;
+      const from = (1 - t) * (1 - t), pull = 2 * t * (1 - t), to = t * t;
+      const k = (centre + s) * 3;
+      c[k] = a.x * from + by.x * pull + b.x * to;
+      c[k + 1] = a.y * from + by.y * pull + b.y * to;
+      c[k + 2] = a.z * from + by.z * pull + b.z * to;
+    }
+  }
+
   /** Rebuilds the tubes from the centrelines set by hang(). */
   commit() {
     const { centres: c, position, normal, ring, cos, sin } = this;

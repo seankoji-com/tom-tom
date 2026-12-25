@@ -143,7 +143,7 @@ const tillerTip = new Vector3();
 const boomAft = new Vector3();
 const boomFore = new Vector3();
 const tail = new Vector3();
-const kink = new Vector3();
+const fall = new Vector3();
 const wreckInverse = new Matrix4();
 const wreckTurn = new Quaternion();
 const aim = new Vector3();
@@ -267,7 +267,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   const contacts = contactPoints();
   let hullPaint = painted;
   if (options.riverStudy) {
-    gelcoat(painted as MeshPhysicalMaterial, { time: lightTime, detail: high });
+    // A rival far off is drawn in this plain copy: only the player's carries wear there (its rudder and board).
+    gelcoat(painted as MeshPhysicalMaterial, { time: lightTime, detail: high && !!options.player });
     if (high) {
       hullPaint = painted.clone();
       gelcoat(hullPaint as MeshPhysicalMaterial, { time: lightTime, detail: true, contacts });
@@ -354,8 +355,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       { segments: Math.round(6 * cut), radius: 0.006 },
       { segments: Math.round(6 * cut), radius: 0.006 },
       { segments: Math.round(10 * cut), radius: 0.007 },
-      { segments: Math.round(6 * cut), radius: 0.007 },
-      { segments: Math.round(8 * cut), radius: 0.007 },
+      { segments: Math.round(18 * cut), radius: 0.0065 },
     ],
     high ? 6 : 3,
     sheetRope,
@@ -730,12 +730,12 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
         const sheetHand = (crew ?? sailor).sheetHand;
         ropes.hang(3, ratchet, sheetHand, slack * 0.15 * ratchet.distanceTo(sheetHand), swing, swing * 0.6);
-        // From the hand the tail drops forward of the knees before it runs to its coil. The two-up boat's lies aft.
+        // From the hand the loose tail falls straight down, forward of the knees, and runs along to its coil (the
+        // two-up boat's lies aft).
         const coiled = tail.set(...(twoUp ? STERN_TAIL : SHEET_TAIL));
         coiled.y += .025;
-        kink.set(sheetHand.x * .75, Math.max(coiled.y + .06, sheetHand.y - .22), sheetHand.z + (twoUp ? .1 : -.17));
-        ropes.hang(4, sheetHand, kink, 0.02 * slack, 0, 0);
-        ropes.hang(5, kink, coiled, 0.03 + 0.04 * slack, 0, 0.02);
+        fall.set(sheetHand.x * .8, coiled.y - .03, sheetHand.z + (twoUp ? .08 : -.14));
+        ropes.drape(4, sheetHand, fall, coiled);
         ropes.commit();
       }
 

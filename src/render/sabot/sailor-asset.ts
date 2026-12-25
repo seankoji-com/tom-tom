@@ -202,7 +202,7 @@ export class RiggedSailor {
       : kitTextures.acquire(options.key, () => new SharedKit(kitTexture(asset, kit, options.opaque))).texture;
     this.material = asset.material.clone();
     this.material.map = this.ownTexture ?? asset.map;
-    if (options.detail) dressSailor(this.material, asset.map);
+    if (options.detail) dressSailor(this.material, asset.map, kit.jacket, kit.sleeves);
     this.mesh.material = this.material;
     this.mesh.castShadow = true;
     // The pose is set in the boat's frame, far from the bind pose the bounds were measured in.
