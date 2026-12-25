@@ -1,7 +1,7 @@
 // Colours picked by how they look on the screen have to survive the trip through the film (src/render/picture.ts).
 import { Color } from "three";
 import { describe, expect, it } from "vitest";
-import { lightFor } from "../src/render/picture";
+import { drawnShare, lightFor } from "../src/render/picture";
 
 /** The film as three.js has it (ACESFilmicToneMapping), written out again so the test does not lean on the code it checks. */
 function film({ r, g, b }: Color, exposure: number) {
@@ -31,5 +31,18 @@ describe("light for a colour on the screen", () => {
       for (const value of [r, g, b]) expect(value).toBeGreaterThanOrEqual(0);
       expect(Math.max(r, g, b)).toBeLessThan(60);
     }
+  });
+});
+
+describe("the size the scene is drawn at", () => {
+  it("is less of a full HD screen than of a small window, and never more than all of either", () => {
+    expect(drawnShare(4, 1920, 1080)).toBeCloseTo(0.71, 2);
+    expect(drawnShare(4, 1600, 900)).toBeGreaterThan(0.85);
+    expect(drawnShare(4, 1280, 720)).toBe(1);
+  });
+
+  it("comes down for the whole club, and never below half", () => {
+    expect(drawnShare(21, 1920, 1080)).toBeCloseTo(0.6, 2);
+    expect(drawnShare(21, 7680, 4320)).toBe(0.5);
   });
 });

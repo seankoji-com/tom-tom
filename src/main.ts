@@ -45,7 +45,7 @@ import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
-import { canDevelop, solidContext, createPicture } from "./render/picture";
+import { canDevelop, drawnShare, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, CLUB_RIVALS, createRace, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
@@ -60,11 +60,6 @@ import { adaptForNativeApp } from "./native-app";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
 
-/**
- * Share of the screen's width and height the scene is drawn at on high quality, before it is sharpened up to size: a
- * little less with the whole club on the water, whose boats and sailors cost far more to draw than the river they hide.
- */
-const drawnShare = (boats: number) => boats > 9 ? 0.62 : 0.72;
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -138,7 +133,11 @@ renderer.setOpaqueSort(boatsNearestFirst);
 // Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
-const picture = developing ? createPicture(renderer, scaler.pixelRatio * drawnShare(1)) : null;
+const picture = developing ? createPicture(renderer, scaler.pixelRatio) : null;
+/** Fits the size the scene is drawn at to the window, the fleet and how the graphics card is coping. */
+function fitPicture(ratio = scaler.pixelRatio) {
+  picture?.setRatio(ratio * drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio));
+}
 /** Pixels drawn for each CSS pixel. */
 const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
 const world = createWorld(renderer, quality, timeOfDay, riverStudy, !!picture);
@@ -361,7 +360,7 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   }
   water.invalidateReflectCache();
   poses.forget();
-  picture?.setRatio(scaler.pixelRatio * drawnShare(views.length));
+  fitPicture();
   scaler.resetWindow();
 }
 syncRivalViews(race);
@@ -704,6 +703,7 @@ let frames = 0;
 function resize() {
   const { clientWidth: width, clientHeight: height } = canvas;
   renderer.setSize(width, height, false);
+  fitPicture();
   chase.camera.aspect = width / height;
   chase.camera.updateProjectionMatrix();
   resized = true;
@@ -821,7 +821,7 @@ function frame(now: number) {
     const nextRatio = scaler.sample(rawDtMs);
     if (nextRatio !== null) {
       dprStepped = true;
-      if (picture) picture.setRatio(nextRatio * drawnShare(views.length));
+      if (picture) fitPicture(nextRatio);
       else {
         renderer.setPixelRatio(nextRatio);
         renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);

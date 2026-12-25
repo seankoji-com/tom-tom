@@ -8,6 +8,23 @@ import {
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { filmGLSL, filmTable } from "./film-table";
 
+/**
+ * Pixels of the scene there is time to draw: with a handful of boats, and with the whole club on the water, whose boats
+ * and sailors cost far more to draw than the river they hide.
+ */
+const BUDGET = 1_045_000, FLEET_BUDGET = 746_000;
+/** Boats on the water past which it is a fleet. */
+const FLEET = 9;
+
+/**
+ * Share of a screen's width and height the scene is drawn at before it is sharpened up to size. A budget of pixels, not
+ * one share for all: a small window has time to spare, and is drawn in full.
+ */
+export function drawnShare(boats: number, width: number, height: number) {
+  const share = Math.sqrt((boats > FLEET ? FLEET_BUDGET : BUDGET) / Math.max(1, width * height));
+  return Math.min(1, Math.max(0.5, share));
+}
+
 /** Halvings of the picture the glow is gathered over: the first is a quarter of its width and height. */
 const GLOWS = 4;
 
