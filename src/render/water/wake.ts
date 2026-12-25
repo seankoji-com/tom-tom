@@ -72,10 +72,11 @@ export function createWakeMask(quality: Quality) {
           ctx.rotate(heading);
           ctx.translate(-0.16 * age, side * spread);
           ctx.rotate(-side * 0.33);
-          // An arm narrower than a texel would break up into beads: paint it wider and thinner instead.
+          // An arm that runs across the texels has to cover two or three of them, or it breaks up into beads: paint it
+          // wider and thinner instead.
           const arm = 0.14 + age * 0.037;
-          const width = Math.max(arm, 1.4 / scale);
-          ctx.globalAlpha = Math.min(1, 1.1 * fade * Math.sqrt(arm / width));
+          const width = Math.max(arm, (quality === "high" ? 2.6 : 1.8) / scale);
+          ctx.globalAlpha = Math.min(1, fade * Math.sqrt(arm / width));
           ctx.drawImage(brush, -length / 2, -width / 2, length, width);
         }
         if (age < CHURN_LIFE) {

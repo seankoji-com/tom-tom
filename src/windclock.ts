@@ -344,7 +344,7 @@ export function createWindClock(host: HTMLElement) {
     }
     return pose;
   };
-  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance) => {
+  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance, wanted?: number) => {
     const knots = Math.round(boat.wind * 10) / 10;
     const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
     const fore = Math.round(boat.fore * 50) / 50;
@@ -417,10 +417,12 @@ export function createWindClock(host: HTMLElement) {
     ideal.setAttribute("visibility", pose.inNoGo || pose.trimmed ? "hidden" : "visible");
     set(name, pose.name);
     host.classList.toggle("no-go", pose.inNoGo);
-    // The short way out of the no-go zone: keep turning away from where the wind comes from.
+    // The short way out of the no-go zone, turning away from where the wind comes from; or, with a heading wanted, as
+    // before the start, the way round to that, so this never argues with the coach.
     if (pose.inNoGo) {
-      set(escapeArrow, off < 0 ? "←" : "→");
-      set(escapeWay, off < 0 ? "Turn left" : "Turn right");
+      const left = (wanted === undefined ? off : difference(wanted, boat.heading)) < 0;
+      set(escapeArrow, left ? "←" : "→");
+      set(escapeWay, left ? "Turn left" : "Turn right");
     }
     set(
       balanceHint,

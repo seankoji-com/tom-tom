@@ -330,7 +330,8 @@ export function syncHud(
   // Recover the gust at the last physics step from the displayed local breeze.
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
-  const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance);
+  const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance,
+    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : undefined);
   byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
   byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));
