@@ -1,7 +1,7 @@
 // A rival at the lens fades as one boat, and is left alone at any ordinary distance.
-import { MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Vector3 } from "three";
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
+import { hideInside, lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
 
 type Shader = Parameters<MeshStandardMaterial["onBeforeCompile"]>[0];
 
@@ -44,5 +44,31 @@ describe("a rival close to the lens", () => {
     for (const { fragmentShader } of [{ fragmentShader: ShaderChunk.meshphysical_frag }, { fragmentShader: ShaderChunk.meshbasic_frag }]) {
       expect(fragmentShader).toContain("#include <opaque_fragment>");
     }
+  });
+
+  it("is drawn after everything else while she fades, nearest last, and then as she was", () => {
+    const boat = () => {
+      const group = new Group(), hull = new Mesh(new BoxGeometry(), new MeshStandardMaterial()), lid = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
+      hull.renderOrder = -2;
+      group.add(hull, lid);
+      return { group, hull, lid };
+    };
+    const near = boat(), far = boat();
+    hideInside(near.group, 3, near.lid);
+    hideInside(far.group, 4.5, far.lid);
+    for (const { hull, lid } of [near, far]) {
+      const twin = hull.children[0] as Mesh;
+      // Her own outline first, then her; and nothing for the cockpit's mask.
+      expect(twin.renderOrder).toBeLessThan(hull.renderOrder);
+      expect(twin.renderOrder).toBeGreaterThan(10);
+      expect((twin.material as MeshBasicMaterial).colorWrite).toBe(false);
+      expect(lid.children).toHaveLength(0);
+    }
+    expect((near.hull.children[0] as Mesh).renderOrder).toBeGreaterThan(far.hull.renderOrder);
+    hideInside(near.group, 3, near.lid);
+    expect(near.hull.children).toHaveLength(1);
+    hideInside(near.group, null, near.lid);
+    expect(near.hull.children).toHaveLength(0);
+    expect(near.hull.renderOrder).toBe(-2);
   });
 });

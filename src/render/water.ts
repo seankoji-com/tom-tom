@@ -180,16 +180,20 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const REFLECT_SKIP = ["shore-boulders", "house-trim", "far-water", "riverside-scrub", "leaf-clumps", "waterfront-jetties"];
   let reflectDirty = true;
   const cachedSkip: Object3D[] = [];
+  /** Plain stand-ins that only the mirror draws. */
+  const cachedOnly: Object3D[] = [];
   const cachedRivals: { obj: Object3D; maxDistSq: number }[] = [];
   const hiddenScratch: Object3D[] = [];
   const noGroup = new Group();
   const clearColour = new Color();
   const refreshReflectCache = (renderScene: Scene) => {
     cachedSkip.length = 0;
+    cachedOnly.length = 0;
     cachedRivals.length = 0;
     renderScene.traverse((obj) => {
       if (obj === quiet || obj === washed) return;
-      if (obj.userData.noReflect || REFLECT_SKIP.some((name) => obj.name.startsWith(name))) {
+      if (obj.userData.onlyReflect) cachedOnly.push(obj);
+      else if (obj.userData.noReflect || REFLECT_SKIP.some((name) => obj.name.startsWith(name))) {
         cachedSkip.push(obj);
       } else if (typeof obj.userData.rivalReflectDist === "number") {
         const d = obj.userData.rivalReflectDist as number;
@@ -232,6 +236,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (reflectDirty) refreshReflectCache(scene);
       camera.updateMatrixWorld();
       hiddenScratch.length = 0;
+      for (const obj of cachedOnly) obj.visible = true;
       for (let i = 0; i < cachedSkip.length; i++) {
         const obj = cachedSkip[i];
         if (obj.visible) {
@@ -269,6 +274,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         scene.background = background;
         if (sky) renderer.setClearColor(clearColour, clearAlpha);
         show(true);
+        for (const obj of cachedOnly) obj.visible = false;
         for (let i = 0; i < hiddenScratch.length; i++) hiddenScratch[i].visible = true;
         hiddenScratch.length = 0;
       }

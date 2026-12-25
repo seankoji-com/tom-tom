@@ -109,6 +109,17 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     waterfront.add(mesh);
+    if (riverStudy && quality === "high") {
+      // The jetties without their planks and rails, for the river to mirror.
+      const plain = new MeshBuilder();
+      addJetties(plain, data, quality);
+      const mirrored = new Mesh(plain.build(), sceneryMaterial({ doubleSided: true }));
+      mirrored.name = "jetties-mirrored";
+      mirrored.userData.onlyReflect = true;
+      mirrored.visible = false;
+      mirrored.matrixAutoUpdate = false;
+      waterfront.add(mirrored);
+    }
   }
   group.add(terrain, shore, trees, houses, clubMesh, waterfront, yachts.group);
   if (riverStudy) group.add(harbourSkyline(lighting));

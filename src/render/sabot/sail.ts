@@ -44,6 +44,7 @@ export function sailMaterial(
   // One pass is also half the drawing, and saves three working the program out afresh for each pass, every frame. The
   // cloth writes depth and hardly ever overlaps itself, so the order of its two sides does not show.
   material.forceSinglePass = true;
+  material.userData.sail = true;
   const ink = (texture.userData.ink as Texture | undefined) ?? null;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.sailInk = { value: ink };

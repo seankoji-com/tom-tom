@@ -208,7 +208,8 @@ export const waterFragment = /* glsl */ `
     // How much of a white hull shows through the water beside her.
     float underbody = 0.0;
     // Where this is beside the nearest moving hull, astern of a mark on the water she has passed: metres along and across.
-    vec2 streamed = vec2(0.0);
+    vec3 streamed = vec3(0.0);
+    vec2 course = vec2(0.0, -1.0);
     // How far the hulls lift the water here, and how strongly the nearest of them throws ripples back.
     float raised = 0.0;
     float lapping = 0.0;
@@ -248,7 +249,8 @@ export const waterFragment = /* glsl */ `
         float clear = off + 0.3 * (1.0 - state.w);
         if (clear < hullOff) {
           lapping = 0.10 + 0.10 * speed;
-          streamed = vec2(at.x + hullRun[i], at.y);
+          streamed = vec3(at.x + hullRun[i], at.y, at.x);
+          course = ahead;
         }
         hullOff = min(hullOff, clear);
         underbody = max(underbody, state.w * exp(-ring * 11.0));
@@ -365,16 +367,19 @@ export const waterFragment = /* glsl */ `
       if (gustRange > 0.0) plain *= 1.0 - 0.55 * catspaw + 0.25 * lull;
       // Over the shallows the bottom shows through them.
       plain *= mix(0.45, 1.0, smoothstep(0.0, 9.0 + edge, offshore));
+      // Broken water mirrors nothing, or a buoy's reflection would lie in orange flecks along a wake.
+      plain *= 1.0 - 0.9 * smoothstep(0.12, 0.6, max(wake, churn));
       scenery.rgb = max(vec3(0.0), mix(vec3(dot(scenery.rgb, vec3(0.21, 0.72, 0.07))), scenery.rgb, 1.35))
         * mix(1.0, 0.62, smoothstep(12.0, 60.0, distanceToEye));
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
-    // More so at a low angle, from a boat, where the sky's shine all but hides them.
-    float grazing = 1.0 - smoothstep(0.05, 0.26, view.y);
-    colour *= 1.0 + (0.42 * lull - (gustRange > 0.0 ? 0.42 : 0.10) * catspaw * (0.55 + 0.9 * patchField)) * mix(0.85, 1.45, grazing);
+    // Most where a sailor looks for them, ten to fifty metres off. Further off they pack into bars, and are eased.
+    float read = mix(0.42, 1.25, smoothstep(0.015, 0.09, view.y)) * mix(1.0, 0.8, smoothstep(0.2, 0.5, view.y));
+    // Dark water in a gust is still water: it keeps well over half its light.
+    colour *= max(0.60, 1.0 + (0.42 * lull - (gustRange > 0.0 ? 0.42 : 0.10) * catspaw * (0.55 + 0.9 * patchField)) * read);
     // Dark water in a gust is a deep blue: its faces are turned up to the top of the sky.
-    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.76, 0.92, 1.16), catspaw);
+    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.80, 0.95, 1.14), catspaw * min(1.0, read));
 
     // The sun in it: how much of this patch of water leans just the right way to throw it at the eye.
     vec3 halfway = normalize(sunDirection + view);
@@ -448,6 +453,15 @@ export const waterFragment = /* glsl */ `
     float white = 0.0;
     float froth = 0.5;
     float bubbles = 0.5;
+    // Beside and astern of a hull the lace is drawn out along her course: bubbles laid down in lines, not a net.
+    float drawn = 0.5;
+    if (hullOff < 3.5 && max(churn, wake) > 0.02) {
+      const vec2 longways = vec2(0.42, 1.5);
+      vec2 abeam = vec2(-course.y, course.x);
+      vec2 acrossX = vec2(dot(stepX, course), dot(stepX, abeam)) * longways, acrossY = vec2(dot(stepY, course), dot(stepY, abeam)) * longways;
+      drawn = 0.62 * textureGrad(foamMap, streamed.xy * longways, acrossX, acrossY).r
+        + 0.38 * textureGrad(foamMap, streamed.yx * longways.yx * 2.3 + 0.37, acrossX.yx * 2.3, acrossY.yx * 2.3).g;
+    }
     if (amount > 0.01) {
       // Far off the lace averages out to nothing in particular: look at bigger rafts of it instead.
       float raft = smoothstep(10.0, 24.0, distanceToEye);
@@ -460,6 +474,9 @@ export const waterFragment = /* glsl */ `
         froth = mix(froth, textureGrad(foamMap, foamUv * 0.21, foamDx * 0.21, foamDy * 0.21).r, raft);
         bubbles = mix(bubbles, froth, raft);
       }
+      float along = 1.0 - smoothstep(1.6, 3.4, hullOff);
+      froth = mix(froth, drawn, 0.85 * along);
+      bubbles = mix(bubbles, drawn, 0.6 * along);
       // It gathers thicker in some places than others.
       white = lace(min(amount, 1.05) * mix(0.62, 0.86, detail.b), froth, distanceToEye);
       // Each scrap is thickest in the middle, where the bubbles heap up, and only a film at its edge.
@@ -469,9 +486,9 @@ export const waterFragment = /* glsl */ `
     // stream aft past her.
     float collar = 0.0;
     if (churn > 0.12 && hullOff < 0.7) {
-      vec2 streaks = streamed * vec2(0.34, 1.55);
-      float drawn = textureGrad(foamMap, streaks, vec2(0.34, 1.55) * stepX.x, vec2(0.34, 1.55) * stepY.y).r;
-      collar = 0.95 * smoothstep(0.12, 0.60, churn) * exp(-4.2 * max(hullOff, 0.0)) * smoothstep(0.18, 0.72, drawn + 0.55 * exp(-14.0 * max(hullOff, 0.0)));
+      collar = 0.95 * smoothstep(0.12, 0.60, churn) * exp(-4.2 * max(hullOff, 0.0)) * smoothstep(0.18, 0.72, drawn + 0.55 * exp(-14.0 * max(hullOff, 0.0)))
+        // It ends with her side: astern there is the wake.
+        * smoothstep(-1.35, -0.75, streamed.z);
     }
     // The hull shades the water it sits in.
     colour *= mix(mix(0.62, 0.92, underbody), 1.0, smoothstep(-0.02, 0.24, hullOff));

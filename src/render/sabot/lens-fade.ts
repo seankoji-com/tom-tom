@@ -1,6 +1,6 @@
 // A rival close to the lens, or between it and Tom Tom, would hide the player's boat, so she fades: hull, sailor, spars and
 // sail together by one share, so no mast is left standing without its sail. She is blended only while she fades.
-import { CustomBlending, Vector3, type Material } from "three";
+import { CustomBlending, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
 
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
 export const SOLID_NEAR = 2.8;
@@ -35,6 +35,54 @@ const FADE = /* glsl */ `
   #include <opaque_fragment>
   gl_FragColor.a *= lensShare;
   if (gl_FragColor.a < .012) discard;`;
+
+/** Draw order past every other blended thing, less two for each metre a fading boat is off. */
+const LAST = 100;
+
+/** Fills in how far off a boat is, and nothing else. A hair further than she is, so her own skin is never hidden by it. */
+const depthOnly = new MeshBasicMaterial({ colorWrite: false, transparent: true });
+depthOnly.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n  gl_Position.z += .0002 * gl_Position.w;");
+};
+depthOnly.customProgramCacheKey = () => "depth-only";
+
+/**
+ * While a boat fades, only what faces the eye is to be drawn, or her far side, her tanks and her sailor's limbs would all
+ * show through one another. Each part gets a twin that is drawn first, before any of her, and only marks how far off she
+ * is. She is drawn after everything else, the furthest of such boats first, or she would hide the sails beyond her,
+ * which are drawn blended too. Call it each frame while she fades, with how far off she is, and once with null after.
+ */
+export function hideInside(group: Object3D, distance: number | null, skip: Object3D) {
+  const on = distance !== null, order = on ? LAST - 2 * distance : 0;
+  const parts: Mesh[] = [];
+  group.traverse((child) => { if (child instanceof Mesh && child !== skip && !child.userData.depthTwin) parts.push(child); });
+  for (const part of parts) {
+    let twin = part.children.find((child) => child.userData.depthTwin) as Mesh | undefined;
+    if (!twin && on) {
+      twin = part.clone(false);
+      twin.material = depthOnly;
+      twin.position.set(0, 0, 0);
+      twin.quaternion.identity();
+      twin.scale.set(1, 1, 1);
+      twin.castShadow = twin.receiveShadow = false;
+      twin.onBeforeRender = () => {};
+      twin.userData = { depthTwin: true, noReflect: true };
+      twin.visible = true;
+      part.add(twin);
+    }
+    if (!twin) continue;
+    if (on) {
+      part.userData.ownOrder ??= part.renderOrder;
+      twin.geometry = part.geometry;
+      twin.renderOrder = order;
+      part.renderOrder = order + ((part.material as Material).userData.sail ? .6 : .3);
+    } else {
+      part.renderOrder = part.userData.ownOrder;
+      delete part.userData.ownOrder;
+      part.remove(twin);
+    }
+  }
+}
 
 const faded = new WeakSet<Material>();
 

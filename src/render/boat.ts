@@ -36,7 +36,7 @@ import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { contactPoints, gelcoat } from "./sabot/hull-material";
 import { Strap } from "./sabot/strap";
-import { lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
+import { hideInside, lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
 import { underwater } from "./sabot/underwater";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
@@ -731,6 +731,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         lensShare.value = frame.jump ? want : ease(was, want, 9, dt);
         if (lensShare.value > .995) lensShare.value = 1;
         if (was < 1 !== lensShare.value < 1) for (const solid of solids) solid.transparent = lensShare.value < 1;
+        if (was < 1 || lensShare.value < 1) hideInside(group, lensShare.value < 1 ? frame.lens!.distanceTo(group.position) : null, lid);
       }
       if (!wrecked) {
         ropes.mesh.visible = showFine;
