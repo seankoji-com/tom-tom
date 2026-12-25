@@ -1,41 +1,51 @@
-// A rival close to the lens would fill the picture and hide Tom Tom, so it thins out as it comes near. Its sail, by far
-// the largest part, turns to a faint veil where it is close, and the whole boat goes with it, sailor, spars and all, by the
-// same amount everywhere, so no one is left as a pair of legs. She is blended only while she fades.
-import { CustomBlending, type Material } from "three";
+// A rival close to the lens, or between it and Tom Tom, would hide the player's boat, so she fades: hull, sailor, spars and
+// sail together by one share, so no mast is left standing without its sail. She is blended only while she fades.
+import { CustomBlending, Vector3, type Material } from "three";
 
-/** Metres from the lens (in depth) where the sail is at its faintest, and where it is whole again. */
-const VEIL_NEAR = 2.2;
-const VEIL_FAR = 4.2;
-/** How much of the sail is left at the faintest. */
-const VEIL_LEAST = 0.12;
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
-export const SOLID_NEAR = 2;
-export const SOLID_FAR = 4.4;
+export const SOLID_NEAR = 2.8;
+export const SOLID_FAR = 5;
+/** How much of her is left when she stands right between the lens and the player's boat. */
+const BETWEEN = 0.22;
 
-/** How much of a boat is drawn with the lens this far from her middle, 0 to 1. */
-export function solidShare(distance: number) {
-  const t = Math.min(1, Math.max(0, (distance - SOLID_NEAR) / (SOLID_FAR - SOLID_NEAR)));
+/** Where the player's boat was last drawn, a little above her deck, in the scene. */
+export const playerAt = { place: new Vector3(), known: false };
+
+const smooth = (from: number, to: number, value: number) => {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return t * t * (3 - 2 * t);
+};
+const toRival = new Vector3(), toPlayer = new Vector3();
+
+/** How much of a rival at `at` is drawn, 0 to 1, seen from `lens` with the player's boat at `player`. */
+export function rivalShare(lens: Vector3, at: Vector3, player: Vector3 | null) {
+  const near = toRival.copy(at).sub(lens).setY(0).length();
+  let share = smooth(SOLID_NEAR, SOLID_FAR, lens.distanceTo(at));
+  if (player) {
+    const far = toPlayer.copy(player).sub(lens).setY(0).length();
+    // Seen from above: how far she stands off the line from the lens to the player's boat, and how much nearer she is.
+    const aside = Math.abs(toRival.x * toPlayer.z - toRival.z * toPlayer.x) / Math.max(far, 1e-3);
+    const ahead = toRival.dot(toPlayer) > 0;
+    if (ahead) share = Math.min(share, 1 - (1 - BETWEEN) * smooth(1, 2.6, far - near) * (1 - smooth(0.7, 1.9, aside)));
+  }
+  return share;
 }
 
-const VEIL = /* glsl */ `
-  #include <opaque_fragment>
-  gl_FragColor.a *= lensShare * mix(${VEIL_LEAST.toFixed(2)}, 1.0, smoothstep(${VEIL_NEAR.toFixed(2)}, ${VEIL_FAR.toFixed(2)}, 1.0 / gl_FragCoord.w));`;
 const FADE = /* glsl */ `
   #include <opaque_fragment>
-  gl_FragColor.a *= lensShare;`;
+  gl_FragColor.a *= lensShare;
+  if (gl_FragColor.a < .012) discard;`;
 
 const faded = new WeakSet<Material>();
 
 /**
- * Gives a material the fade, over whatever else it does to its shader. `share` is her boat's `solidShare`; `solid`, given
- * the material, is told of one that has to be made see-through while she fades (`see` below).
+ * Gives a material the fade, over whatever else it does to its shader. `share` is her boat's `rivalShare`; `solid` is
+ * told of a material that has to be made see-through while she fades.
  */
 export function lensFade(material: Material, share: { value: number }, solid: (material: Material) => void) {
   if (faded.has(material)) return;
   faded.add(material);
-  const veil = material.transparent;
-  if (!veil) {
+  if (!material.transparent) {
     // The usual blending, spelt out: three builds another shader for a material that turns see-through under its own. And
     // one pass for both sides of a skin, or it would work the program out afresh for each, every frame.
     material.blending = CustomBlending;
@@ -50,7 +60,7 @@ export function lensFade(material: Material, share: { value: number }, solid: (m
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.uniforms.lensShare = share;
-    shader.fragmentShader = "uniform float lensShare;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", veil ? VEIL : FADE);
+    shader.fragmentShader = "uniform float lensShare;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", FADE);
   };
-  material.customProgramCacheKey = () => before() + (veil ? "-veil" : "-lens");
+  material.customProgramCacheKey = () => before() + "-lens";
 }

@@ -215,13 +215,21 @@ const DETAIL = /* glsl */ `
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.2, 0.93, 0.85), 0.4 * clamp(lips, 0.0, 1.0));
     shade += 0.1 * jacket * (1.0 - smoothstep(0.80, 0.86, p.y));
     c *= 1.0 - min(shade, 0.55);
+    // Wraparound sunglasses, as everyone wears on the harbour: two lenses, the bridge, and an arm back to each ear.
+    vec2 lens = vec2((ax - 0.032) / 0.0275, (p.y - 1.3085 + 0.06 * (ax - 0.03)) / 0.0135);
+    float glasses = step(0.1, p.z) * (1.0 - smoothstep(0.86, 1.06, dot(lens * lens, lens * lens)));
+    glasses = max(glasses, step(0.11, p.z) * step(ax, 0.012) * (1.0 - smoothstep(0.0022, 0.0034, abs(p.y - 1.3125))));
+    glasses = max(glasses, step(0.05, ax) * step(0.012, p.z) * (1.0 - step(0.12, p.z)) * (1.0 - smoothstep(0.0024, 0.0038, abs(p.y - 1.3105))));
+    glasses *= step(1.28, p.y) * (1.0 - cap);
+    c = mix(c, mix(vec3(0.012, 0.014, 0.018), vec3(0.05, 0.075, 0.10), smoothstep(1.30, 1.32, p.y)), glasses);
     diffuseColor.rgb = c;
 
     kitSkin = skin;
     kitSheen = 0.55 * cloth + 0.3 * jacket + 0.35 * cap;
     kitRough = 0.9 * cloth + 0.56 * jacket + 0.72 * straps + 0.85 * cap + 0.62 * boot + 0.55 * skin + 0.8 * hair + 0.2 * eye;
     kitRough = mix(mix(kitRough, 0.9, hem), 0.32, max(buckle, tape));
-    kitRough = clamp(kitRough, 0.2, 0.95);
+    kitRough = mix(clamp(kitRough, 0.2, 0.95), 0.12, glasses);
+    kitSkin *= 1.0 - glasses;
   }
 `;
 

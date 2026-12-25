@@ -26,15 +26,10 @@ export interface SailOptions {
   telltales: TelltaleMode;
 }
 
-/**
- * Where the player's boat is in the camera's frame; at the camera until it is drawn. A rival's sail nearer than
- * that, and over it on the screen, stands between the camera and the player, and is thinned out.
- */
-export const sailFocus = { value: new Vector3() };
 
 /** Sailcloth: nearly opaque, glowing where the sun is behind it, creased along the lines its load runs. */
 export function sailMaterial(
-  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, rival = false, creases = true,
+  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true,
 ) {
   const material = new MeshStandardMaterial({
     map: texture,
@@ -54,8 +49,7 @@ export function sailMaterial(
     shader.uniforms.sailInk = { value: ink };
     shader.uniforms.showThrough = { value: showThrough };
     shader.uniforms.sailLoad = load;
-    shader.uniforms.sailFocus = sailFocus;
-    shader.fragmentShader = "uniform sampler2D sailInk;\nuniform float showThrough;\nuniform float sailLoad;\nuniform vec3 sailFocus;\n"
+    shader.fragmentShader = "uniform sampler2D sailInk;\nuniform float showThrough;\nuniform float sailLoad;\n"
       + shader.fragmentShader;
     if (ink) {
       // The front face of the mesh is the one seen from port, whose ink is on the right half of the sheet.
@@ -108,17 +102,8 @@ export function sailMaterial(
         }
       #endif`,
     );
-    if (rival) {
-      shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
-        if (sailFocus.z < 0.0) {
-          float nearer = 1.0 - smoothstep(-sailFocus.z - 3.0, -sailFocus.z - .8, vViewPosition.z);
-          vec2 apart = -vViewPosition.xy / vViewPosition.z - sailFocus.xy / -sailFocus.z;
-          diffuseColor.a *= 1.0 - .8 * nearer * (1.0 - smoothstep(.16, .42, length(apart * vec2(1.0, .7))));
-        }
-        #include <opaque_fragment>`);
-    }
   };
-  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (rival ? "-rival" : "") + (creases ? "" : "-plain");
+  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain");
   return material;
 }
 
@@ -225,7 +210,7 @@ export class Sail {
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
     this.mesh = new Mesh(this.geometry,
-      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.rival, options.creases));
+      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases));
     this.mesh.castShadow = true;
     this.mesh.renderOrder = 5;
 

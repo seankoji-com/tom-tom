@@ -34,7 +34,7 @@ const sailOf = (boat: Boat) => boat.entry?.number ?? FLEET.find((entry) => entry
 export function sheetRows(state: RaceState): SheetRow[] {
   const rows = [state.boat, ...state.rivals].map((boat, i): SheetRow => ({
     sail: sailOf(boat), boat: boatName(boat), mine: i === 0, elapsed: boat.finishTime, place: null,
-    note: boat.wreck ? "Wrecked" : undefined,
+    note: boat.wreck ? "Wrecked" : boat.finishTime === null ? "Still sailing" : undefined,
   }));
   const home = rows.filter((row) => row.elapsed !== null).sort((a, b) => a.elapsed! - b.elapsed!);
   home.forEach((row, i) => { row.place = i + 1; });
@@ -146,7 +146,8 @@ export function showTimeSheet(state: RaceState, season: Season, tab: "race" | "s
     cell(line, div);
     cell(line, row.boat + (row.mine ? " (you)" : ""), "th");
     cell(line, row.elapsed === null ? row.note ?? "DNF" : elapsedText(row.elapsed));
-    cell(line, row.place === null ? "DNF" : String(row.place));
+    // Only a wreck is out of it: a boat still on her way home has no place yet.
+    cell(line, row.place === null ? row.note === "Still sailing" ? "–" : "DNF" : String(row.place));
   }
   const podium = rows.filter((row) => row.place !== null).slice(0, 3);
   byId("sheet-fastest-title").textContent = `Fastest · Sabot ${div === "S-2up" ? "2" : "1"} Up`;

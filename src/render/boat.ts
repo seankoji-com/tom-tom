@@ -29,14 +29,14 @@ import {
 import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
 import { Ropes } from "./sabot/rope";
-import { Sail, sailFocus } from "./sabot/sail";
+import { Sail } from "./sabot/sail";
 import { mastRibbon } from "./sabot/ribbon";
 import { Sailor, TOBY_KIT, type SailorKit, type SailorLook, type SailorMemory } from "./sabot/sailor";
 import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
 import { contactPoints, gelcoat } from "./sabot/hull-material";
 import { Strap } from "./sabot/strap";
-import { lensFade, solidShare } from "./sabot/lens-fade";
+import { lensFade, playerAt, rivalShare } from "./sabot/lens-fade";
 import { underwater } from "./sabot/underwater";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
@@ -346,7 +346,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     columns: high ? (detailed ? 14 : 10) : 6,
     rows: high ? (detailed ? 26 : 18) : 10,
     telltales: detailed ? "sim" : "none",
-    rival: !options.player,
     creases: high,
   });
   // The helm needs a clear sightline through the laminate, even in a borrowed Sabot.
@@ -443,14 +442,6 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       if (child instanceof Mesh && child !== lid) fade(child.material as Material);
     });
     fade(hullPaint);
-  }
-  // The player's boat tells the rivals' sails how far off it is (see sailFocus).
-  if (options.player && !options.seeThrough) {
-    lid.onBeforeRender = (_renderer, _scene, camera) => {
-      sailFocus.value.setFromMatrixPosition(group.matrixWorld);
-      sailFocus.value.y += .8;
-      sailFocus.value.applyMatrix4(camera.matrixWorldInverse);
-    };
   }
 
   // Sub-pixel/skinned details skipped during the planar water reflection pass (keeps hull + sail + boom reflections crisp).
@@ -730,9 +721,15 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;
       const showFine = !wrecked && dist <= 38;
       const showMid = dist <= 75;
+      if (options.player && !options.seeThrough) {
+        playerAt.place.copy(group.position);
+        playerAt.known = true;
+      }
       if (fading) {
         const was = lensShare.value;
-        lensShare.value = frame.lens ? solidShare(frame.lens.distanceTo(group.position)) : 1;
+        const want = frame.lens ? rivalShare(frame.lens, group.position, playerAt.known ? playerAt.place : null) : 1;
+        lensShare.value = frame.jump ? want : ease(was, want, 9, dt);
+        if (lensShare.value > .995) lensShare.value = 1;
         if (was < 1 !== lensShare.value < 1) for (const solid of solids) solid.transparent = lensShare.value < 1;
       }
       if (!wrecked) {

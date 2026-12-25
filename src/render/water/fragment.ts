@@ -225,7 +225,7 @@ export const waterFragment = /* glsl */ `
       }
     }
     #endif
-    if (distanceToEye < 40.0) {
+    if (distanceToEye < 62.0) {
       for (int i = 0; i < ${HULLS}; ++i) {
         vec4 state = hullStates[i];
         if (state.w <= 0.0) continue;
@@ -361,7 +361,9 @@ export const waterFragment = /* glsl */ `
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
-    colour *= 1.0 - (gustRange > 0.0 ? 0.42 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.42 * lull;
+    // More so at a low angle, from a boat, where the sky's shine all but hides them.
+    float grazing = 1.0 - smoothstep(0.05, 0.26, view.y);
+    colour *= 1.0 + (0.42 * lull - (gustRange > 0.0 ? 0.42 : 0.10) * catspaw * (0.55 + 0.9 * patchField)) * mix(0.85, 1.45, grazing);
     // Dark water in a gust is a deep blue: its faces are turned up to the top of the sky.
     if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.76, 0.92, 1.16), catspaw);
 
