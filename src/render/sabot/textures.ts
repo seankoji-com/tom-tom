@@ -286,6 +286,22 @@ export function sailTexture(art: SailArt): Texture {
   const random = seeded(7000);
   const X = (fromLuff: number) => W - fromLuff * ppmX;
   const Y = (height: number) => H - height * ppmY;
+  // What is printed on one face only, at half the cloth's size: the starboard face on the left half of the sheet,
+  // the port face on the right, both laid out as the cloth is. The sail's material shows each to its own side.
+  const [ink, inked] = makeCanvas(W, H / 2);
+  const face = (port: boolean) => {
+    const [canvas, context] = makeCanvas(W / 2, H / 2);
+    return { canvas, context, at: port ? W / 2 : 0 };
+  };
+  const faces = [face(false), face(true)];
+  const done = () => {
+    for (const each of faces) inked.drawImage(each.canvas, each.at, 0);
+    const texture = finish(canvas);
+    const marks = finish(ink);
+    texture.userData.ink = marks;
+    texture.addEventListener("dispose", () => marks.dispose());
+    return texture;
+  };
   /** Draws in a local frame of 500 units per metre, origin at a point on the sail, y down. */
   const place = (fromLuff: number, height: number, turn: number, draw: () => void, mirror = false) => {
     ctx.save();
@@ -304,17 +320,18 @@ export function sailTexture(art: SailArt): Texture {
 
   // Coloured cloth keeps its own colour in the doubled and reinforced parts, a little paler; only the tape
   // down the leech stays white.
-  const cloth = art.cloth ?? (art.study ? "#b7c6da" : LAMINATE);
+  const cloth = art.cloth ?? (art.study ? "#dfe5ec" : LAMINATE);
   const tinted = art.cloth !== undefined;
   const pale = (toward: number, alpha: number, plain: string) => {
     if (!tinted) return plain;
     const [r, g, b] = parseHex(mixHex(cloth, "#ffffff", toward));
     return `rgba(${r},${g},${b},${alpha})`;
   };
-  const ink = tinted ? inkFor(cloth) : "#121214";
+  const inkColour = tinted ? inkFor(cloth) : "#121214";
 
   // Laminate: translucent film, silver-white unless the sail is a coloured one.
-  ctx.globalAlpha = art.rig ? { black: 1, woven: 0.97, smoke: 0.73, film: 0.68 }[art.rig.cloth] : 0.93;
+  // Dinghy cloth is all but opaque; only the films and smoked laminates let much of the river through.
+  ctx.globalAlpha = art.rig ? { black: 1, woven: 0.99, smoke: 0.9, film: 0.92 }[art.rig.cloth] : 0.985;
   ctx.fillStyle = cloth;
   ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 1;
@@ -356,19 +373,26 @@ export function sailTexture(art: SailArt): Texture {
 
   if (art.rig) {
     ctx.globalAlpha = 1;
-    paintClubSail(ctx, art.number, art.rig);
-    return finish(canvas);
+    paintClubSail(ctx, art.number, art.rig, faces[0].context, faces[1].context);
+    return done();
   }
 
   // Radial panel seams fanning from the clew, as on the real sail.
   ctx.lineCap = "round";
   for (const height of [0.45, 0.95, 1.5, 2.1, 2.7]) {
+    // Where two panels overlap the cloth is double, and reads a shade darker.
+    ctx.strokeStyle = "rgba(108,122,142,0.17)";
+    ctx.lineWidth = 26 * scale;
+    line([SAIL.foot, 0.02], [0.04, height]);
     ctx.strokeStyle = tinted ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.6)";
     ctx.lineWidth = (art.study ? 8 : 5) * scale;
     line([SAIL.foot, 0.02], [0.04, height]);
-    ctx.strokeStyle = "rgba(120,132,145,0.22)";
-    ctx.lineWidth = 1.5 * scale;
-    line([SAIL.foot, 0.035], [0.04, height + 0.012]);
+    ctx.strokeStyle = "rgba(92,102,116,0.42)";
+    ctx.lineWidth = 2 * scale;
+    ctx.setLineDash([9 * scale, 5 * scale]);
+    line([SAIL.foot, 0.032], [0.04, height + 0.011]);
+    line([SAIL.foot, 0.008], [0.04, height - 0.011]);
+    ctx.setLineDash([]);
     if (art.study) {
       ctx.save();
       ctx.setLineDash([3, 2]);
@@ -433,8 +457,12 @@ export function sailTexture(art: SailArt): Texture {
       ctx.strokeStyle = "rgba(150,158,166,0.7)";
       ctx.lineWidth = 2;
       ctx.beginPath();
+      ctx.shadowColor = "rgba(30,40,55,0.45)";
+      ctx.shadowOffsetY = 5 * scale;
+      ctx.shadowBlur = 6 * scale;
       ctx.roundRect(0, -11, 190, 22, 8);
       ctx.fill();
+      ctx.shadowColor = "transparent";
       ctx.stroke();
       ctx.beginPath();
       ctx.ellipse(196, 0, 34, 22, 0, 0, Math.PI * 2);
@@ -443,24 +471,28 @@ export function sailTexture(art: SailArt): Texture {
     });
   }
 
-  // Sail numbers. Starboard reads on the upper row; the port row is drawn mirrored here, so it
-  // reads correctly from port, where the starboard row in turn shows through backwards.
-  const numbers = (fromLuff: number, height: number, mirror: boolean) =>
-    place(fromLuff, height, 0, () => {
-      ctx.font = '900 176px "Helvetica Neue", Arial, sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.scale(art.study ? 1.02 : .92, art.study ? 1.08 : 1);
-      if (tinted) {
-        // A hairline of the other ink keeps the figures' edges crisp where the cloth is mid-toned.
-        ctx.lineJoin = "round";
-        ctx.lineWidth = 7;
-        ctx.strokeStyle = ink === INK_DARK ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)";
-        ctx.strokeText(art.number, 0, 0);
-      }
-      ctx.fillStyle = mirror && art.study ? "#656e78" : ink;
-      ctx.fillText(art.number, 0, 0);
-    }, mirror);
+  // Sail numbers. The starboard face has the upper row; the port face the lower, printed mirrored on the sheet, so
+  // that it reads correctly from port.
+  const numbers = (fromLuff: number, height: number, port: boolean) => {
+    const { context } = faces[+port];
+    context.save();
+    context.translate(X(fromLuff) / 2, Y(height) / 2);
+    context.scale((port ? -1 : 1) * (ppmX / 1000), ppmY / 1000);
+    context.font = '900 176px "Helvetica Neue", Arial, sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.scale(art.study ? 1.02 : .92, art.study ? 1.08 : 1);
+    if (tinted) {
+      // A hairline of the other ink keeps the figures' edges crisp where the cloth is mid-toned.
+      context.lineJoin = "round";
+      context.lineWidth = 7;
+      context.strokeStyle = inkColour === INK_DARK ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)";
+      context.strokeText(art.number, 0, 0);
+    }
+    context.fillStyle = inkColour;
+    context.fillText(art.number, 0, 0);
+    context.restore();
+  };
   numbers(0.47, 1.82, false);
   numbers(0.6, 1.5, true);
 
@@ -511,15 +543,19 @@ export function sailTexture(art: SailArt): Texture {
       ctx.fill();
     });
 
-    // "NZ" in blue up the leech near the clew.
+    // "NZ" in blue up the leech near the clew, on each face.
     for (const [letter, height] of [["N", 0.42], ["Z", 0.17]] as const) {
-      place(1.43 - height * 0.28, height, 0, () => {
-        ctx.font = '900 150px "Helvetica Neue", Arial, sans-serif';
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = BLUE;
-        ctx.fillText(letter, 0, 0);
-      });
+      for (const [port, { context }] of faces.entries()) {
+        context.save();
+        context.translate(X(1.43 - height * 0.28) / 2, Y(height) / 2);
+        context.scale((port ? -1 : 1) * (ppmX / 1000), ppmY / 1000);
+        context.font = '900 150px "Helvetica Neue", Arial, sans-serif';
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillStyle = BLUE;
+        context.fillText(letter, 0, 0);
+        context.restore();
+      }
     }
 
     // Sailmaker's badge by the tack.
@@ -540,7 +576,7 @@ export function sailTexture(art: SailArt): Texture {
       ctx.fillText("SAILS", 0, 13);
     });
   }
-  return finish(canvas);
+  return done();
 }
 
 // ── Rope ─────────────────────────────────────────────────────────────────────
