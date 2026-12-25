@@ -7,8 +7,8 @@ import { hash, type EnvironmentData } from "./data";
 import type { Lighting } from "./sun";
 
 const NOISE = 256;
-/** The shade map covers a square this far each way from the course, at 2.5 m a texel: small enough to make in a blink. */
-const SHADE = 512;
+/** The shade map covers a square this far each way from the course, at 1.25 m a texel: fine enough for a shadow. */
+const SHADE = 1024;
 const SHADE_REACH = 640;
 
 function picture(data: Uint8Array, size: number, repeat: boolean) {
@@ -52,11 +52,17 @@ function detailTexture() {
   return detail;
 }
 
-/** Where trees and houses darken the ground at their feet (red), and where leaves have fallen (green). */
+/**
+ * Where trees and houses darken the ground at their feet (red), where leaves have fallen (green), where the sun of this
+ * time of day is stopped on its way to the ground (blue) and where gardens are dug round the houses (alpha).
+ */
 export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
   const pixels = new Uint8Array(SHADE * SHADE * 4);
   const cell = (2 * SHADE_REACH) / SHADE;
   const sun = lighting.direction;
+  // The sun on the ground plan: toward it (east, north), and how far up a metre along the ground climbs.
+  const flat = Math.hypot(sun.x, sun.z);
+  const sx = sun.x / flat, sn = -sun.z / flat, rise = sun.y / flat;
   /** A soft oval or rounded rectangle: half sizes `a` along `angle` and `b` across it, in metres. */
   const stamp = (x: number, north: number, a: number, b: number, angle: number, channel: number, strength: number) => {
     const reach = Math.max(a, b) * 1.5;
@@ -74,14 +80,54 @@ export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
       }
     }
   };
+  /** The shadow of an upright box: every texel whose line to the sun passes through it. */
+  const cast = (x: number, north: number, hw: number, hd: number, angle: number, top: number) => {
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const au = sx * cos + sn * sin, av = sn * cos - sx * sin;
+    const longest = Math.min(48, Math.max(0, top - data.ground(x, north) + 2) / rise);
+    const reach = Math.hypot(hw, hd);
+    const texel = (v: number) => Math.min(SHADE - 1, Math.max(0, Math.floor((v + SHADE_REACH) / cell)));
+    for (let j = texel(north - reach - Math.max(0, sn) * longest); j <= texel(north + reach - Math.min(0, sn) * longest); j++) {
+      for (let i = texel(x - reach - Math.max(0, sx) * longest); i <= texel(x + reach - Math.min(0, sx) * longest); i++) {
+        const px = (i + .5) * cell - SHADE_REACH, pn = (j + .5) * cell - SHADE_REACH;
+        const u = (px - x) * cos + (pn - north) * sin, v = (pn - north) * cos - (px - x) * sin;
+        let from = 0, to = (top - data.ground(px, pn)) / rise;
+        for (const [at, along, half] of [[u, au, hw], [v, av, hd]]) {
+          if (Math.abs(along) < 1e-4) {
+            if (Math.abs(at) > half) to = -1;
+            continue;
+          }
+          const p = (-half - at) / along, q = (half - at) / along;
+          from = Math.max(from, Math.min(p, q));
+          to = Math.min(to, Math.max(p, q));
+        }
+        if (to <= from) continue;
+        const k = (j * SHADE + i) * 4 + 2;
+        pixels[k] = Math.max(pixels[k], Math.round(235 * Math.min(1, (to - from) * .7)));
+      }
+    }
+  };
   const { count, stride } = data.manifest.sections.trees;
   for (let k = 0; k < count; k++) {
     const o = k * stride;
     const x = data.trees.getInt16(o, true) * 0.1, north = data.trees.getInt16(o + 2, true) * 0.1;
     if (Math.abs(x) > SHADE_REACH || Math.abs(north) > SHADE_REACH) continue;
     const h = data.trees.getUint8(o + 4) * 0.2;
-    // The crown's shadow falls away from the sun; the foot of the trunk is dark whichever way it stands.
-    stamp(x - sun.x * h * 0.3, north + sun.z * h * 0.3, h * 0.3, h * 0.3, 0, 0, 0.5);
+    // The crown's shadow lands down sun, following the ground: short at midday, long and soft in the evening.
+    const crown = data.ground(x, north) + h * .62;
+    let thrown = h * .62 / rise;
+    for (let step = 0; step < 3; step++) {
+      thrown = Math.min(h * 5, Math.max(0, (crown - data.ground(x - sx * thrown, north - sn * thrown)) / rise));
+    }
+    const radius = Math.max(1.6, h * .3);
+    const long = Math.hypot(radius, Math.min(h * 1.5, h * .28 / rise));
+    const heading = Math.atan2(sn, sx);
+    // Fainter the farther it falls from the leaves that cast it, and broken where the light gets through them.
+    const dark = .9 - Math.min(.3, thrown / 180);
+    stamp(x - sx * thrown, north - sn * thrown, long, radius, heading, 2, dark);
+    stamp(x - sx * (thrown + long * .35) + sn * radius * .55, north - sn * (thrown + long * .35) - sx * radius * .55, long * .5, radius * .55, heading, 2, dark * .8);
+    // The trunk's line out to it.
+    if (thrown > long) stamp(x - sx * thrown / 2, north - sn * thrown / 2, thrown / 2, .9, heading, 2, dark * .8);
     // Never narrower than the map can hold, or slim trees lose it between texels and seem to float.
     const foot = Math.max(1.9, h * 0.17);
     stamp(x, north, foot, foot, 0, 0, 1);
@@ -93,7 +139,23 @@ export function shadeTexture(data: EnvironmentData, lighting: Lighting) {
     const x = data.buildings.getInt16(o, true) * 0.1, north = data.buildings.getInt16(o + 2, true) * 0.1;
     if (Math.abs(x) > SHADE_REACH || Math.abs(north) > SHADE_REACH) continue;
     const w = data.buildings.getUint8(o + 6) * 0.25, d = data.buildings.getUint8(o + 7) * 0.25;
-    stamp(x, north, w / 2 + 1.2, d / 2 + 1.2, (data.buildings.getUint8(o + 8) / 256) * Math.PI, 0, 0.9);
+    const angle = (data.buildings.getUint8(o + 8) / 256) * Math.PI;
+    stamp(x, north, w / 2 + 1.2, d / 2 + 1.2, angle, 0, 0.9);
+    stamp(x, north, w / 2 + 3.4, d / 2 + 3.4, angle, 3, 1);
+    const top = data.buildings.getInt16(o + 4, true) * .05 - .4 + data.buildings.getUint8(o + 9) * .1 + .4 + Math.min(w, d) * .18;
+    cast(x, north, Math.max(3, w) / 2, Math.max(3, d) / 2, angle, top);
+  }
+  const { club, piers } = data.manifest;
+  cast(club.x, club.z, club.w / 2, club.d / 2, club.angle, data.ground(club.x, club.z) + 7);
+  // Jetty decks shade the bank they run off.
+  for (const pier of piers) {
+    if (pier.floating || Math.abs(pier.points[0]) > SHADE_REACH || Math.abs(pier.points[1]) > SHADE_REACH) continue;
+    for (let p = 2; p < pier.points.length; p += 2) {
+      const [ax, an, bx, bn] = pier.points.slice(p - 2, p + 2);
+      const length = Math.hypot(bx - ax, bn - an);
+      if (length < .5) continue;
+      stamp((ax + bx) / 2 - sx / rise, (an + bn) / 2 - sn / rise, length / 2 + .5, 1.3, Math.atan2(bn - an, bx - ax), 2, .85);
+    }
   }
   return picture(pixels, SHADE, false);
 }
@@ -155,11 +217,24 @@ const LAND = /* glsl */ `
     col = mix(col, col * vec3(1.95, 1.34, .9), green * smoothstep(.40, .74, big.r * .45 + mid.g * .55));
     col *= mix(vec3(1.0), vec3(.76, .85, .78), green * smoothstep(.50, .82, mid.r));
     col *= (.68 + .64 * fine.b) * (.82 + .36 * mid.b);
+    // Clover in dark rounded patches, and rough clumps of bracken and tussock where the slope is left unmown.
+    col = mix(col, vec3(.040, .105, .022) * (.5 + 1.1 * fine.r), green * .6 * smoothstep(.56, .80, mid.a * .55 + fine.g * .45));
+    float rough = smoothstep(.015, .09, 1.0 - flatness) * .6 + .4;
+    col = mix(col, vec3(.030, .060, .020) * (.3 + 1.7 * fine.a), rough * .75 * smoothstep(.54, .76, mid.g * .45 + big.a * .2 + fine.r * .35));
+    // Worn earth.
+    col = mix(col, vec3(.21, .145, .075) * (.6 + .8 * fine.r), green * .8 * smoothstep(.62, .82, mid.b * .45 + big.g * .35 + fine.g * .2));
+    // Garden beds round the houses: dark mulch, shrubs and spots of flower.
+    float bed = smoothstep(.35, .75, shade.a) * smoothstep(.46, .56, mid.r * .5 + mid.a * .5);
+    if (bed > .0) {
+      vec3 plant = mix(vec3(.050, .030, .018), vec3(.035, .095, .025), smoothstep(.45, .55, fine.r));
+      plant = mix(plant, mix(vec3(.30, .14, .40), vec3(.52, .10, .09), step(.5, mid.g)), smoothstep(.72, .80, fine.g));
+      col = mix(col, plant * (.6 + .8 * fine.a), bed);
+    }
     vec3 litter = vec3(.115, .078, .040) * (.35 + 1.5 * fine.a);
     col = mix(col, litter, .6 * shade.g * smoothstep(.34, .66, mid.a * .5 + fine.r * .5));
     float track = 1.0 - smoothstep(.008, .03, abs(big.g - .5) + (fine.g - .5) * .03);
     col = mix(col, vec3(.29, .22, .13) * (.7 + .6 * fine.a), track * green * .75);
-    float rocky = smoothstep(.16, .34, 1.0 - flatness) * smoothstep(.58, .74, mid.r * .65 + big.b * .45);
+    float rocky = smoothstep(.10, .26, 1.0 - flatness) * smoothstep(.55, .68, mid.r * .65 + big.b * .45);
     rocky = max(rocky, 1.0 - smoothstep(.75, 1.35, w.y + (mid.g - .5) * .9));
     if (rocky > .01) col = mix(col, sandstone(w, flatness), rocky);
     return col;
@@ -171,7 +246,7 @@ type Kind = "land" | "shore" | "rock" | "timber";
 const PAINT: Record<Kind, string> = {
   land: /* glsl */ `
     vec4 shade = shadeAt(vWorld);
-    diffuseColor.rgb = landscape(diffuseColor.rgb, vWorld, vFlat, shade) * (1.0 - .72 * shade.r);
+    diffuseColor.rgb = landscape(diffuseColor.rgb, vWorld, vFlat, shade) * (1.0 - .72 * shade.r) * (1.0 - .36 * shade.b);
   `,
   // surf: metres along the shore, then block wall (or, below zero, ledges), beach or mud, and ground behind.
   shore: /* glsl */ `
@@ -208,7 +283,7 @@ const PAINT: Record<Kind, string> = {
       face = tideline(face, vWorld);
     }
     if (behind > .01) face = mix(face, landscape(diffuseColor.rgb, vWorld, vFlat, shade), behind);
-    diffuseColor.rgb = face * (1.0 - .72 * shade.r);
+    diffuseColor.rgb = face * (1.0 - .72 * shade.r) * (1.0 - .3 * shade.b);
   `,
   rock: "diffuseColor.rgb = tideline(sandstone(vWorld, vFlat) * (.6 + 1.3 * diffuseColor.rgb), vWorld);",
   timber: /* glsl */ `
@@ -244,5 +319,8 @@ export function surfaceMaterial<T extends MeshLambertMaterial>(material: T, kind
         ${kind === "shore" ? "vSurf = surf;" : ""}`);
     shader.fragmentShader = "varying float vFlat;\n" + (kind === "shore" ? "varying vec4 vSurf;\n" : "") + LIBRARY + (land ? LAND : "") +
       shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n" + PAINT[kind]);
+    // The sun's shadow stops the direct light only: what it falls on still takes the blue of the sky.
+    if (land) shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>",
+      "#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 1.0 - .9 * shade.b;\nreflectedLight.indirectDiffuse *= 1.0 - .2 * shade.b;");
   });
 }

@@ -221,6 +221,18 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
         part(0, height - .095, 0, w + eaves * 2, .19, d + eaves * 2, 0x49443c);
         // Sandstone footings, which take up the slope the house stands on.
         part(0, .3, 0, w + .3, 1.3, d + .3, tone < .5 ? 0x8f7752 : 0x77705f);
+        // A paling fence down one side of the block, stepping with the ground and running toward the water.
+        if (quality === "high" && tone < .6) {
+          const range = Math.hypot(x, z) || 1, rx = -x / range, rz = -z / range;
+          const edge = (hash(k, 80) < .5 ? -1 : 1) * (Math.max(w, d) / 2 + 3.4);
+          const run = Math.atan2(rz, rx);
+          for (let i = 0; i < 4; i++) {
+            const along = i * 2.4 - 1;
+            const px = x + rx * along - rz * edge, pn = z + rz * along + rx * edge;
+            const foot = data.ground(px, pn);
+            if (foot > .9) trim.box(new Vector3(px, foot + .42, -pn), new Vector3(2.45, 1.1, .08), run, i % 2 ? 0x7d6d58 : 0x746552);
+          }
+        }
         if (!flat && tone > .52) part(-w * .21, height + pitch * .55, d * .16, .82, pitch + .82, .65, 0x955944);
         if (height < 5.7 || w < 6) return;
         // Select the facade whose outward normal points most directly at the course.

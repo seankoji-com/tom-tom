@@ -4,7 +4,8 @@
 import {
   DoubleSide, MeshLambertMaterial, SRGBColorSpace, type Texture,
   DataTexture, RedFormat, RepeatWrapping, LinearMipmapLinearFilter, LinearFilter,
-  BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Quaternion, Vector3,
+  BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Matrix4,
+  Quaternion, Vector3,
 } from "three";
 import type { Quality } from "../frame";
 import { lump, sceneryMaterial, sceneryShader } from "./build";
@@ -20,7 +21,9 @@ const KINDS: { name: string; shape: Shape; aspect: number; colour: number }[] = 
   { name: "deciduous", shape: "round", aspect: 0.8, colour: 0x68734b },
   { name: "casuarina", shape: "spire", aspect: 0.42, colour: 0x4a6247 },
   { name: "norfolk", shape: "tier", aspect: 0.4, colour: 0x35573a },
-  { name: "cypress", shape: "spire", aspect: 0.25, colour: 0x345238 },
+  // Baked as "cypress", which does not belong on this river: drawn as lilly pillies, water gums and young spotted
+  // gums instead.
+  { name: "lilly pilly", shape: "round", aspect: 0.64, colour: 0x42603a },
   { name: "palm", shape: "palm", aspect: 0.52, colour: 0x64883e },
   { name: "mangrove", shape: "round", aspect: 1.5, colour: 0x5d7843 },
   { name: "fig", shape: "round", aspect: 1.15, colour: 0x34573b },
@@ -187,13 +190,14 @@ function treeCard(tile: number, bush = false, plain = false) {
  * Leaves lit as one rounded crown rather than as a flat card: a sunny side and a shaded side that agree with the sun,
  * a darker heart, light coming through the leaves at the edge, and soft edges where the frame has samples to make them.
  */
-function leafMaterial(atlas: Texture, soft: boolean) {
-  // `soft` is high quality: tablets keep the flat leaf lighting, which costs less.
+function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
+  // `soft` is high quality: tablets keep the flat leaf lighting, which costs less. `clumps` draws the leaf clusters
+  // that stand out from the near trees' cards and turn to the camera, so those crowns have depth.
   atlas.colorSpace = SRGBColorSpace;
   atlas.anisotropy = 1;
   const material = sceneryShader(new MeshLambertMaterial({
     map: atlas, side: DoubleSide, alphaTest: .37, alphaToCoverage: soft,
-  }), "river-leaves", shader => {
+  }), clumps ? "river-leaf-clumps" : "river-leaves", shader => {
     if (!soft) {
       shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `
         #include <normal_fragment_begin>
@@ -201,9 +205,34 @@ function leafMaterial(atlas: Texture, soft: boolean) {
       `);
       return;
     }
-    shader.vertexShader = "attribute float bush;\nvarying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n" +
-      shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    const define = clumps ? "#define CLUMPS\n" : "";
+    shader.vertexShader = define + `#ifdef CLUMPS
+        attribute vec2 corner; attribute vec3 mask; attribute vec4 tile; varying vec3 vMask;
+      #else
+        attribute float bush;
+      #endif
+      varying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n` +
+      shader.vertexShader.replace("#include <uv_vertex>", `#include <uv_vertex>
+      #ifdef CLUMPS
+        vMapUv = tile.xy + uv * tile.zw;
+        vMask = mask;
+      #endif
+    `).replace("#include <project_vertex>", `
+      vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
+      #ifdef CLUMPS
+        mvPosition.xyz += vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * (corner.x * length(instanceMatrix[0].xyz))
+          + vec3(0.0, corner.y * length(instanceMatrix[1].xyz), 0.0);
+      #endif
+      mvPosition = modelViewMatrix * mvPosition;
+      gl_Position = projectionMatrix * mvPosition;
+    `).replace("#include <begin_vertex>", `#include <begin_vertex>
       vec3 world = (instanceMatrix * vec4(position, 1.0)).xyz;
+      #ifdef CLUMPS
+        float bush = 0.0;
+        vec2 spot = position.xy + corner;
+      #else
+        vec2 spot = position.xy;
+      #endif
       // The card's own left-to-right, mirrored cards included.
       vec3 across = normalize(instanceMatrix[0].xyz);
       vec3 toCamera = cameraPosition - world;
@@ -211,14 +240,29 @@ function leafMaterial(atlas: Texture, soft: boolean) {
       vec3 front = normalize(cross(across, vec3(0.0, 1.0, 0.0)));
       // A card near edge-on fades below the alpha test anyway (below): fold it away before it costs a single pixel.
       vec3 away = cameraPosition - instanceMatrix[3].xyz;
+      #ifndef CLUMPS
       if (abs(dot(front.xz, normalize(away.xz + vec2(1e-4)))) < .32) transformed = vec3(0.0);
-      crownNormal = mat3(viewMatrix) * normalize(across * position.x * 1.9 + vec3(0.0, (position.y - .56) * 2.3, 0.0) + level * .62);
-      crownAt = vec3(position.x * 2.0, (position.y - mix(.64, .55, bush)) * 1.9, bush);
+      #endif
+      vec3 deep = normalize(instanceMatrix[2].xyz);
+      crownNormal = mat3(viewMatrix) * normalize(across * spot.x * 1.9 + deep * position.z * 2.6
+        + vec3(0.0, (spot.y - .56) * 2.3, 0.0) + level * .62);
+      crownAt = vec3(length(vec2(spot.x, position.z)) * (spot.x < 0.0 ? -2.0 : 2.0), (spot.y - mix(.64, .55, bush)) * 1.9, bush);
       // How squarely the card faces the eye, so one seen edge-on can fade instead of showing as a dark sliver.
-      cardAt = vec3(position.y, abs(dot(front, level)), position.x);
+      cardAt = vec3(spot.y, abs(dot(front, level)), spot.x);
+      #ifdef CLUMPS
+        cardAt.y = 1.0;
+      #endif
     `);
-    shader.fragmentShader = "varying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n" + shader.fragmentShader
-      .replace("#include <map_fragment>", `#include <map_fragment>
+    shader.fragmentShader = define + `#ifdef CLUMPS
+        varying vec3 vMask;
+      #endif
+      varying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n` + shader.fragmentShader
+      .replace("#include <map_fragment>", `
+      #ifdef CLUMPS
+        // A ragged oval, so a cluster never shows the square it was cut from.
+        if (length(vMask.xy) > .8 + .13 * sin(atan(vMask.y, vMask.x) * 5.0 + vMask.z) + .09 * sin(vMask.x * 17.0 + vMask.y * 13.0 + vMask.z)) discard;
+      #endif
+      #include <map_fragment>
       // Smaller mips average leaves with sky: keep distant crowns as full as near ones.
       vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
       diffuseColor.a *= 1.0 + .1 * clamp(log2(max(texels.x, texels.y)), 0.0, 4.0);
@@ -244,6 +288,56 @@ function leafMaterial(atlas: Texture, soft: boolean) {
   });
   material.addEventListener("dispose", () => atlas.dispose());
   return material;
+}
+
+type Box = [left: number, bottom: number, right: number, top: number];
+
+/**
+ * Clusters of leaves cut from a picture's crown (`box`) and set round it, out in front of and behind its two cards.
+ * Every corner of a cluster starts at its centre: the shader spreads them to face the camera.
+ */
+function leafClusters(box: Box, count: number, radius: number, half: [number, number]) {
+  const position: number[] = [], normal: number[] = [], uv: number[] = [], corner: number[] = [], mask: number[] = [];
+  const middle = (box[1] + box[3]) / 2, tall = (box[3] - box[1]) * .4;
+  for (let i = 0; i < count; i++) {
+    // Spread evenly over the crown by the golden angle.
+    const y = 1 - (2 * (i + .5)) / count, r = Math.sqrt(1 - y * y), a = i * 2.39996;
+    const size = 1 + .22 * Math.sin(i * 4.3);
+    const w = half[0] * size, h = half[1] * size;
+    const u = box[0] + Math.max(0, box[2] - box[0] - 2 * w) * ((i * .618) % 1);
+    const v = box[1] + Math.max(0, box[3] - box[1] - 2 * h) * ((i * .414 + .3) % 1);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      position.push(radius * r * Math.cos(a), middle + tall * y, radius * r * Math.sin(a));
+      normal.push(0, 0, 1);
+      uv.push(u + (sx + 1) * w, v + (sy + 1) * h);
+      corner.push(sx * w, sy * h);
+      mask.push(sx, sy, i * 1.9);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(position, 3));
+  geometry.setAttribute("normal", new Float32BufferAttribute(normal, 3));
+  geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  geometry.setAttribute("corner", new Float32BufferAttribute(corner, 2));
+  geometry.setAttribute("mask", new Float32BufferAttribute(mask, 3));
+  return geometry;
+}
+
+/** Says whether a place is within about 40 m of the water, from the baked shoreline. */
+function waterside(data: EnvironmentData) {
+  const view = data.shoreline;
+  const cells = new Set<number>();
+  const key = (i: number, j: number) => i * 10000 + j;
+  let offset = 0;
+  for (let chain = 0; chain < data.manifest.sections.shoreline.chains; chain++) {
+    const count = view.getUint16(offset, true);
+    offset += 4;
+    for (let k = 0; k < count; k++, offset += 8) {
+      const x = Math.floor(view.getInt16(offset, true) * .1 / 20), z = Math.floor(view.getInt16(offset + 2, true) * .1 / 20);
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) cells.add(key(x + i, z + j));
+    }
+  }
+  return (x: number, z: number) => cells.has(key(Math.floor(x / 20), Math.floor(z / 20)));
 }
 
 /** A card to stand somewhere: `gain` and `warm` tint it, and a negative width mirrors its picture. */
@@ -317,6 +411,15 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
     if (range > 280) continue;
     const w = data.buildings.getUint8(o + 6) * .25, d = data.buildings.getUint8(o + 7) * .25;
     const out = Math.min(w, d) / 2 + 2.2, rx = -x / range, rz = -z / range;
+    // A hedge down one side of many blocks, running toward the water.
+    for (const side of [-1, 1]) {
+      if (hash(k, 80 + side) > .45) continue;
+      const edge = side * (Math.max(w, d) / 2 + 2.4);
+      for (let j = 0; j < 4; j++) {
+        const along = j * 2 - 1;
+        bush(x + rx * along - rz * edge, z + rz * along + rx * edge, 1.25, .08, k * 9 + j + side, .55, .35);
+      }
+    }
     for (let j = -2; j <= 2; j++) {
       if (hash(k, 60 + j) > .7) continue;
       const along = j * 2.1;
@@ -333,6 +436,9 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
   const view = data.trees;
   const foliage = atlas && leafMaterial(atlas, quality === "high");
   const narrow = spires && leafMaterial(spires, quality === "high");
+  // Trees near enough for leaf clusters, by the atlas they are cut from: the near banks, and the waterside farther out.
+  const onWater = quality === "high" ? waterside(data) : undefined;
+  const close: Record<"broad" | "oak", { tile: number; matrix: Matrix4; colour: Color }[]> = { broad: [], oak: [] };
   const material = sceneryMaterial({ tinted: true });
   // Mipmapped, world-anchored leaf shadows keep distant crowns from shimmering.
   const grain = new Uint8Array(128 * 128);
@@ -396,15 +502,15 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     const shape = KINDS[species]?.shape ?? "round";
     let key: string;
     const native = shape === "gum" || species === 1 || species === 8;
-    const waterside = native && range < 600 && data.ground(x, z) < 1.7;
+    const wet = native && range < 600 && data.ground(x, z) < 1.7;
     if (narrow && (shape === "tier" || shape === "spire" || shape === "palm")) {
-      key = "atlas-" + (shape === "tier" ? 4 : shape === "palm" ? 6 : species === 6 ? 7 : 5);
-    } else if (narrow && foliage && waterside && hash(k, 31) < .25) {
+      key = "atlas-" + (shape === "tier" ? 4 : shape === "palm" ? 6 : 5);
+    } else if (narrow && foliage && wet && hash(k, 31) < .25) {
       key = "atlas-5";
     } else if (foliage && (shape === "gum" || shape === "round")) {
       if (range < (quality === "high" ? 200 : 390) && shape === "gum") scrub.push(k);
-      const tile = species === 2 ? 3 : shape === "gum" ? (k % 3 ? 0 : 2) : species === 9 || k % 3 ? 1 : 2;
-      if (waterside && hash(k, 32) < .5) low.add(k);
+      const tile = species === 2 ? 3 : species === 6 ? [1, 2, 1, 0][k % 4] : shape === "gum" ? (k % 3 ? 0 : 2) : species === 9 || k % 3 ? 1 : 2;
+      if (wet && hash(k, 32) < .5) low.add(k);
       key = "atlas-" + tile;
     } else if (shape === "palm") key = "palm";
     else if (range < nearRange) key = "near-" + shape;
@@ -502,7 +608,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           // Each picture keeps its own proportions; size, mirroring, depth in the ground and tint set trees apart.
           const size = height * (thinned ? 1.04 : 1) * (low.has(k) ? .5 : 1) * (tile === 5 && kind.shape !== "spire" ? .72 : 1)
             * (.86 + .3 * hash(k, 33)) * (tile < 3 ? .9 : 1) * (quality === "low" ? .88 : 1);
-          const wide = size * PICTURES[tile].aspect * (.94 + .12 * hash(k, 34)) * (hash(k, 35) < .5 ? -1 : 1);
+          const slim = view.getUint8(o + 6) === 6 ? .7 : 1;
+          const wide = size * PICTURES[tile].aspect * slim * (.94 + .12 * hash(k, 34)) * (hash(k, 35) < .5 ? -1 : 1);
           // Vary the gain independently of the species to break up repeated crowns.
           const gain = (.76 + .5 * tone) * (tile === 5 ? 1.05 : 1);
           const warm = tile === 3 ? .4 : tile === 5 ? .7 + .3 * hash(k, 37) : hash(k, 37);
@@ -517,6 +624,13 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           const reach = Math.abs(wide) * .18, ex = Math.cos(first) * reach, ez = Math.sin(first) * reach;
           const footing = Math.min(data.ground(x, z), data.ground(x + ex, z + ez), data.ground(x - ex, z - ez));
           position.y = footing - .15 - size * (SINK[tile] + .03 * hash(k, 36));
+          if (onWater && (tile < 4 || tile === 5) && (dist < 200 || (dist < 420 && onWater(x, z)))) {
+            turn.setFromAxisAngle(up, tone * Math.PI * 2);
+            const span = Math.abs(wide);
+            close[tile === 5 ? "oak" : "broad"].push({
+              tile, colour: colour.clone(), matrix: new Matrix4().compose(position, turn, scale.set(span, size, span)),
+            });
+          }
           for (let i = 0; i < planes; i++) {
             turn.setFromAxisAngle(up, first + i * Math.PI / 2);
             const lesser = i && !(tile >= 4 && quality === "high");
@@ -547,6 +661,29 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     });
     total += members.length;
     triangles += cards ? members.length * (quality === "low" ? 4 : 8) : (members.length * geometry.attributes.position.count) / 3;
+  }
+  for (const [name, atlasOf, shape] of [
+    ["broad", atlas, () => leafClusters([.08, .38, .92, .96], 11, .34, [.16, .12])],
+    ["oak", spires, () => leafClusters([.1, .24, .9, .96], 9, .3, [.2, .1])],
+  ] as const) {
+    const members = close[name];
+    if (!atlasOf || !members.length) continue;
+    const geometry = shape();
+    // Where each tree's picture sits in the sheet.
+    geometry.setAttribute("tile", new InstancedBufferAttribute(new Float32Array(members.flatMap(({ tile }) => {
+      const [left, right, bottom, top] = PICTURES[tile].cell;
+      return [left + (right - left) * .006, bottom + (top - bottom) * .006, (right - left) * .988, (top - bottom) * .988];
+    })), 4));
+    const mesh = new InstancedMesh(geometry, leafMaterial(atlasOf, true, true), members.length);
+    mesh.name = "leaf-clumps-" + name;
+    members.forEach((member, i) => {
+      mesh.setMatrixAt(i, member.matrix);
+      mesh.setColorAt(i, member.colour);
+    });
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    triangles += members.length * geometry.attributes.position.count / 3;
   }
   group.userData = { trees: total, triangles };
   return group;
