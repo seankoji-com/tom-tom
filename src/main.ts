@@ -136,7 +136,8 @@ renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.h
 const picture = developing ? createPicture(renderer, scaler.pixelRatio) : null;
 /** Fits the size the scene is drawn at to the window, the fleet and how the graphics card is coping. */
 function fitPicture(ratio = scaler.pixelRatio) {
-  picture?.setRatio(ratio * drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio));
+  const share = drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio, ratio / scaler.maxRatio);
+  picture?.setRatio(scaler.maxRatio * share);
 }
 /** Pixels drawn for each CSS pixel. */
 const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();

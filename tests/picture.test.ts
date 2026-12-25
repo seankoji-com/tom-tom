@@ -41,8 +41,13 @@ describe("the size the scene is drawn at", () => {
     expect(drawnShare(4, 1280, 720)).toBe(1);
   });
 
-  it("comes down for the whole club, and never below half", () => {
+  it("comes down for the whole club", () => {
     expect(drawnShare(21, 1920, 1080)).toBeCloseTo(0.6, 2);
-    expect(drawnShare(21, 7680, 4320)).toBe(0.5);
+  });
+
+  it("is eased when frames run late, but never until the picture falls apart", () => {
+    expect(drawnShare(4, 1600, 900, 0.9)).toBeCloseTo(0.9 * drawnShare(4, 1600, 900));
+    expect(drawnShare(21, 1920, 1080, 0.75)).toBe(drawnShare(21, 7680, 4320));
+    expect(drawnShare(21, 7680, 4320)).toBeGreaterThan(0.5);
   });
 });

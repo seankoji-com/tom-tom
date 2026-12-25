@@ -13,16 +13,22 @@ import { filmGLSL, filmTable } from "./film-table";
  * and sailors cost far more to draw than the river they hide.
  */
 const BUDGET = 1_045_000, FLEET_BUDGET = 746_000;
+/**
+ * The least of the screen's width and height ever drawn. Below this the picture falls apart, and little time is saved:
+ * most of what is left does not depend on its size.
+ */
+const LEAST = 0.54;
 /** Boats on the water past which it is a fleet. */
 const FLEET = 9;
 
 /**
  * Share of a screen's width and height the scene is drawn at before it is sharpened up to size. A budget of pixels, not
- * one share for all: a small window has time to spare, and is drawn in full.
+ * one share for all: a small window has time to spare, and is drawn in full. `eased` is how far the frame rate has had
+ * it cut (./scaler.ts), 1 for not at all.
  */
-export function drawnShare(boats: number, width: number, height: number) {
+export function drawnShare(boats: number, width: number, height: number, eased = 1) {
   const share = Math.sqrt((boats > FLEET ? FLEET_BUDGET : BUDGET) / Math.max(1, width * height));
-  return Math.min(1, Math.max(0.5, share));
+  return Math.max(LEAST, Math.min(1, share) * eased);
 }
 
 /** Halvings of the picture the glow is gathered over: the first is a quarter of its width and height. */
