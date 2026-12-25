@@ -174,9 +174,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   };
   // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
   // Skipping non-reflective details (42 skinned sailors, ropes, cockpit lids, particles, distant rivals)
-  // cuts reflection draw calls in half, allowing sharper 640×360 planar river reflections for less CPU time.
+  // cuts reflection draw calls in half, allowing 512×288 planar river reflections for less CPU time.
   const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
-    textureWidth: 640, textureHeight: 360, multisample: 0,
+    textureWidth: 512, textureHeight: 288, multisample: 0,
   }) : null;
   const REFLECT_SKIP = new Set(["shore-boulders", "house-trim", "far-water", "riverside-scrub"]);
   let reflectDirty = true;

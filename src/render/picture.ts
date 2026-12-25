@@ -100,7 +100,18 @@ const developFragment = /* glsl */ `
     // Then a little sharper than it was drawn, but never past what is already there.
     vec3 least = min(m, min(min(n, s), min(w, e))), most = max(m, max(max(n, s), max(w, e)));
     colour += sharpness * (colour - 0.25 * (n + s + w + e));
-    colour = unease(clamp(colour, least, most));
+    colour = clamp(colour, least, most);
+    // Along a hard edge, a mast or a boom against the sky, take a little from either way along it instead: that rounds
+    // off the steps two samples a pixel leave, for two more looks.
+    const vec3 eye = vec3(0.30, 0.59, 0.11);
+    float up = dot(n - s, eye), over = dot(w - e, eye);
+    float hard = abs(up) + abs(over), bright = dot(most, eye);
+    if (hard > 0.06 + 0.10 * bright) {
+      vec2 along = vec2(-up, over) / max(max(abs(up), abs(over)), 1e-4);
+      vec3 smoothed = 0.5 * (ease(texture2D(scene, vUv + 0.7 * along * step1).rgb) + ease(texture2D(scene, vUv - 0.7 * along * step1).rgb));
+      colour = mix(colour, clamp(smoothed, least, most), 0.75 * smoothstep(0.0, 0.10, hard - 0.06 - 0.10 * bright));
+    }
+    colour = unease(colour);
 
     colour += glowing * texture2D(glow, vUv).rgb;
     vec2 corner = vUv - 0.5;
@@ -132,7 +143,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
   if (!renderer.extensions.has("EXT_color_buffer_float")) return null;
   const target = new WebGLRenderTarget(1, 1, {
     // Four bytes a pixel, as the screen has, but with room above white.
-    format: RGBFormat, type: UnsignedInt101111Type, samples: 4, stencilBuffer: true, minFilter: LinearFilter, magFilter: LinearFilter,
+    format: RGBFormat, type: UnsignedInt101111Type, samples: 2, stencilBuffer: true, minFilter: LinearFilter, magFilter: LinearFilter,
     resolveDepthBuffer: false, resolveStencilBuffer: false,
   });
   const small = () => new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
@@ -215,6 +226,9 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
   };
 }
 
+/** The brightest a colour can be and still come off the film in its own hue. Brighter ones are asked for at this. */
+const PUREST = 0.72;
+
 /** Exposure of the film the scene is developed on, or 0 while it is drawn straight to the screen. */
 const film = { value: 0 };
 
@@ -222,6 +236,7 @@ const unfilm = /* glsl */ `
   uniform float filmExposure;
   vec3 unfilm(vec3 shown) {
     if (filmExposure <= 0.0) return shown;
+    shown *= min(1.0, ${PUREST} / max(max(shown.r, max(shown.g, shown.b)), 0.001));
     vec3 v = clamp(mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045775, 0.009295, 0.930118) * shown, 0.0, 0.93);
     vec3 a = 1.0 - 0.983729 * v, b = 0.0245786 - 0.4329510 * v, c = -0.000090537 - 0.238081 * v;
     vec3 light = (-b + sqrt(b * b - 4.0 * a * c)) / (2.0 * a);
@@ -260,7 +275,8 @@ const OUT_BACK = invert(OUT), IN_BACK = invert(IN);
  * so on high quality they have to be put into the scene this much brighter.
  */
 export function lightFor(shown: Color, exposure: number, out = new Color()) {
-  const exposed = times(OUT_BACK, [shown.r, shown.g, shown.b]).map((y) => {
+  const held = Math.min(1, PUREST / Math.max(shown.r, shown.g, shown.b, 0.001));
+  const exposed = times(OUT_BACK, [shown.r * held, shown.g * held, shown.b * held]).map((y) => {
     // The film's curve, solved for the light that made y. It never quite reaches white.
     const v = Math.min(0.985, Math.max(0, y));
     const a = 1 - 0.983729 * v, b = 0.0245786 - 0.4329510 * v, c = -0.000090537 - 0.238081 * v;
