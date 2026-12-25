@@ -168,6 +168,13 @@ function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number)
       rail(slack,next,0xa8946f);
       slack = next;
     }
+    // And up again to the ring on its buoy.
+    let rise = new Vector3(0,-.02,-.8);
+    for (const [y,z] of [[-.006,-.835],[.012,-.865],[.024,-.885]]) {
+      const next = new Vector3(0,y,z);
+      rail(rise,next,0xa8946f);
+      rise = next;
+    }
   }
 
   // Raised hatch, teak runners and handholds along the cabin roof.

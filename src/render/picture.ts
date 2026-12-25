@@ -12,7 +12,7 @@ import { filmGLSL, filmTable } from "./film-table";
  * Pixels of the scene there is time to draw: with a handful of boats, and with the whole club on the water, whose boats
  * and sailors cost far more to draw than the river they hide.
  */
-const BUDGET = 860_000, FLEET_BUDGET = 715_000;
+const BUDGET = 860_000, FLEET_BUDGET = 655_000;
 /**
  * The least of the screen's width and height ever drawn. Below this the picture falls apart, and little time is saved:
  * most of what is left does not depend on its size.

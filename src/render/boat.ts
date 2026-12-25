@@ -453,7 +453,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     ...(ribbon ? [ribbon.mesh] : []),
   ];
   for (const obj of noReflect) obj.userData.noReflect = true;
-  if (!options.player) group.userData.rivalReflectDist = 60;
+  if (!options.player) group.userData.rivalReflectDist = 38;
 
   // Run down by a powerboat (./wreck.ts): what is thrown off, from where it belongs, and the splinters and splashes.
   const plans: { object: Object3D; plan: Throw }[] = [
@@ -719,7 +719,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
 
       // Rival distance LOD: hide sub-pixel ropes/fittings/cockpit-mask on distant boats to save draw calls and GPU uploads.
       const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;
-      const showFine = !wrecked && dist <= 38;
+      const showFine = !wrecked && dist <= 20;
       const showMid = dist <= 75;
       if (options.player && !options.seeThrough) {
         playerAt.place.copy(group.position);
@@ -740,7 +740,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         // With the hull going, the water has to be let back in under it.
         lid.visible = showMid && lensShare.value === 1;
       }
-      hullSoft.visible = showMid;
+      // Straps, bags and coils, and the small metal: a few pixels between them from here on.
+      hullSoft.visible = dist <= 26;
       // The hiking strap goes over the boots, near enough to see that it does.
       if (showFine && (options.player || dist <= FAR_SAILOR)) {
         strap.clear();
@@ -754,6 +755,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       hullShell.material = dist > 6.5 ? painted : hullPaint;
       sailor.setFar(dist > FAR_SAILOR);
       crew?.setFar(dist > FAR_SAILOR);
+      // The mast is part of this, so it stays as far as the sail does.
       hullMetal.visible = showMid;
 
       if (showFine) {

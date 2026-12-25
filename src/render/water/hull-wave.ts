@@ -85,9 +85,13 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
   const places = slots(0, 0, 0, -1), states = slots(0, 0, 0, 0), port = slots(0, 0, 0, 0), starboard = slots(0, 0, 0, 0);
   const near: { boat: Boat; away: number }[] = [];
   const span = new Vector2();
+  /** Metres each hull has sailed, over which its foam streams aft; and the race time that was worked out at. */
+  const sailed = new WeakMap<Boat, { run: number; time: number }>();
+  const runs = Array.from({ length: HULLS }, () => 0);
   return {
     /** How near the eye the water any hull stirs begins, and how far off it ends: outside that no pixel need ask. */
     span,
+    runs,
     places,
     states,
     port,
@@ -113,6 +117,13 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
         states[i].set(heightAt(boat.x, boat.z, time), Math.min(1, Math.max(0, boat.speed / FULL_SPEED)),
           Math.min(1, Math.max(-1, boat.heel / FULL_HEEL)), i === 0 ? 1 : 1 - smoothstep(FADE.start, FADE.end, near[i - 1].away));
         waterline(boat.heel, port[i], starboard[i]);
+        let track = sailed.get(boat);
+        if (!track) sailed.set(boat, track = { run: 0, time: boat.time });
+        const passed = boat.time - track.time;
+        // Kept small, or the shader would lose its fine places in it.
+        if (passed > 0 && passed < 1) track.run = (track.run + passed * boat.speed) % 200;
+        track.time = boat.time;
+        runs[i] = track.run;
       }
     },
   };

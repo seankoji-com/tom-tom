@@ -58,6 +58,8 @@ export const waterFragment = /* glsl */ `
   uniform vec2 floatSpan;
   // How near the eye the water the hulls stir begins, and how far off it ends.
   uniform vec2 hullSpan;
+  // Metres each has sailed.
+  uniform float hullRun[${HULLS}];
   // The passing powerboat's hull: its length and half its width.
   uniform vec2 motorHull;
   #include <fog_pars_fragment>
@@ -205,6 +207,8 @@ export const waterFragment = /* glsl */ `
     float churn = 0.0;
     // How much of a white hull shows through the water beside her.
     float underbody = 0.0;
+    // Where this is beside the nearest moving hull, astern of a mark on the water she has passed: metres along and across.
+    vec2 streamed = vec2(0.0);
     // How far the hulls lift the water here, and how strongly the nearest of them throws ripples back.
     float raised = 0.0;
     float lapping = 0.0;
@@ -242,7 +246,10 @@ export const waterFragment = /* glsl */ `
         vec2 crests = hullCrests(at, ship);
         raised += state.w * hullLiftBy(at, ship, off, crests);
         float clear = off + 0.3 * (1.0 - state.w);
-        if (clear < hullOff) lapping = 0.10 + 0.10 * speed;
+        if (clear < hullOff) {
+          lapping = 0.10 + 0.10 * speed;
+          streamed = vec2(at.x + hullRun[i], at.y);
+        }
         hullOff = min(hullOff, clear);
         underbody = max(underbody, state.w * exp(-ring * 11.0));
         // A thin broken line where the water laps her, wider where a wave climbs her side and further aft along it.
@@ -437,7 +444,7 @@ export const waterFragment = /* glsl */ `
     }
     #endif
     // The foam's lace lies on the water and is left behind with it. Bubbles below it lighten the water.
-    float amount = max(max(cap, burst), max(wake, churn));
+    float amount = max(max(cap, burst), max(wake, 0.62 * churn));
     float white = 0.0;
     float froth = 0.5;
     float bubbles = 0.5;
@@ -458,6 +465,14 @@ export const waterFragment = /* glsl */ `
       // Each scrap is thickest in the middle, where the bubbles heap up, and only a film at its edge.
       white *= mix(0.45 + 0.75 * white, 1.0, clamp(amount - 0.4, 0.0, 1.0));
     }
+    // Close along a moving hull it is white from whichever side she is seen: a narrow collar, drawn out into streaks that
+    // stream aft past her.
+    float collar = 0.0;
+    if (churn > 0.12 && hullOff < 0.7) {
+      vec2 streaks = streamed * vec2(0.34, 1.55);
+      float drawn = textureGrad(foamMap, streaks, vec2(0.34, 1.55) * stepX.x, vec2(0.34, 1.55) * stepY.y).r;
+      collar = 0.95 * smoothstep(0.12, 0.60, churn) * exp(-4.2 * max(hullOff, 0.0)) * smoothstep(0.18, 0.72, drawn + 0.55 * exp(-14.0 * max(hullOff, 0.0)));
+    }
     // The hull shades the water it sits in.
     colour *= mix(mix(0.62, 0.92, underbody), 1.0, smoothstep(-0.02, 0.24, hullOff));
     // And turns up against it in a thin dark lip, drawn no finer than a pixel.
@@ -465,8 +480,7 @@ export const waterFragment = /* glsl */ `
     vec3 sunTint = sunLight / max(sunLight.r, 0.001);
     colour = mix(colour, vec3(0.17, 0.33, 0.29) * mix(vec3(1.0), sunTint, 0.5) * mix(0.7, 1.0, shadow), 0.42 * smoothstep(0.08, 0.9, max(max(0.4 * cap, burst), max(wake, churn))));
     colour = mix(colour, mix(vec3(0.58, 0.70, 0.78), vec3(0.94, 0.98, 1.0) * mix(vec3(1.0), sunTint, 0.5), mix(0.15, 1.0, shadow)) * mix(0.60, 1.04, bubbles) * mix(0.62, 1.0, smoothstep(0.05, 0.45, sunDirection.y)),
-      // Close along a moving hull it is solid white, from whichever side and however far off she is seen.
-      clamp(white * mix(0.50, 1.0, bubbles) + shoreLap + 0.85 * smoothstep(0.20, 0.62, churn) * (0.40 + 0.80 * froth), 0.0, 0.92));
+      clamp(white * mix(0.50, 1.0, bubbles) + shoreLap + collar, 0.0, 0.92));
     #ifndef RIVER_MIRROR
       // The bank's trees mirrored in the water at its foot, clearest where the water is sheltered.
       if (offshore < 30.5) {

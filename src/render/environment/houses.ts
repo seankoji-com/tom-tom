@@ -69,7 +69,7 @@ function wallMaterial(lighting: Lighting, study: boolean) {
          vec2 inner = 1.0 - smoothstep(size - .038 - aa, size - .038 + aa, border);
          float detail = (1.0 - vWall.z) * (1.0 - smoothstep(.2, .5, max(aa.x, aa.y)));
          float mullion = smoothstep(.012 - aa.x, .012 + aa.x, border.x);
-         float boards = .92 + .08 * sin(vWall.y * 36.0) * (1.0 - smoothstep(.025, .10, aa.y));
+         float boards = .87 + .13 * sin(vWall.y * 30.0) * (1.0 - smoothstep(.025, .10, aa.y));
          diffuseColor.rgb *= mix(1.0, boards * (.72 + .28 * smoothstep(.0,.2,1.0-inBay.y)), detail);
          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83,.8,.72), outer.x * outer.y * detail);
          pane = inner.x * inner.y * detail * mullion;
