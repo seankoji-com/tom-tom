@@ -12,6 +12,7 @@ import { createEnvironment, type Environment } from "./environment";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
 import { FINISH_FLAG, startBuoy, turningMark } from "./marks";
+import { horizonHaze, useHaze } from "./haze";
 import { lightFor } from "./picture";
 
 export interface World {
@@ -124,6 +125,13 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     sky.geometry.dispose();
     sky.material.dispose();
     scene.background = skyTarget.texture;
+    if (developed) {
+      const haze = horizonHaze(renderer, skyTarget.texture, sunDirection);
+      (scene.fog as FogExp2).color.copy(haze.away);
+      // Haze mixed into open-ended light tells sooner than it did over the finished picture.
+      (scene.fog as FogExp2).density *= 0.82;
+      useHaze(haze, haze.away, sunDirection);
+    }
     scene.add(northSydney());
   } else {
     scene.add(sky, northSydney());
