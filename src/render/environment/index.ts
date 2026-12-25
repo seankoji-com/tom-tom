@@ -9,7 +9,7 @@ import { MeshBuilder, sceneryLight, sceneryMaterial } from "./build";
 import { addClub } from "./club";
 import { loadEnvironment, type EnvironmentData } from "./data";
 import { createHouses } from "./houses";
-import { addJetties } from "./jetties";
+import { addJetties, addMirroredJetties } from "./jetties";
 import { createShore } from "./shore";
 import { harbourSkyline } from "./skyline";
 import type { Lighting } from "./sun";
@@ -110,9 +110,8 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
     mesh.matrixAutoUpdate = false;
     waterfront.add(mesh);
     if (riverStudy && quality === "high") {
-      // The jetties without their planks and rails, for the river to mirror.
       const plain = new MeshBuilder();
-      addJetties(plain, data, quality);
+      addMirroredJetties(plain, data);
       const mirrored = new Mesh(plain.build(), sceneryMaterial({ doubleSided: true }));
       mirrored.name = "jetties-mirrored";
       mirrored.userData.onlyReflect = true;

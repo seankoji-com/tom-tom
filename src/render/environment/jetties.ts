@@ -118,3 +118,28 @@ export function addJetties(builder: MeshBuilder | ((x: number, z: number) => Mes
     b.cylinder(new Vector3(piles[k], 2.1, -piles[k + 1]), 0.19, 0.22, CAP, 6, 0.03);
   }
 }
+
+/** Metres from the middle of the course within which a jetty is near enough for its reflection to be missed. */
+const MIRRORED = 260;
+
+/** The near jetties as the river mirrors them: a deck, posts and a white rail, in a box apiece. */
+export function addMirroredJetties(builder: MeshBuilder, data: EnvironmentData) {
+  for (const pier of data.manifest.piers) {
+    if (pier.area || Math.hypot(pier.points[0], pier.points[1]) > MIRRORED) continue;
+    const top = pier.floating ? PONTOON_HEIGHT : DECK_HEIGHT, width = pier.floating ? 2.4 : 1.5;
+    for (let k = 2; k < pier.points.length; k += 2) {
+      const [ax, an, bx, bn] = pier.points.slice(k - 2, k + 2), length = Math.hypot(bx - ax, bn - an);
+      if (length < 0.5) continue;
+      const yaw = Math.atan2(bn - an, bx - ax), wx = -(bn - an) / length * width / 2, wn = (bx - ax) / length * width / 2;
+      builder.box(new Vector3((ax + bx) / 2, top - 0.1, -(an + bn) / 2), new Vector3(length, 0.2, width), yaw, DECK_EDGE);
+      if (pier.floating) continue;
+      builder.box(new Vector3((ax + bx) / 2 + wx, top + 0.93, -(an + bn) / 2 - wn), new Vector3(length, 0.07, 0.07), yaw, CAP);
+      const posts = Math.max(1, Math.round(length / 4.5));
+      for (let i = 0; i <= posts; i++) {
+        const x = ax + (bx - ax) * i / posts, n = an + (bn - an) * i / posts;
+        if (data.ground(x, n) > 0.3) continue;
+        for (const side of [-1, 1]) builder.box(new Vector3(x + side * wx, top / 2, -n - side * wn), new Vector3(0.26, top + 0.6, 0.26), yaw, BLACK_PILE);
+      }
+    }
+  }
+}

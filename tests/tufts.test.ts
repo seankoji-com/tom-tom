@@ -2,6 +2,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseEnvironment } from "../src/render/environment/data";
+import { MeshBuilder } from "../src/render/environment/build";
+import { addMirroredJetties } from "../src/render/environment/jetties";
 import { waterside } from "../src/render/environment/trees";
 import { tuftPlaces } from "../src/render/environment/tufts";
 
@@ -24,4 +26,12 @@ describe("grass on the banks", () => {
       expect(y).toBeCloseTo(data.ground(x, z));
     }
   });
+});
+
+it("mirrors the near jetties for next to nothing", () => {
+  const builder = new MeshBuilder();
+  addMirroredJetties(builder, data);
+  // They are drawn every other frame, which has little time to spare.
+  expect(builder.triangles).toBeGreaterThan(100);
+  expect(builder.triangles).toBeLessThan(6000);
 });
