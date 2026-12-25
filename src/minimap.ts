@@ -14,7 +14,8 @@ export function minimapLayout({ boat, rivals }: RaceState) {
   const left = Math.min(...xs), right = Math.max(...xs);
   const bottom = Math.min(...zs), top = Math.max(...zs);
   const cx = (left + right) / 2, cz = (bottom + top) / 2;
-  const scale = Math.min(160 / (right - left), 120 / (top - bottom));
+  // Inset far enough that the boat's arrow and a big next buoy never cover the north mark in the corner.
+  const scale = Math.min(128 / (right - left), 96 / (top - bottom));
   const x = (p: Point) => 100 + (p.x - cx) * scale;
   const y = (p: Point) => 80 - (p.z - cz) * scale;
   return { marks, pins, finishPins, active, x, y };
@@ -35,7 +36,8 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   ctx.clearRect(0, 0, 200, 160);
   ctx.lineJoin = "round";
   ctx.textAlign = "center";
-  ctx.font = '18px "Lilita One", sans-serif';
+  ctx.font = '16px "Lilita One", sans-serif';
+  ctx.lineCap = "round";
   function line(points: Point[], color: string, width: number, dash: number[] = []) {
     ctx.beginPath();
     for (const p of points) ctx.lineTo(x(p), y(p));
@@ -47,53 +49,61 @@ export function drawMinimap(canvas: HTMLCanvasElement, state: RaceState, racing:
   }
   const route = Array.from({ length: roundings(boat.course) }, (_, i) => marks[i % marks.length]);
   if (!state.freeSail) {
-    line([gate, ...route, home], "#c5f2ff99", 2, [4, 4]);
-    line([boat, destination], "#80ffdc", 3, [5, 3]);
+    line([gate, ...route, home], "#d6e9ff66", 1.5);
+    line([boat, destination], "#7af2c4", 2, [4, 4]);
   }
   const outing = state.outing;
   const gateTarget = outing?.course.targets[outing.index];
   if (gateTarget?.kind === "gate") {
-    ctx.strokeStyle = "#ffe35c";
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffc94a";
+    ctx.lineWidth = 2;
     ctx.strokeRect(x(gateTarget) - 5, y(gateTarget) - 5, 10, 10);
   }
   // The line she is sailing for is drawn bolder: a finish line of the course's own is white.
-  line(pins, "#ffdb40", next < 0 && !(finishPins && boat.phase === 2) ? 5 : 3);
-  if (finishPins) line(finishPins, "#fffef7", boat.phase === 2 ? 5 : 3);
+  line(pins, "#ffc94a", next < 0 && !(finishPins && boat.phase === 2) ? 4 : 2.5);
+  if (finishPins) line(finishPins, "#ffffff", boat.phase === 2 ? 4 : 2.5);
   for (const pin of [...pins, ...finishPins ?? []]) {
-    ctx.fillStyle = "#fffef7";
-    ctx.fillRect(x(pin) - 3, y(pin) - 3, 6, 6);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x(pin) - 2.5, y(pin) - 2.5, 5, 5);
   }
-  ctx.fillStyle = "#fffef7";
-  ctx.fillText("N", 14, 23);
+  // North: a small tick over the letter, in the corner the course is inset from.
+  ctx.fillStyle = "#ff7a66";
+  ctx.beginPath();
+  ctx.moveTo(13, 5);
+  ctx.lineTo(16.5, 11);
+  ctx.lineTo(9.5, 11);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("N", 13, 24);
   marks.forEach((mark, i) => {
     ctx.beginPath();
-    ctx.arc(x(mark), y(mark), i === next ? 14 : 11, 0, Math.PI * 2);
-    ctx.fillStyle = i === next || state.outing?.visited.includes(i) ? "#80ffdc" : "#c94416";
+    ctx.arc(x(mark), y(mark), i === next ? 12 : 9.5, 0, Math.PI * 2);
+    // Mint is kept for the next mark; a buoy already found while free sailing turns gold.
+    ctx.fillStyle = i === next ? "#7af2c4" : state.outing?.visited.includes(i) ? "#ffc94a" : "#d9561f";
     ctx.fill();
-    ctx.strokeStyle = "#fffef7";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.25;
     ctx.stroke();
-    ctx.fillStyle = i === next ? "#042f50" : "#fffef7";
-    ctx.fillText(String(i + 1), x(mark), y(mark) + 6);
+    ctx.fillStyle = i === next || state.outing?.visited.includes(i) ? "#06192c" : "#ffffff";
+    ctx.fillText(String(i + 1), x(mark), y(mark) + 5.5);
   });
   for (const rival of active) {
-    ctx.fillStyle = "#96c6f4";
+    ctx.fillStyle = "#9fc8ee";
     ctx.beginPath();
-    ctx.arc(x(rival), y(rival), 3, 0, Math.PI * 2);
+    ctx.arc(x(rival), y(rival), 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.translate(x(boat), y(boat));
   ctx.rotate(radians(boat.heading));
   ctx.beginPath();
-  ctx.moveTo(0, -12);
-  ctx.lineTo(8, 9);
-  ctx.lineTo(0, 6);
-  ctx.lineTo(-8, 9);
+  ctx.moveTo(0, -11);
+  ctx.lineTo(7, 8);
+  ctx.lineTo(0, 5);
+  ctx.lineTo(-7, 8);
   ctx.closePath();
-  ctx.strokeStyle = "#042f50";
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#06192c";
+  ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = "#fffef7";
+  ctx.fillStyle = "#ffffff";
   ctx.fill();
 }

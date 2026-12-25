@@ -52,7 +52,7 @@ import {
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
 import { wreckAge, wreckDuration } from "./sim/wash";
-import { placeRaceLine, raceLine } from "./render/marks";
+import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
@@ -917,11 +917,13 @@ function frame(now: number) {
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   const route = racing ? raceGuide(shown) : null;
   const line = route?.line;
-  targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime);
-  startRibbon.visible = racing && shown.boat.phase === 0;
-  finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
-  if (finishRibbon.visible) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
-  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
+  // The line has its own distance before the start.
+  targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime, shown.boat.phase ? shown.boat : undefined);
+  fadeRaceLine(startRibbon, racing && shown.boat.phase === 0, dt);
+  const finishing = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
+  fadeRaceLine(finishRibbon, finishing, dt);
+  if (finishing) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
+  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishing ? route?.target : null;
   guide.hidden = true;
   if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();

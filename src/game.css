@@ -5,10 +5,23 @@
   --ink:#072f59;
   --blue:#087ab9;
   --panel:#fffef7;
-  --accent:#ffb61b;
-  --gold:#ffdb40;
+  --accent:#ffc94a;
   --depth:#041e40;
   --display:"Lilita One",sans-serif;
+  /* One instrument family, as on televised sailing: navy glass with a hairline edge, white figures, gold for good,
+     coral for a warning, and mint only for the next mark. Flat translucent paint: no blur over the moving river. */
+  --glass:linear-gradient(180deg,#16304fdb,#081a31e3);
+  --solid:linear-gradient(180deg,#132c4b,#091b32);
+  --line:#bedcff38;
+  --text:#f4f8fc;
+  --muted:#a9c2dc;
+  --gold:#ffc94a;
+  --coral:#ff8266;
+  --mint:#7af2c4;
+  --radius:14px;
+  --soft:0 8px 22px #00081833;
+  /* One HUD unit: a CSS pixel at 1920 by 1080, never smaller, so text stays readable. */
+  --u:clamp(1px,min(.0521vw,.0926vh),1.4px);
   font:750 16px/1.25 "Nunito Variable",system-ui,sans-serif;
   color:var(--ink);
 }
@@ -21,7 +34,7 @@ button,select,summary{font:inherit;color:inherit;cursor:pointer;touch-action:man
 button{border:0;padding:0;background:none;-webkit-tap-highlight-color:transparent}
 button:disabled{cursor:default}
 button svg{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;fill:none}
-:focus-visible{outline:4px solid #ff703c;outline-offset:4px}
+:focus-visible{outline:3px solid #1668d8;outline-offset:3px}
 #scene{position:fixed;inset:0;height:100%;width:100%;display:block}
 /* The home screen's boat has run out of river and is put back up it: see src/cruise.ts. */
 #scene{transition:opacity .6s}
@@ -29,29 +42,31 @@ button svg{width:1.25em;height:1.25em;stroke:currentColor;stroke-width:2.4;strok
 .auto-balance #pads-weight,.auto-balance #controls .card:last-child{display:none!important}
 .docked :is(.hud,.pads,.helm-touch),.docked #pause,.docked #retry,.docked #home,
 body:not(.docked) #settings,.reviewing #skills,.reviewing :is(.pads,.helm-touch){display:none!important}
-.round{display:flex;align-items:center;justify-content:center;border:solid var(--ink);background:linear-gradient(#fff,#eefaff);
-  box-shadow:inset 0 -4px #b8e3f6,0 5px var(--ink),0 8px 9px #00294e44;transition:transform .15s,filter .15s}
-button.primary,#result #again{background:linear-gradient(#ffed71 0%,#ffda33 42%,#ffbf19 100%);color:var(--ink);
-  box-shadow:inset 0 3px #fff6b5,inset 0 -5px #f19510,0 5px var(--ink),0 9px 10px #00294e40}
+.round{display:flex;align-items:center;justify-content:center;transition:transform .15s,background-color .15s}
+button.primary,#result #again{background:linear-gradient(180deg,#ffd768,#ffc03a);color:#08213d;font-weight:900;
+  box-shadow:inset 0 1px #fff7,0 4px 12px #00102840}
 #tools{position:fixed;z-index:5;display:flex;gap:12px;top:16px;right:16px}
-.round{width:46px;height:46px;border-width:2px;border-radius:50%;font-size:19px;box-shadow:inset 0 -3px #b8e3f6,0 3px var(--ink),0 5px 7px #00294e38}
-.docked .round{width:clamp(42px,4vw,62px);height:auto;aspect-ratio:1;font-size:clamp(18px,1.65vw,27px);border-width:3px}
+.round{width:46px;height:46px;border:1px solid var(--line);border-radius:50%;font-size:19px;background:var(--glass);color:var(--text);
+  box-shadow:var(--soft)}
+.docked .round{width:clamp(42px,4vw,62px);height:auto;aspect-ratio:1;font-size:clamp(18px,1.65vw,27px)}
 #speaker{--off:none;--on:block}
 #speaker.silent{--off:block;--on:none}
 .muted{display:var(--off)} .waves{display:var(--on)}
-@media(hover:hover){button:enabled:hover{filter:brightness(1.06)} .round:hover{transform:translateY(-3px) scale(1.035)}}
-button:enabled:active{transform:translateY(3px) scale(.98)}
+@media(hover:hover){button:enabled:hover{filter:brightness(1.08)} .round:hover{transform:translateY(-2px)}}
+button:enabled:active{transform:translateY(1px) scale(.98)}
 .hud{position:fixed;pointer-events:none}
-.card{background:#fffef7f5;border-radius:16px;box-shadow:0 3px 0 #0533623d,0 5px 16px #07264730}
-#top,#controls{display:flex;align-items:center;gap:0;padding:10px 5px;background:#fffef7f5;border-radius:18px;box-shadow:0 4px #032f5250}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:var(--radius);color:var(--text);box-shadow:var(--soft)}
+#top,#controls{display:flex;align-items:stretch;gap:0;background:var(--glass);border:1px solid var(--line);
+  border-radius:var(--radius);color:var(--text);box-shadow:var(--soft);padding:6px 2px}
 #top{top:16px;left:16px}
-:is(#top,#controls) .card{background:none;box-shadow:none;border-radius:0;display:grid;gap:3px;padding:0 14px}
-:is(#top,#controls) .card+.card{border-left:2px solid #d8e7eb}
-.label{font-size:13px;font-weight:900;color:#366183}
-.value{font:21px/1 var(--display);font-variant-numeric:tabular-nums}
+:is(#top,#controls) .card{background:none;border:0;box-shadow:none;border-radius:0;display:grid;align-content:center;gap:2px;padding:0 14px}
+:is(#top,#controls) .card+.card{border-left:1px solid var(--line)}
+.label{font-size:15px;line-height:1.1;font-weight:700;color:var(--muted)}
+.value{font-size:22px;line-height:1.05;font-weight:850;font-variant-numeric:tabular-nums}
 
-#top #start-flags{position:absolute;top:calc(100% + 10px);left:0;background:white;padding:6px;border:0;border-radius:10px}
-.flag{display:inline-block;border:1px solid #526775;width:23px;height:15px;vertical-align:middle;margin-right:4px}
+#top #start-flags{position:absolute;top:0;left:calc(100% + 10px);background:var(--glass);border:1px solid var(--line);
+  border-radius:var(--radius);padding:8px 12px;white-space:nowrap;font-size:15px}
+.flag{display:inline-block;border:1px solid #9bb0c4;width:23px;height:15px;vertical-align:middle;margin-right:4px}
 /* Sabot class flags (club sailing instructions 11): 1-up black with a white Sabot, 2-up white with a black one. */
 .flag-class{background:#111;fill:#fff}
 .flag-class svg{display:block;width:100%;height:100%}
@@ -60,38 +75,54 @@ button:enabled:active{transform:translateY(3px) scale(.98)}
 .flag-x{background:linear-gradient(transparent 38%,#164886 38% 62%,transparent 62%),linear-gradient(90deg,#fff 41%,#164886 41% 59%,#fff 59%)}
 
 #windclock svg{display:block;width:100%;margin:auto}
-.no-go .windclock-name{color:#b74011}
-#skills{pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:14px}
-#skills svg{stroke:white}
+.no-go .windclock-name{color:var(--coral)}
+#skills{pointer-events:auto;background:var(--glass);color:var(--text);border-radius:var(--radius);padding:8px 12px;display:flex;align-items:center;gap:6px;font-size:15px}
+#skills svg{stroke:currentColor}
 body.feel :is(#windclock,#bearing,#guide,#sail-guide){display:none!important}
 #bearing,#message{left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);width:max-content;text-align:center}
-#bearing{top:93px;background:#032f5bee;color:white;padding:8px 17px;font-size:16px;font-weight:900;border-radius:25px}
-#message{bottom:121px;background:var(--gold);padding:10px 20px;font-weight:950;font-size:18px;max-width:min(560px,92%);border:2px solid var(--ink);box-shadow:0 3px var(--ink)}
-#guide{color:var(--gold);transform:translate(-50%,-100%);filter:drop-shadow(0 2px 1px #00254880)}
-#guide::after{content:"";display:block;margin:auto;border:solid currentColor;border-width:0 6px 6px 0;transform:rotate(45deg);width:14px;height:14px}
-#controls{bottom:24px;left:50%;transform:translateX(-50%);white-space:nowrap}
-#controls .card{min-width:155px;gap:4px}
-kbd{background:#e2eff9;border-radius:5px;box-shadow:0 2px #abc7df;display:inline-block;font:900 13px "Nunito Variable",sans-serif;color:var(--ink);padding:0 5px;min-width:20px;text-align:center}
-kbd.lit,.pad.lit{background:var(--gold);box-shadow:0 0 0 2px var(--ink)}
-.keys{font-size:13px}
-.rudder{position:relative;height:9px;border-radius:6px;background:linear-gradient(90deg,#ffc8bc 49%,var(--ink) 49% 51%,#a7eed8 51%)}
-#rudder-mark{position:absolute;top:-3px;width:6px;height:15px;margin-left:-3px;border-radius:3px;background:var(--ink)}
+#bearing{top:16px;padding:9px 18px;font-size:17px;font-weight:800;border-radius:99px;font-variant-numeric:tabular-nums}
+/* The coach's line: one caption, marked at its side in gold. */
+#message{bottom:121px;padding:11px 20px 11px 22px;font-weight:750;font-size:18px;line-height:1.3;max-width:min(560px,92%);
+  box-shadow:inset 4px 0 var(--gold),var(--soft)}
+/* The name of the line or buoy being sailed for, on the water; in a lesson, a small gold pointer. */
+#guide{transform:translate(-50%,-100%);text-align:center;color:var(--text);font-size:15px;font-weight:850;line-height:1}
+#guide:not(:empty){background:var(--glass);border:1px solid var(--line);border-radius:99px;padding:6px 11px}
+#guide:empty::after{content:"";display:block;width:14px;height:14px;border:solid var(--gold);border-width:0 4px 4px 0;transform:rotate(45deg)}
+/* The next mark: a mint chevron and the distance to it. */
+#target-tag{left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--text);will-change:transform;z-index:1}
+#target-tag span{font-size:calc(17 * var(--u));font-weight:850;line-height:1.1;font-variant-numeric:tabular-nums;
+  text-shadow:0 0 3px #04162b,0 1px 3px #04162b,0 0 8px #04162b99}
+#target-tag svg{width:calc(34 * var(--u));fill:none;stroke:var(--mint);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+#target-tag path{paint-order:stroke;filter:none}
+/* The countdown has the middle of the sky to itself. */
+#target-tag,#guide{transition:opacity .2s}
+body:has(#countdown:not([hidden])) :is(#target-tag,#guide){opacity:0}
+#controls{bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;transition:opacity .5s}
+#controls .card{min-width:170px;gap:5px}
+kbd{background:#ffffff1a;border:1px solid var(--line);border-radius:6px;display:inline-block;font:850 15px/1.2 "Nunito Variable",sans-serif;
+  color:var(--text);padding:0 6px;min-width:22px;text-align:center}
+kbd.lit,.pad.lit{background:var(--gold);color:#08213d;border-color:var(--gold);box-shadow:0 0 0 2px #fff8}
+.keys{font-size:15px;color:var(--muted)}
+.rudder{position:relative;height:6px;border-radius:4px;background:linear-gradient(90deg,#ffffff30 49%,#fff 49% 51%,#ffffff30 51%)}
+#rudder-mark{position:absolute;top:-4px;width:8px;height:14px;margin-left:-4px;border-radius:4px;background:var(--gold)}
 .feel #good-trim,.trim.into-wind #good-trim{display:none}
-#message.cheer{background:#97f8d1}
-#message.cheer::before{content:"★ ";color:#0e6257}
+#message.cheer::before{content:"★ ";color:var(--gold)}
 @media(prefers-reduced-motion:no-preference){
   #message.cheer,.trophy,.river-medals{animation:reward .45s ease-out}
   @keyframes reward{0%{scale:.75}55%{scale:1.09}100%{scale:1}}
 }
-#credit{right:6px;bottom:1px;font-size:10px;line-height:1.3;color:white;text-shadow:0 1px 2px #001831;padding:2px 6px;border-radius:4px;background:#05284499}
+#credit{right:6px;bottom:1px;font-size:10px;line-height:1.3;color:#e6eef7;text-shadow:0 1px 2px #001831;padding:2px 6px;border-radius:4px;background:#061a3173}
 #credit a{pointer-events:auto;color:inherit}
-#result{inset:0;display:grid;place-items:center;pointer-events:auto;background:#02244d66;z-index:6;overflow:auto;padding:10px}
-#result .card,dialog{background:var(--panel);color:var(--ink);border-radius:26px;padding:clamp(16px,3vw,32px);box-shadow:0 7px var(--ink),0 20px 55px #00254866;
-  border:3px solid var(--ink);text-align:center;max-width:95vw}
+#result{inset:0;display:grid;place-items:center;pointer-events:auto;background:#030f208c;z-index:6;overflow:auto;padding:10px}
+#result .card,dialog{background:var(--panel);color:var(--ink);border-radius:18px;padding:clamp(16px,3vw,32px);box-shadow:0 24px 60px #00081866;
+  border:1px solid #072f5940;text-align:center;max-width:95vw}
 dialog{width:min(490px,95vw);max-height:90dvh;overscroll-behavior:contain}
-dialog::backdrop{background:#02244d88}
-#result h1,dialog h2{margin:0 0 8px;font:clamp(26px,4vw,40px)/1.1 var(--display)}
-.trophy{font-size:52px;color:var(--gold);-webkit-text-stroke:2px var(--ink);filter:drop-shadow(0 3px var(--ink))}
+dialog::backdrop{background:#030f208c}
+#result h1,dialog h2{margin:0 0 8px;font:clamp(26px,4vw,38px)/1.1 var(--display)}
+/* The race's own screens wear the instruments' navy. */
+:is(#options,#briefing,#outing),dialog#timesheet[open],#result .card{background:var(--solid);color:var(--text);border:1px solid var(--line)}
+:is(#options,#briefing,#outing,#timesheet,#result) :focus-visible{outline-color:var(--gold)}
+.trophy{font-size:52px;color:var(--gold);text-shadow:0 3px 10px #00081888}
 #logbook{max-width:44ch;margin:14px auto}
 /* The placing colours the trophy: gold, silver, bronze, then the club's blue. */
 #result[data-place="2"] .trophy{color:#d8e2ea}
@@ -99,25 +130,25 @@ dialog::backdrop{background:#02244d88}
 #result:not([data-place="1"],[data-place="2"],[data-place="3"]) .trophy{color:#8fd4f5}
 #result[data-place=dnf] .trophy{display:none}
 #skill-stars{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px auto 6px;padding:0;max-width:440px}
-#skill-stars li{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 9px;border-radius:14px;background:#e9eef2;color:#4d6478}
-#skill-stars li.earned{background:#fff1b0;color:var(--ink);box-shadow:inset 0 0 0 2px var(--gold)}
+#skill-stars li{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 9px;border-radius:12px;background:#ffffff14;color:var(--muted)}
+#skill-stars li.earned{background:#ffc94a26;color:var(--text);box-shadow:inset 0 0 0 1.5px var(--gold)}
 #skill-stars strong{font:17px/1.1 var(--display)}
-#skill-stars small{font-size:12px;line-height:1.25;font-weight:750}
-.skill-badge{font-size:30px;line-height:1;color:#9fb1bf}
-.earned .skill-badge{color:var(--gold);-webkit-text-stroke:1.5px var(--ink);filter:drop-shadow(0 2px var(--ink))}
-#stars-best{margin:0 auto;font-size:13px;font-weight:800;color:#0b5c7d}
+#skill-stars small{font-size:15px;line-height:1.25;font-weight:700}
+.skill-badge{font-size:30px;line-height:1;color:#7d97b3}
+.earned .skill-badge{color:var(--gold)}
+#stars-best{margin:0 auto;font-size:15px;font-weight:800;color:var(--muted)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Behind the finish card and its dimmed backdrop, so the paper never covers the stars or the buttons. */
 #confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
-#countdown{left:50%;top:clamp(104px,20.5vh,165px);transform:translateX(-50%);z-index:3;
-  font:clamp(54px,11vh,96px)/1 var(--display);color:var(--gold);paint-order:stroke fill;-webkit-text-stroke:9px var(--ink);
-  filter:drop-shadow(0 5px 0 var(--ink)) drop-shadow(0 9px 8px #00254866);font-variant-numeric:tabular-nums}
+#countdown{left:50%;top:clamp(84px,13vh,170px);transform:translateX(-50%);z-index:3;
+  font:900 clamp(56px,11vh,120px)/1 "Nunito Variable",system-ui,sans-serif;color:#fff;paint-order:stroke fill;-webkit-text-stroke:6px #0a2140;
+  text-shadow:0 6px 20px #00081877;font-variant-numeric:tabular-nums}
 #countdown span{display:block}
-#countdown[data-count="MARK HIT!"]{color:#ffb348;font-size:clamp(28px,min(9vw,7vh),64px);white-space:nowrap}
+#countdown[data-count="MARK HIT!"]{color:var(--coral);font-size:clamp(28px,min(9vw,7vh),64px);white-space:nowrap}
 #countdown[data-count="MARK HIT!"] span{animation:none}
-#message.mark-hit{background:#ffbc56;color:var(--ink)}
-#countdown[data-count="GO!"]{color:#97f8d1}
-#countdown[data-count="CRASH!"]{color:#ff6a3a;font-size:clamp(46px,10vh,92px);rotate:-6deg}
+#message.mark-hit{box-shadow:inset 4px 0 var(--coral),var(--soft);border-color:var(--coral)}
+#countdown[data-count="GO!"]{color:var(--gold)}
+#countdown[data-count="CRASH!"]{color:var(--coral);font-size:clamp(46px,10vh,92px);rotate:-6deg}
 @media(prefers-reduced-motion:no-preference){
   #countdown[data-count="CRASH!"] span{animation:crash-pop 2.2s cubic-bezier(.2,1.6,.4,1) both}
   @keyframes crash-pop{0%{scale:.3;opacity:0}8%{scale:1.45;opacity:1}16%{scale:1;translate:-6px 0}20%{translate:6px 0}24%{translate:-4px 0}28%{translate:0 0}85%{opacity:1}100%{scale:1.2;opacity:0}}
@@ -133,8 +164,7 @@ dialog::backdrop{background:#02244d88}
 @media(max-width:480px){
   #skill-stars{gap:5px}
   #skill-stars li{padding:6px 3px 7px}
-  #skill-stars strong{font-size:14px}
-  #skill-stars small{font-size:11px}
+  #skill-stars strong{font-size:15px}
   .skill-badge{font-size:24px}
 }
 /* A phone on its side is about 390 px tall: keep the whole card, buttons included, on the screen. */
@@ -142,7 +172,7 @@ dialog::backdrop{background:#02244d88}
   #result .card{padding:8px 16px 6px}
   #result .trophy{font-size:26px;line-height:1.05}
   #result h1{font-size:24px;margin:0}
-  #result-copy{font-size:14px}
+  #result-copy{font-size:15px}
   #skill-stars{margin:6px auto 3px;max-width:520px}
   #skill-stars li{display:grid;grid-template-columns:auto 1fr;column-gap:6px;row-gap:0;padding:4px 8px;text-align:left;align-items:center}
   #skill-stars .skill-badge{grid-row:span 2;font-size:22px}
@@ -161,71 +191,68 @@ dialog::backdrop{background:#02244d88}
 #series-table th[scope=row]{text-align:left}
 #sound-card,.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 #sound-card label{width:100%;display:flex;gap:15px;align-items:center}
-#volume{flex:1;accent-color:var(--blue)}
-#options[open]{display:flex;flex-direction:column;gap:14px}
-#options details{min-height:32px;overflow-y:auto;text-align:left;overscroll-behavior:contain}
-#options h2,#options dl{margin:0}
-#options summary{position:sticky;top:0;padding:4px 0;background:var(--panel)}
+#volume{flex:1;accent-color:var(--gold)}
+#options[open]{display:flex;flex-direction:column;padding:0;width:min(600px,95vw);overflow:hidden;font-size:16px}
+#options h2{flex:none;margin:0;padding:18px 22px 10px}
+.options-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;
+  padding:4px 22px 0;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent}
+.options-scroll>*{flex:none}
+/* More below: the text fades out under the footer instead of being cut through. */
+.options-scroll::after{content:"";flex:none;position:sticky;bottom:0;height:34px;margin-top:-14px;pointer-events:none;
+  background:linear-gradient(#0b1f3900,#0b1f39)}
+#options details{text-align:left}
+#options dl{margin:0}
+#options summary{padding:4px 0}
+#options .actions{flex:none;padding:12px 16px 14px;border-top:1px solid var(--line);gap:8px}
 body:not(.lesson) .lesson-help,.river-run .race-help,:is(.lesson,.auto-balance,.docked) :is(.weight-help,.weight-help ~ *){display:none}
 @media(max-height:550px){
-  #options[open]{gap:8px;padding:12px}
-  #options h2{font-size:24px}
+  #options[open]{width:min(720px,95vw);max-height:96dvh}
+  #options h2{font-size:24px;padding:10px 16px 6px}
+  .options-scroll{gap:8px;padding:2px 16px 0}
   #options #sound-card{gap:6px}
   #options button{padding:6px 10px}
+  #options .actions{padding:8px 10px;gap:6px}
 }
 #options dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px}
 body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 #options dt,summary{font-weight:950}
 #options dd{margin:0}
-#options button,#result button{background:#dcefff;font-weight:900;padding:10px 14px;border-radius:14px;min-height:44px}
-#options button:disabled{color:#4b6c80;background:#e5edf1}
-#options button.primary,#result #again{border:2px solid var(--ink);margin-bottom:6px}
+:is(#options,#briefing,#outing,#result) button:not(.primary,[aria-pressed=true],[aria-selected=true],#again){background:#ffffff17;color:var(--text)}
+:is(#options,#briefing,#outing,#result) button{border:1px solid var(--line);font-weight:850;border-radius:12px}
+#options button,#result button{padding:10px 14px;min-height:44px}
+#options button:disabled{color:#7c93ad!important;background:#ffffff0a!important}
+#options select,#briefing select{background:#0d2340;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:6px 8px;min-height:40px}
+#options #gamepad-status{color:var(--muted)}
 #result button{margin:4px}
 @media(prefers-reduced-motion:no-preference){
-  dialog[open],#result:not([hidden]) .card,.launch nav{animation:rise .3s ease-out}
-  @keyframes rise{from{opacity:0;translate:0 9px}}
+  dialog[open],#result:not([hidden]) .card,.launch nav{animation:rise .28s cubic-bezier(.2,.8,.2,1)}
+  @keyframes rise{from{opacity:0;translate:0 10px}}
+  button{transition:background-color .15s,filter .15s,transform .15s}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-#protest{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:16px 16px 16px 3px;
-  transform:translate(-15%,-100%) rotate(-6deg);font:23px/1 var(--display);color:white;background:#cc3424;
-  border:2px solid white;box-shadow:0 3px 0 var(--ink)}
+#protest{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:14px 14px 14px 3px;
+  transform:translate(-15%,-100%) rotate(-6deg);font:23px/1 var(--display);color:white;background:#d94f3a;
+  border:1px solid #ffffffb3;box-shadow:var(--soft)}
 #protest svg{width:21px}
-#minimap{left:16px;top:clamp(138px,17vh,225px);width:clamp(164px,15vw,260px);height:auto;
-  border-radius:16px;background:#042f50dc;box-shadow:0 3px 0 #0533623d,0 5px 16px #07264730}
+#minimap{left:16px;top:calc(34px + 62 * var(--u));width:calc(200 * var(--u));height:auto;
+  border:1px solid var(--line);border-radius:var(--radius);background:#0a1d36cc;box-shadow:var(--soft)}
 .reviewing #minimap{display:none}
 @media(max-width:950px){#minimap{left:8px;top:112px;width:128px}}
 @media(max-width:690px){#minimap{top:136px;width:clamp(82px,24vw,110px);border-radius:10px}}
 @media(max-height:700px) and (orientation:portrait){#minimap{top:155px;width:82px}}
 @media(max-height:550px) and (orientation:landscape){#minimap{top:99px;width:88px;border-radius:10px}}
 @media(max-height:550px) and (max-width:690px) and (orientation:landscape){#minimap{top:95px;width:80px}#top #start-flags{left:92px}}
-#guide{position:fixed;pointer-events:none;filter:drop-shadow(0 2px 1px #002548);text-align:center;
-  font:clamp(17px,2vw,34px)/1.1 var(--display);paint-order:stroke fill;-webkit-text-stroke:4px var(--ink)}
-#guide:not(:empty)::after{margin:0 auto 5px}
-#sail-guide{inset:0;width:100%;height:100%;text-anchor:middle;font:950 16px "Nunito Variable",sans-serif}
-#trim-action,#boat-drive{filter:drop-shadow(0 1px 2px #002349)}
-#boat-drive{color:#79ffcb;stroke:currentColor}
-#pace-stars{fill:currentColor}
-#boat-pace text{font-size:22px;fill:white;stroke:#032b48;stroke-width:5px;paint-order:stroke fill;font-variant-numeric:tabular-nums}
-#pace-stars{display:none}
-#boat-drive.fast{color:#ffdb44}
-#boat-drive.fast text{fill:currentColor;font-size:24px}
-#boat-drive.fast #pace-stars{display:inline}
-#top #speed-card{background:#d4f8f0;border:0;border-radius:10px;padding-block:3px;margin-block:-3px}
-
-#top #speed{font-size:clamp(32px,min(3.7vw,5vh),78px);line-height:.83;color:#006154}
-#top #speed-card.full-speed{background:#ffdf54}
-#top #speed-card.fast :is(.label,#speed){color:#072f59}
+#sail-guide{inset:0;width:100%;height:100%;text-anchor:middle;font:900 16px "Nunito Variable",sans-serif}
 @media(prefers-reduced-motion:no-preference){
-  #boat-drive.fast :is(text,#pace-stars),#speed-card.fast #speed{animation:speed-pop .55s ease-out;transform-origin:center;transform-box:fill-box}
-  #boat-drive.fast #pace-rays{animation:ray-burst .85s ease-out both;transform-origin:center;transform-box:fill-box}
+  #speed-card.fast #speed,#windclock .speedo.fast text:first-of-type{animation:speed-pop .55s ease-out;transform-origin:center;transform-box:fill-box;display:inline-block}
 }
-@keyframes speed-pop{35%{transform:scale(1.24)}}
-@keyframes ray-burst{from{transform:scale(.65)}to{transform:scale(1.5);opacity:0}}
+@keyframes speed-pop{35%{transform:scale(1.18)}}
+/* A sustained fast reach turns the speed gold and pins a star to it. */
+#speed-card.fast #speed{color:var(--gold)}
+#speed-card.fast .label::after{content:" ★";color:var(--gold)}
 #logbook{white-space:pre-line;line-height:1.6}
 .lesson #top .card:nth-child(3),.lesson #bearing,.lesson #controls .card:last-child,.lesson #pads-weight{display:none}
-#message{font-weight:850}
-#top .value,#controls .value{font-size:19px}
 #tools{align-items:center}
 .pads{display:none;position:fixed;bottom:23px;--pad:clamp(44px,14vw,56px);grid-template-columns:repeat(3,var(--pad));grid-template-rows:repeat(3,var(--pad));
   gap:4px;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -242,18 +269,22 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .touch.wind-lab #tiller{left:calc(2 * var(--pad) + 26px)}
 .crew-trim #tiller{right:12px}
 #tiller svg{display:block;width:100%;height:100%;overflow:visible}
-.tiller-track{fill:none;stroke:#fffef7;stroke-opacity:.8;stroke-width:15;stroke-linecap:round}
-.tiller-mid{stroke:var(--ink);stroke-width:3;stroke-linecap:round;opacity:.55}
+.tiller-track{fill:none;stroke:#e8f1fb;stroke-opacity:.5;stroke-width:15;stroke-linecap:round}
+.tiller-mid{stroke:#fff;stroke-width:3;stroke-linecap:round;opacity:.55}
 .tiller-arm line{stroke:#8a5a2b;stroke-width:9;stroke-linecap:round}
 .tiller-grip{fill:#fffef7;stroke:var(--ink);stroke-width:3}
-#tiller.active .tiller-grip{fill:#ffcf2c}
+#tiller.active .tiller-grip{fill:var(--gold)}
 .tiller-ghost circle{fill:none;stroke:#fff;stroke-width:2.5;stroke-dasharray:4 4}
 .tiller-head{fill:#30404f;stroke:#fffef7;stroke-width:2.5}
-.helm-touch.lit :is(svg,.rope-tail){filter:drop-shadow(0 0 4px var(--gold)) drop-shadow(0 0 2px var(--gold))}
+.helm-touch.lit .tiller-track{stroke:var(--gold);stroke-opacity:.75}
+.helm-touch.lit .rope-tail{box-shadow:0 0 0 3px var(--gold)}
 #tiller.lit .tiller-grip{fill:var(--gold)}
-.helm-label{position:absolute;font-size:11px;font-weight:900;color:#fff;text-shadow:0 1px 2px #001831;pointer-events:none}
-#tiller .helm-label{left:4px;bottom:0}
-#rope{right:10px;bottom:26px;width:var(--rope-w);height:var(--rope-h);border-radius:18px;background:linear-gradient(#05284400,#05284433)}
+.helm-label{position:absolute;font-size:13px;font-weight:850;color:#fff;text-shadow:0 1px 3px #001831;pointer-events:none}
+/* Beside the tiller's pivot, where the eye already is. */
+#tiller .helm-label{left:calc(50% + 16px);bottom:0}
+/* The rope runs in a slot with a tick for every fifth of the sheet, so its marker reads as a gauge. */
+#rope{right:10px;bottom:26px;width:var(--rope-w);height:var(--rope-h);border-radius:var(--radius);border:1px solid var(--line);
+  background:repeating-linear-gradient(#ffffff55 0 1px,transparent 1px 20%) left 4px top 49px/7px calc(100% - 60px) no-repeat,#081a3166}
 #rope .helm-label{left:50%;top:-17px;transform:translateX(-50%)}
 .rope-block{position:absolute;top:0;left:50%;width:40px;height:48px;transform:translateX(-50%);overflow:visible}
 .rope-block rect{fill:#fffef7;stroke:var(--ink);stroke-width:2.5}
@@ -262,42 +293,43 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .rope-lead{stroke:#e2c98d;stroke-width:5;stroke-linecap:round}
 .rope-tail{position:absolute;top:27px;left:calc(50% + 4px);width:8px;border:1.5px solid #6e5427;border-radius:4px;
   background:repeating-linear-gradient(-55deg,#efdca7 0 4px,#c9a862 4px 7px)}
-.rope-knot{position:absolute;left:50%;bottom:-8px;width:15px;height:13px;transform:translateX(-50%);border-radius:7px;background:#d8bc78;border:2px solid #6e5427}
+/* The sheet's marker: as high as the sheet is eased. */
+.rope-knot{position:absolute;left:50%;bottom:-7px;width:36px;height:12px;transform:translateX(-50%);border-radius:6px;background:#fff;border:2.5px solid #0a2140}
 #rope.active .rope-tail{box-shadow:0 0 0 3px var(--gold)}
-.rope-trim{position:absolute;left:50%;width:26px;transform:translateX(-50%);border-radius:8px;background:#36c78a;opacity:.9}
+.rope-trim{position:absolute;left:50%;width:30px;transform:translateX(-50%);border-radius:8px;background:var(--gold);opacity:.85}
 .feel .rope-trim{display:none!important}
 .crew-trim #rope{display:none!important}
-.pad{border-radius:15px;background:#fffffff0;box-shadow:0 3px var(--ink);font-size:12px;line-height:1.1;font-weight:900;touch-action:none}
-.pad[aria-pressed=true],.pad.active{background:#ffcf2c}
+.pad{border-radius:var(--radius);border:1px solid var(--line);background:var(--glass);color:var(--text);box-shadow:var(--soft);font-size:13px;line-height:1.1;font-weight:900;touch-action:none}
+.pad[aria-pressed=true],.pad.active{background:var(--gold);color:#08213d}
 .pad .arrow{display:block;font-size:18px}
-.pad.left .arrow{color:#d84230}
-.pad.right .arrow{color:#068267}
+.pad .arrow{color:var(--muted)}
+.pad:is(.active,.lit) .arrow{color:#08213d}
 .pad.up{grid-area:1/2}.pad.left{grid-area:2/1}.pad.mid{grid-area:2/2}.pad.right{grid-area:2/3}.pad.down{grid-area:3/2}
 .touch #controls{display:none}
 .touch #message{bottom:calc(var(--tiller-h) + 36px);max-width:min(510px,calc(100% - 6 * var(--pad) - 60px))}
 .touch #credit{left:50%;right:auto;transform:translateX(-50%);white-space:nowrap}
 /* Keep the dial and control groups in proportion to the river on a big screen. */
-@media(min-width:951px) and (min-height:650px){
-  :root{--gauge:clamp(1px,min(.09vw,.145vh),2.2px)}
-  #top,#controls{padding:calc(11 * var(--gauge)) calc(6 * var(--gauge))}
-  #top .value,#controls .value{font-size:calc(21 * var(--gauge))}
-  #top .label,#controls .label,#controls .keys,kbd,#skills{font-size:calc(15 * var(--gauge))}
-  #top .card,#controls .card{padding-inline:calc(14 * var(--gauge))}
-  #controls .card{min-width:calc(174 * var(--gauge));gap:calc(5 * var(--gauge))}
-  #controls{bottom:calc(22 * var(--gauge))}
-  .rudder{height:calc(10 * var(--gauge))}
-  #rudder-mark{height:calc(10 * var(--gauge) + 6px);width:calc(6 * var(--gauge))}
-
-  body:not(.feel) #review-notes{top:calc(96px + 190 * var(--gauge))}
-  body:not(.feel) #review-notes{max-height:calc(100% - 265px - 190 * var(--gauge))}
-  #bearing{top:calc(28px + 68 * var(--gauge));font-size:calc(17 * var(--gauge))}
-  #message{bottom:calc(132 * var(--gauge));font-size:calc(19 * var(--gauge));max-width:min(92%,calc(590 * var(--gauge)))}
+@media(min-width:951px) and (min-height:540px){
+  #top,#controls{padding:calc(7 * var(--u)) calc(2 * var(--u))}
+  #top .value,#controls .value{font-size:calc(23 * var(--u))}
+  #top .label,#controls .label,#controls .keys,kbd,#skills{font-size:calc(15 * var(--u))}
+  #top .card,#controls .card{padding-inline:calc(16 * var(--u))}
+  #controls .card{min-width:calc(180 * var(--u))}
+  body:not(.feel) #review-notes{top:calc(34px + var(--dial));max-height:calc(100% - 200px - var(--dial))}
+  #bearing{font-size:calc(18 * var(--u))}
+  #message{bottom:calc(128 * var(--u));font-size:calc(20 * var(--u));max-width:min(92%,calc(620 * var(--u)))}
 }
+/* Between the race strip and the wind clock there is no room for the cue: it goes under them. */
+@media(min-width:951px) and (max-width:1199px){
+  #bearing{top:calc(32px + 100 * var(--u))}
+  #minimap{width:16vw}
+}
+@media(min-width:951px) and (min-height:540px) and (max-width:1199px){#countdown{top:190px}}
 @media(max-width:950px){
-  #top{left:8px;top:8px;gap:0;padding:7px 0}
+  #top{left:8px;top:8px;gap:0;padding:6px 0}
   #top .card{padding:0 9px}
-  #top .value{font-size:16px}
-  #top .label{font-size:12px}
+  #top .value{font-size:17px}
+  #top .label{font-size:13px}
   #tools{right:8px;top:8px;gap:7px}
   .round{width:41px;height:41px;font-size:17px}
 
@@ -307,10 +339,10 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 }
 @media(max-width:690px){
   #top .card{padding:0 7px}
-  #top .value{font-size:14px}
-  #top .label{font-size:11px}
+  #top .value{font-size:15px}
+  #top .label{font-size:12px}
 
-  #top #start-flags{top:calc(100% + 44px);font-size:12px;white-space:nowrap}
+  #top #start-flags{top:calc(100% + 44px);left:0;font-size:12px}
   #tools{gap:5px}
 
   #skills{font-size:0;border-radius:50%;padding:8px}
@@ -318,7 +350,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #bearing{top:145px;max-width:calc(100% - 185px);text-align:center;padding:6px 10px}
   #controls .card{min-width:0;padding:0 7px}
   #controls .card:last-child{display:none}
-  #controls .label,#controls .keys{font-size:11px}
+  #controls .label,#controls .keys{font-size:12px}
   #credit{font-size:9px}
   /* Narrow screens: the rope is no taller than it needs to be, and the coach line sits above it. */
   .touch{--rope-h:calc(3 * var(--pad) + 30px)}
@@ -328,7 +360,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .touch #tiller{left:calc(3 * var(--pad) + 22px);right:calc(var(--rope-w) + 20px)}
   .touch:is(.auto-balance,.lesson) #tiller{left:8px}
   #result .card{padding:12px}
-  #result button{font-size:14px}
+  #result button{font-size:15px}
 }
 @media(max-width:460px){
   #top .card:first-child{white-space:normal;overflow-wrap:anywhere;flex-shrink:1}
@@ -342,20 +374,21 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   .touch #message{font-size:14px}
 }
 @media(max-height:550px) and (orientation:landscape){
-  #top{padding:5px 0}
+  #top{padding:4px 0}
   #top .card{padding:0 7px}
-  #top .value{font-size:14px}
+  #top .value{font-size:15px}
   #top .label{font-size:11px}
+  #top #start-flags{top:calc(100% + 6px);left:96px}
 
   #skills{font-size:0}
   #skills svg{width:20px;height:20px}
   #bearing{top:59px;font-size:12px;padding:6px 10px}
   .pads,.touch{--pad:44px}
   .touch{--tiller-h:72px;--rope-h:clamp(110px,calc(100vh - var(--edge) - var(--dial) - 106px),330px)}
-  /* No height to spare under the tiller: the map credit tucks into the corner under the rope instead. */
-  .touch #credit{left:auto;right:6px;transform:none;width:128px;white-space:normal;text-align:right;font-size:8px}
-  .touch #rope{bottom:60px}
-  .touch #tiller{bottom:8px;right:146px}
+  /* No height to spare along the bottom: the map credit sits under the chart, out of both thumbs' way. */
+  .touch #credit{left:8px;right:auto;bottom:auto;top:174px;transform:none;width:136px;white-space:normal;text-align:left;font-size:9px}
+  .touch #rope{bottom:12px}
+  .touch #tiller{bottom:8px}
   #message{bottom:25px;max-width:calc(100% - 315px);font-size:13px}
   .touch #message{bottom:calc(var(--tiller-h) + 22px);max-width:calc(100% - 315px);font-size:13px}
   body:not(.touch) #message{bottom:83px}
@@ -383,34 +416,34 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 /* Coach lessons: no clock, a camera switch, and each lesson's own panel. */
 .coached #top .card:nth-child(3){display:none}
 #view-toggle,#lab,#balance,#pads-wind{display:none}
-.coached #view-toggle{display:block;top:290px;right:16px;pointer-events:auto;background:var(--ink);color:white;border-radius:18px;padding:8px 12px;font-size:14px}
+.coached #view-toggle{display:block;top:290px;right:16px;pointer-events:auto;background:var(--glass);color:var(--text);border:1px solid var(--line);border-radius:var(--radius);padding:8px 12px;font-size:15px}
 /* On touch screens it stands clear of the rope hanging down the right-hand side. */
 .touch.coached #view-toggle{right:calc(var(--rope-w) + 22px)}
 .touch.coached:where(.crew-trim,:has(#predict:not([hidden]))) #view-toggle{right:16px}
-.coached #view-toggle[aria-pressed=true]{background:#ffcf2c;color:var(--ink)}
+.coached #view-toggle[aria-pressed=true]{background:var(--gold);color:#08213d}
 .feel.coached #view-toggle{top:127px}
 .coached #bearing:empty{display:none}
-@media(min-width:951px) and (min-height:650px){
-  .coached #view-toggle{top:calc(142px + 190 * var(--gauge));font-size:calc(15 * var(--gauge))}
+@media(min-width:951px) and (min-height:540px){
+  .coached #view-toggle{top:calc(84px + var(--dial));font-size:calc(15 * var(--u))}
 }
 .wind-lab #lab,.balance #balance{display:grid}
 #lab,#balance{top:88px;left:16px;padding:10px 14px;gap:6px;width:min(300px,calc(100% - 170px))}
 .lab-row{display:grid;gap:2px}
 .lab-row .label,#balance-text{font-size:12px}
 .lab-row strong{font-size:17px}
-.lab-bar{display:block;height:8px;border-radius:4px;background:#d8e7eb;overflow:hidden}
-.lab-bar span{display:block;height:100%;width:0;background:var(--blue)}
-#lab-boat-bar{background:#068267}
-#balance svg{width:100%;font-size:9px;text-anchor:middle;fill:var(--ink)}
-#balance .sea{stroke:#087ab9;stroke-width:2.5}
-#balance .hull{fill:#fffef7;stroke:var(--ink);stroke-width:2}
-#balance .mast,#balance .bow-tag{stroke:var(--ink);stroke-width:2.5}
-#balance .sailor{fill:#d7452b;stroke:none}
-#balance .wave{fill:none;stroke:#087ab9;stroke-width:3}
+.lab-bar{display:block;height:8px;border-radius:4px;background:#ffffff26;overflow:hidden}
+.lab-bar span{display:block;height:100%;width:0;background:#63b3ff}
+#lab-boat-bar{background:var(--gold)}
+#balance svg{width:100%;font-size:9px;text-anchor:middle;fill:var(--text)}
+#balance .sea{stroke:#63b3ff;stroke-width:2.5}
+#balance .hull{fill:#e8f1fb;stroke:#9dbad8;stroke-width:2}
+#balance .mast,#balance .bow-tag{stroke:#e8f1fb;stroke-width:2.5}
+#balance .sailor{fill:var(--coral);stroke:none}
+#balance .wave{fill:none;stroke:#63b3ff;stroke-width:3}
 #predict{top:30%;left:50%;transform:translateX(-50%);pointer-events:auto;padding:14px 18px;text-align:center;width:min(440px,calc(100% - 24px));z-index:4}
 #predict p{margin:0 0 10px;font-weight:900;font-size:17px}
 .predict-row{display:flex;gap:10px;justify-content:center;margin-bottom:8px}
-.predict-row button{background:var(--gold);border:2px solid var(--ink);border-radius:14px;padding:8px 14px;font-weight:900;box-shadow:0 3px var(--ink)}
+.predict-row button{background:var(--gold);color:#08213d;border-radius:12px;padding:8px 14px;font-weight:900}
 #predict-skip{font-size:13px;text-decoration:underline}
 /* The wind lab trims and balances the boat itself, so its wind pads take the weight pads' place. */
 .touch.wind-lab #pads-weight{display:none}
@@ -424,7 +457,7 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
    goes under the bearing cue. The middle stays clear for the boat and the bottom for the instruction and pads. */
 @media(max-width:640px) and (orientation:portrait){
   #lab,#balance{top:172px;left:6px;padding:8px 10px;gap:4px;width:min(250px,calc(100% - 126px))}
-  .coached #view-toggle,.touch.coached #view-toggle{top:60px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
+  .coached #view-toggle,.touch.coached #view-toggle{top:74px;left:auto;right:96px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
   /* A prediction goes under the readouts it asks about. */
   .coached #predict{top:298px}
 }
@@ -448,10 +481,11 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   /* The coach line sits low between the pads, just above the tiller, and a prediction low between the pads, clear of
      the boat in both views. One vertical anchor, so the line keeps its own height at every landscape width. */
   .touch.coached #message{top:auto;bottom:calc(var(--tiller-h) + 18px)}
-  .coached #predict{top:auto;bottom:12px;width:calc(100% - 300px);padding:8px 10px}
-  .coached #predict p{font-size:13px;margin-bottom:6px}
+  .coached #predict{top:auto;bottom:8px;width:calc(100% - 300px);padding:5px 8px}
+  .coached #predict p{font-size:13px;line-height:1.15;margin-bottom:4px}
   .coached .predict-row{gap:6px;margin-bottom:4px}
-  .coached .predict-row button{padding:5px 8px;font-size:12px}
+  .coached .predict-row button{padding:3px 8px;font-size:12px}
+  #predict-skip{font-size:12px}
   .lab-row .label,#balance-text{font-size:10px}
   .lab-row strong{font-size:12px}
   .coached #view-toggle,.touch.coached #view-toggle{top:12px;left:auto;right:112px;bottom:auto;transform:none;padding:5px 9px;font-size:12px}
@@ -471,24 +505,24 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
 .coached #trim-pointer,.coached #trim-action{display:none}
 /* Keep the mainsheet travel independent of the height of the helm controls. */
 .mainsheet{
-  right:var(--edge);bottom:26px;display:grid;grid-template-columns:16px 7em;
+  right:var(--edge);bottom:26px;display:grid;grid-template-columns:8px auto;
   grid-template-rows:auto 1fr auto;column-gap:16px;align-items:center;
-  height:clamp(172px,26vh,310px);padding:12px 16px 14px 20px;
-  font-size:clamp(14px,1.3vw,22px);font-weight:900
+  height:clamp(172px,22vh,290px);padding:12px 14px 12px 18px;
+  font-size:calc(15 * var(--u));font-weight:800
 }
 .touch .mainsheet,.reviewing .mainsheet{display:none}
-.trim{position:relative;grid-area:1/1/4/2;height:calc(100% - 18px);background:#c6dce9;border-radius:10px}
-.trim::after{content:"";position:absolute;inset:0 auto 0 -8px;width:5px;background:repeating-linear-gradient(#567993 0 2px,transparent 2px 10%)}
-#good-trim{position:absolute;width:100%;border-radius:6px;background:#36c78a}
-#sheet-mark{position:absolute;left:50%;width:calc(100% + 18px);height:10px;transform:translate(-50%,-50%);border-radius:6px;border:2px solid white;background:var(--ink);box-shadow:0 1px 3px #072f5960}
+.trim{position:relative;grid-area:1/1/4/2;height:calc(100% - 8px);background:#ffffff26;border-radius:5px}
+#good-trim{position:absolute;width:100%;border-radius:5px;background:var(--gold)}
+#sheet-mark{position:absolute;left:50%;width:24px;height:8px;transform:translate(-50%,-50%);border-radius:4px;background:#fff;box-shadow:0 0 0 2px #0a2140}
 .crew-trim .mainsheet{display:none!important}
 /* An open question holds the clock and has the screen to itself. */
 body:has(#predict:not([hidden])) .helm-touch{visibility:hidden}
-.sheet-end{display:flex;gap:.45em;align-items:center;white-space:nowrap}
-.sheet-end kbd{font-size:1.1em;min-width:1.65em}
-#sheet-feel{color:#285779;line-height:1.25;text-wrap:balance}
+.sheet-end{display:flex;gap:.45em;align-items:center;white-space:nowrap;color:var(--muted)}
+.sheet-end kbd{min-width:1.65em}
+.sheet-end .word{transition:opacity .5s}
+#sheet-feel{line-height:1.2;text-wrap:balance;max-width:7.5em}
 @media(max-width:950px),(max-height:600px){
-  .mainsheet{height:clamp(124px,25vh,162px);font-size:12px;grid-template-columns:12px 7em;column-gap:11px;padding:7px 8px 9px 15px}
+  .mainsheet{height:clamp(124px,25vh,162px);font-size:13px;column-gap:13px;padding:7px 9px 7px 13px}
   body:not(.touch) #message{max-width:calc(100% - 306px)}
 }
 @media(max-width:560px){
@@ -498,37 +532,33 @@ body:has(#predict:not([hidden])) .helm-touch{visibility:hidden}
 @media(max-height:420px){
   .mainsheet{height:116px}
 }
-#top #speed-card{grid-template-columns:auto auto;align-items:end;gap:2px 5px}
-#speed-card svg{grid-row:1/3;width:clamp(64px,7.6vw,140px);align-self:center}
-#speed-card .label{grid-area:2/2;font-size:14px;line-height:1}
-#top #speed{grid-area:1/2;font-variant-numeric:tabular-nums}
+/* In the race strip (small screens, and feel mode) the speed is just its figure. */
+#top #speed-card{grid-auto-flow:column;align-items:baseline;align-content:center;column-gap:4px}
+#speed-card svg{display:none}
+#top #speed{order:-1;font-size:clamp(21px,3vh,34px)}
 
 /* Leave the view down the course clear between the two instrument groups. */
-:root{--dial:clamp(184px,min(20vw,29vh),360px);--edge:16px}
+:root{--dial:clamp(180px,19.4vh,280px);--edge:16px}
 #windclock{top:var(--edge);right:var(--edge);width:var(--dial);border-radius:50%;padding:4px}
-.windclock-name{position:absolute;right:94%;top:0;white-space:nowrap;padding:.48em .95em;background:var(--panel);border-radius:2em;font:clamp(20px,2.1vw,40px)/1.15 var(--display);box-shadow:0 3px #032f5238}
+.windclock-name{position:absolute;right:calc(100% + 8px);top:0;white-space:nowrap;padding:.4em .9em;background:var(--glass);border:1px solid var(--line);border-radius:99px;color:var(--text);font:850 18px/1.15 "Nunito Variable",sans-serif}
 body:not(.docked) #speaker{display:none}
 body:not(.docked) #tools,#skills{top:calc(var(--edge) + var(--dial) + 10px)}
 body:not(.docked) #tools{right:var(--edge)}
-#pause{background:var(--panel);color:var(--ink);padding:8px 12px;font-size:clamp(14px,1.2vw,22px);border-radius:18px}
+#pause{color:var(--text)}
 #skills{right:calc(var(--edge) + clamp(78px,5.8vw,114px))}
 body.feel #tools,.feel #skills{top:var(--edge)}
-@media(max-width:950px),(max-height:649px){
+@media(max-width:950px),(max-height:539px){
   :root{--dial:clamp(126px,19vw,164px);--edge:8px}
   #top #speed{font-size:25px}
-  #speed-card svg{width:54px}
-  #speed-card .label{font-size:11px}
-  .windclock-name{font-size:17px}
+  .windclock-name{font-size:16px}
 }
 @media(max-width:690px),(max-height:550px){
   :root{--dial:108px}
   #windclock{padding:1px}
-  #top #speed{font-size:20px}
-  #top #speed-card{column-gap:3px;padding-inline:5px}
-  #speed-card svg{width:38px}
-  #top #speed-card .label{font-size:10px}
+  #top #speed{font-size:21px}
+  #top #speed-card{padding-inline:7px}
+  #top #speed-card .label{font-size:11px}
   .windclock-name{font-size:14px;padding:5px 8px}
-  #pause{font-size:12px;padding:7px 9px}
   #skills{right:68px}
 }
 @media(max-width:560px){
@@ -541,51 +571,89 @@ body.feel #tools,.feel #skills{top:var(--edge)}
 }
 @media(max-height:550px) and (orientation:landscape){
   :root{--dial:90px}
-  .coached .windclock-name{top:64%;right:100%;white-space:normal;text-align:center;font-size:12px;padding:2px 4px}
+  .coached .windclock-name{top:64%;right:100%;white-space:normal;text-align:center;font-size:12px;padding:2px 4px;border-radius:8px}
   .coached #view-toggle,.touch.coached #view-toggle{right:106px}
   body:not(.docked,.feel) #tools{top:103px}
   body:not(.feel) #skills{top:103px}
 }
 
-/* One rounded binnacle, with open water below the port side. */
-#top #pause{pointer-events:auto;border:0;text-align:left;align-self:stretch;cursor:pointer}
-#top #pause .label:after{content:"  Ⅱ" / "";font-size:.72em;color:#537287}
-#options #skills{color:var(--ink);position:static;font-size:inherit;border-radius:16px}
-#windclock{background:#fffdf7;box-shadow:0 3px 5px #10365333}
+/* One instrument pod: the speed and the point of sail on a slab, the dial beside them. */
+#top #pause{pointer-events:auto;border:0;text-align:left;cursor:pointer}
+#top #pause .label:after{content:"  Ⅱ" / "";font-size:.72em;color:var(--muted)}
+#windclock{background:none;border:0;box-shadow:none}
 #windclock .goal,#windclock .speedo{display:none}
-#windclock .gleam{filter:drop-shadow(0 0 .6px #ff8800) drop-shadow(0 0 1.4px #ffe200)}
 #windclock.perfect .active-bearing{fill:var(--bearing-gold)}
-#windclock.no-go .active-bearing{fill-opacity:.3}
-#windclock .dial-boom.gleam path{stroke:#ffda26}
-#windclock .sail-force.gleam{fill:#ffdb31}
-#windclock .speedo.gleam .hand{stroke:#ed8300}
-#windclock .sector-speed,#windclock .breeze{paint-order:stroke;stroke:#ffffff70;stroke-width:.55px}
+#windclock.no-go .active-bearing{fill-opacity:.45}
+#windclock .dial-boom.gleam path{stroke:#ffc94a}
+#windclock .sail-force.gleam{fill:#ffc94a}
+#windclock .sector-speed,#windclock .breeze{paint-order:stroke;stroke:#08192fcc;stroke-width:1.1px;font-variant-numeric:tabular-nums}
 #windclock .wisps{animation:breeze-flow 2.6s linear infinite}
 #windclock .glint{animation:gleam 1.6s ease-in-out infinite}
 @keyframes breeze-flow{to{transform:translateY(18px)}}
 @keyframes gleam{50%{opacity:.35}}
 @media(prefers-reduced-motion:reduce){#windclock .glint,#windclock .wisps{animation:none}}
-@media(min-width:960px) and (min-height:540px){
-  :root{--dial:min(20vw,35vh,400px)}
+@media(min-width:951px) and (min-height:540px){
   body:not(.feel) #top #speed-card{display:none}
-  #windclock{font-size:calc(var(--dial) / 16);isolation:isolate;padding:.22em;top:.5em;right:.5em}
-  #windclock .instruments{position:absolute;z-index:-1;right:50%;top:0;width:24.3em;height:9em;background:#fffdf7;
-    border-radius:1.45em 0 0 1.45em;display:grid;grid-template-columns:7.25em 8.6em;grid-template-rows:2.25em 2.9em 2.9em;
-    padding:.5em .45em;box-shadow:-3px 3px 4px #10365323;text-align:left}
-  #windclock .instruments:after{content:"";position:absolute;left:100%;top:0;background:#fffdf7;width:8em;height:8em;border-radius:0 100% 0 0;z-index:-1}
+  #windclock{padding:0}
+  #windclock .instruments{position:absolute;right:calc(100% + 8px);top:0;display:grid;
+    grid-template-columns:calc(112 * var(--u)) calc(134 * var(--u));grid-template-rows:repeat(3,auto);column-gap:calc(12 * var(--u));
+    row-gap:calc(5 * var(--u));align-content:center;padding:calc(10 * var(--u)) calc(14 * var(--u));background:var(--glass);
+    border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--soft);text-align:left;color:var(--text)}
+  #windclock .compass{font-size:6.4px}
   #windclock .speedo{display:block;grid-column:1;grid-row:1/4;align-self:center}
-  #windclock .speedo text{fill:#103650;text-anchor:middle;font-weight:950}
-  .speedo.gleam .sweep{stroke:#ffbe00}
-  #windclock .windclock-name{position:static;grid-column:2;padding:0;text-align:center;background:none;box-shadow:none;
-    font-size:1.27em;border-radius:0;border-bottom:1px solid #c7dce4}
-  #windclock .goal{display:grid;grid-template-columns:1.7em auto;grid-column:2;align-content:center;font-size:.92em;line-height:1.15;color:#0e3459}
-  .goal:before{content:"☆";grid-row:1/3;font-size:1.5em;align-self:center;color:#6686a3}
-  .goal small{grid-column:2;font-size:.84em;color:#41637c}
-  #windclock .goal.gleam{background:linear-gradient(115deg,#ffcc39,#fff9c9 38%,#ffdc55);border-radius:.7em;filter:none;margin:.18em 0}
-  .goal.gleam:before{content:"★";color:#ffc400;-webkit-text-stroke:1px #ce6400;text-align:center}
+  #windclock .speedo text{fill:var(--text);text-anchor:middle;font-weight:850;font-variant-numeric:tabular-nums}
+  #windclock .speedo text:last-of-type{fill:var(--muted);font-weight:700}
+  #windclock .speedo.gleam .sweep{stroke:var(--gold)}
+  #windclock .speedo.fast text:first-of-type{fill:var(--gold)}
+  #windclock .windclock-name{position:static;grid-column:2;padding:0 0 calc(5 * var(--u));background:none;border:0;
+    font-size:calc(19 * var(--u));border-radius:0;border-bottom:1px solid var(--line)}
+  /* The two things to get right, as lamps: lit gold when she has them. The advice is on the sheet gauge. */
+  #windclock .goal{display:grid;grid-template-columns:auto 1fr;column-gap:8px;grid-column:2;align-items:center;
+    font-size:calc(15 * var(--u));line-height:1.2;color:var(--muted)}
+  .goal:before{content:"";width:9px;height:9px;border-radius:50%;border:1.5px solid var(--muted)}
+  .goal b{font-weight:800}
+  .goal small{grid-column:2;font-size:calc(15 * var(--u));color:var(--gold)}
+  .goal small:empty,.trim-goal small,.auto-balance .goal small{display:none}
+  #windclock .goal.gleam{color:var(--text);filter:none}
+  .goal.gleam:before{background:var(--gold);border-color:var(--gold)}
 }
-@media(max-width:959px),(max-height:539px){
+@media(max-width:950px),(max-height:539px){
   #windclock .sector-speed,#windclock .wisps{display:none}
   #windclock .compass{font-size:8px}
   #windclock .breeze{font-size:10px}
 }
+
+/* The key hints show to a new sailor, then get out of the way. A lit key or the pause card brings them back. */
+body.simple:is(.underway,.keys-known) #controls{opacity:0}
+body.simple:is(.underway,.keys-known) .sheet-end .word{display:none}
+body.simple #controls:has(.lit),body.simple:has(#options[open]) #controls{opacity:1}
+body.simple:has(#options[open]) .sheet-end .word{display:inline}
+
+dialog#timesheet[open]{border-radius:18px;box-shadow:0 24px 60px #00081866;font:16px/1.35 "Nunito Variable",system-ui,sans-serif}
+dialog#timesheet .sheet-pins{display:none}
+dialog#timesheet header{padding:0}
+dialog#timesheet :is(h2,h3){font:24px/1.15 var(--display);letter-spacing:.01em;text-transform:none}
+dialog#timesheet .sheet-pennant path:first-child{stroke:#cfe4ff}
+dialog#timesheet .sheet-tabs button{background:#ffffff17;color:var(--text);min-height:40px;font-size:15px}
+dialog#timesheet .sheet-tabs [aria-pressed=true]{background:#f4f8fc;color:#08213d}
+dialog#timesheet :is(#sheet-facts,table,.sheet-summary,#sheet-won,#sheet-season-note){font:15px/1.35 "Nunito Variable",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+dialog#timesheet #sheet-facts dt{color:var(--muted)}
+dialog#timesheet :is(.sheet-scroll,.sheet-summary){border:1px solid var(--line);border-radius:12px}
+dialog#timesheet thead th{background:#122a48;border-bottom:1px solid var(--line)}
+dialog#timesheet tbody :is(td,th){border-bottom:1px solid #bedcff1f;padding:4px 8px}
+dialog#timesheet tbody tr:nth-child(even){background:#ffffff0a}
+dialog#timesheet tbody tr.mine{background:#ffc94a2e}
+@media(max-width:560px){dialog#timesheet tbody :is(td,th),dialog#timesheet thead th{padding:4px}}
+dialog#timesheet #sheet-close{align-self:flex-end;min-height:44px;font:20px var(--display);color:#08213d}
+/* The replay's panels are instruments too. */
+body #review :is(button,select){background:#ffffff17;color:var(--text);border-color:var(--line)}
+body #review #play{background:var(--gold);color:#08213d}
+body #review #moments [aria-current=true]{background:#ffc94a2e;border-color:var(--gold)}
+
+/* On a phone held upright the big numerals stand below the chart and the steering cue. */
+@media(max-width:690px) and (orientation:portrait){#countdown{top:max(216px,27vh)}}
+/* The ladder button on the pause card is a button like its neighbours. */
+#options #skills{position:static;font-size:inherit;padding:10px 14px;border-radius:12px;justify-content:center}
+#options :is(#voice,#ghost){font-size:inherit}
+/* The finish card has the screen: the instruments and the helm stand down behind it. */
+body:has(#result:not([hidden])) :is(#windclock,.mainsheet,#controls,#bearing,#message,#target-tag,#guide,.pads,.helm-touch){visibility:hidden}

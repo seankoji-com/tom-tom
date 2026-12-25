@@ -94,6 +94,7 @@
   </dialog>
   <dialog id="options" aria-labelledby="options-title">
     <h2 id="options-title">Settings</h2>
+    <div class="options-scroll">
     <div id="sound-card">
       <label>Sound <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
       <button id="voice" aria-label="Spoken coach" aria-keyshortcuts="V">Voice off</button>
@@ -124,28 +125,20 @@
       </dl>
       <dl class="pad-help">
         <dt>Tiller</dt><dd>Drag it like a real tiller: left to turn right, right to turn left. Let go to go straight.</dd>
-        <dt>Sheet</dt><dd>In Easy your crew trims. Otherwise pull the rope down to sheet in until the sail stops flapping, and push it up to ease. Keep the rope’s end in the green.</dd>
+        <dt>Sheet</dt><dd>In Easy your crew trims. Otherwise pull the rope down to sheet in until the sail stops flapping, and push it up to ease. Keep the rope’s end in the gold band.</dd>
         <dt class="weight-help">Port / Stbd</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>Fwd / Aft</dt><dd>Move forwards or back.</dd>
         <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
       </dl>
     </details>
-    <div class="actions"><button id="resume" class="primary">Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
+    </div>
+    <div class="actions"><button id="resume" class="primary" autofocus>Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <g id="boat-drive">
-      <g id="boat-pace">
-        <text y="7"></text>
-        <g id="pace-stars">
-          <path d="M-51 -9l3 7 7 1-5 5 1 7-6-3-7 3 1-7-5-5 8-1Z M43 -9q7 0 8-9 1 9 8 9-7 1-8 9-1-8-8-9Z"/>
-          <path id="pace-rays" d="M-42 -20l-7 -8 M-26 -24l-3 -10 M26 -24l3 -10 M42 -20l7 -8 M-40 20l-8 7 M40 20l8 7" stroke-width="4"/>
-        </g>
-      </g>
-    </g>
     <g id="trim-action">
-      <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#ffdf42" stroke="#072f59" stroke-width="2"/>
-      <text y="6" fill="#072f59"></text>
+      <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#0b2038" fill-opacity=".9" stroke="#ffc94a" stroke-width="1.5"/>
+      <text y="6" fill="#ffffff"></text>
     </g>
   </svg>
 
@@ -202,9 +195,9 @@
 
   <div class="hud card mainsheet">
     <div class="trim" aria-hidden="true"><span id="good-trim"></span><span id="sheet-mark"></span></div>
-    <span class="sheet-end"><kbd>↑</kbd> Sheet in</span>
+    <span class="sheet-end"><kbd>↑</kbd><span class="word">Sheet in</span></span>
     <span id="sheet-feel">Drawing</span>
-    <span class="sheet-end"><kbd>↓</kbd> Ease</span>
+    <span class="sheet-end"><kbd>↓</kbd><span class="word">Ease</span></span>
   </div>
   <div id="controls" class="hud">
     <div class="card"><span class="label">Steer <kbd>←</kbd> <kbd>→</kbd></span><div class="rudder"><span id="rudder-mark" style="left:50%"></span></div>

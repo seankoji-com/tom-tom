@@ -55,7 +55,7 @@ test("the first sail waits for each control, then offers a race with a real paus
   await page.waitForTimeout(500);
   expect(await tick()).toBe(waiting);
   await page.locator("#pause").click();
-  await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
+  await expect(page.locator("#skills")).toHaveCSS("color", "rgb(244, 248, 252)");
   await page.locator("#skills").click();
   await page.locator(".fleet-link", { hasText: "Coach lessons" }).click();
   await page.keyboard.press("r");

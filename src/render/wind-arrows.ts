@@ -13,40 +13,37 @@ const DRIFT_PER_KNOT = 0.2;
 /** Height above still water. The chop is a few centimetres, so the arrows ride just clear of it. */
 const ARROW_HEIGHT = 0.22;
 
-/** Two fine strands curl independently behind a steady open tip. The instance colour
- * carries opacity and phase so each wisp moves differently in one draw call. */
+/**
+ * Fine, soft streaks with no arrowhead: each is brightest and widest at its downwind end and thins to nothing
+ * behind, so it still reads which way the breeze blows. The instance colour carries opacity, phase and how hard
+ * it is blowing there, so gusts thicken them and each moves differently in one draw call.
+ */
 export function createWindArrows(scene: Scene) {
   const material = asShown(new ShaderMaterial({
     transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `
       varying vec2 point;
-      varying vec2 wisp;
+      varying vec3 wisp;
       void main() {
         point = vec2(0.965 - uv.x, (uv.y - 0.5) * 0.25);
-        wisp = instanceColor.rg;
+        wisp = instanceColor.rgb;
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec2 point;
-      varying vec2 wisp;
-      float stroke(float d, float width) {
-        float aa = max(0.001, 0.55 * fwidth(d));
-        return 1. - smoothstep(width - aa, width + aa, abs(d));
-      }
+      varying vec3 wisp;
       void main() {
-        float x = point.x, y = point.y;
-        float p = 8. * x - wisp.y;
-        float curl = sin(3.2 * x) * 0.039;
-        float strand = y - curl * (sin(p) + 0.34 * sin(1.7 * p));
-        float split = strand - curl * 1.1 * sin(p * 1.32 + 1.);
-        float smoke = stroke(strand, 0.007) + 0.52 * stroke(split, 0.005)
-                    + 0.16 * stroke(strand, 0.022);
-        float tail = smoke * (1. - smoothstep(0.04, 0.94, x)) * smoothstep(-0.01, 0.01, x);
-        vec2 wing = vec2(0.105, 0.055);
-        vec2 q = vec2(x, abs(y));
-        float head = stroke(length(q - wing * clamp(dot(q, wing) / dot(wing, wing), 0., 1.)), 0.011);
-        gl_FragColor = vec4(0.78, 0.99, 1., wisp.x * max(head, min(0.86, tail)));
+        float x = clamp(point.x, 0., 1.), y = point.y;
+        float curl = sin(3.2 * x) * 0.012;
+        float strand = y - curl * sin(5. * x - wisp.y);
+        float split = strand - 0.014 * x * sin(6. * x - wisp.y + 1.);
+        // Never thinner than a pixel, or a far streak would sparkle.
+        float width = max(0.6 * fwidth(y), mix(0.0034, 0.0012, x) * wisp.z);
+        float soft = exp(-strand * strand / (width * width)) + 0.35 * exp(-split * split / (0.4 * width * width))
+                   + 0.08 * exp(-strand * strand / (16. * width * width));
+        float along = smoothstep(-0.02, 0.14, point.x) * pow(1. - x, 1.5);
+        gl_FragColor = vec4(0.82, 0.9, 0.96, wisp.x * min(1., soft) * along);
         #include <colorspace_fragment>
       }
     `,
@@ -131,8 +128,8 @@ export function createWindArrows(scene: Scene) {
         mesh.setMatrixAt(mesh.count, matrix.setPosition(centre));
         const distance = camera.position.distanceTo(centre);
         const haze = Math.max(0, Math.min(1, (height + 33 - distance) / 20));
-        const opacity = haze * edge * Math.min(0.88, 0.22 + 0.46 * strength);
-        mesh.setColorAt(mesh.count, colour.setRGB(opacity, arrow.phase, 0));
+        const opacity = haze * edge * Math.min(0.62, 0.08 + 0.34 * strength);
+        mesh.setColorAt(mesh.count, colour.setRGB(opacity, arrow.phase, Math.max(0.6, strength * strength)));
         mesh.count++;
       }
       mesh.instanceMatrix.needsUpdate = true;

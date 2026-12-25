@@ -3,18 +3,20 @@ import type { BoatView } from "./boat";
 import { type Boat } from "../sim/boat";
 import { clamp, difference } from "../sim/math";
 import { BOOM_LEN, BOOM_Y, MAST_Z } from "./sabot/dims";
-import { createPaceGuide } from "./pace-guide";
+import { createFastPace } from "./pace-guide";
 
 /**
- * The words beside the player's rig: the boat's speed under the hull, and, when the coach is on and the sail is
- * not drawing, what to do with the sheet, above the end of the boom. Positions are in CSS pixels.
+ * On a touch screen, the word beside the player's rig when the coach is on and the sail is not drawing: what to
+ * do with the sheet, above the end of the boom (the keyboard HUD says it on its sheet gauge instead). Also marks
+ * the speed readouts while a fast reach lasts. Positions are in CSS pixels.
  */
 export function createSailGuide() {
   const svg = document.querySelector<SVGSVGElement>("#sail-guide")!;
   const action = svg.querySelector("#trim-action")!;
   const text = action.querySelector("text")!;
   const p = new Vector3();
-  const pace = createPaceGuide(svg);
+  const fastPace = createFastPace();
+  const card = document.querySelector("#speed-card")!;
 
   return (boat: Boat, view: BoatView, camera: PerspectiveCamera, _time: number, started: boolean,
     visible: boolean, coach: boolean) => {
@@ -23,9 +25,12 @@ export function createSailGuide() {
     const scale = clamp(Math.min(width / 1150, height / 760), 0.76, 2.2);
     const enabled = visible && !document.body.classList.contains("feel");
     if (enabled) camera.updateMatrixWorld();
-    pace(boat, view.group, camera, scale, enabled && started && coach);
+    const fast = fastPace(boat, enabled && started && coach);
+    card.classList.toggle("fast", fast);
+    // The wind clock builds its speed readout on the first HUD update.
+    document.querySelector("#windclock .speedo")?.classList.toggle("fast", fast);
     const state = boat.trimState;
-    const help = enabled && started && coach && state !== "drawing";
+    const help = enabled && started && coach && state !== "drawing" && document.body.classList.contains("touch");
     action.setAttribute("display", help ? "inline" : "none");
     if (!help) return;
     const side = difference(boat.heading, boat.from) < 0 ? -1 : 1;
