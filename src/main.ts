@@ -154,7 +154,7 @@ const traffic = createTraffic(world.scene, (boat) => {
   void compile(boat, world.scene).catch(() => {});
 });
 const targetArrow = createTargetArrow(world.scene);
-const spray = createSpray(world.scene, quality, water.heightAt, drawnRatio);
+const spray = createSpray(world.scene, quality, water.heightAt, drawnRatio, new Vector3(...world.lighting.spray));
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
 /** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */

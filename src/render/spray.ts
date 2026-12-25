@@ -24,45 +24,61 @@ interface Droplet {
 }
 
 export function createSpray(
-  scene: Scene, quality: Quality, heightAt: WaterView["heightAt"], getPixelRatio?: () => number,
+  scene: Scene, quality: Quality, heightAt: WaterView["heightAt"], getPixelRatio?: () => number, daylight?: Vector3,
 ) {
   const capacity = quality === "high" ? 900 : 240;
   const position = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
   const particle = new BufferAttribute(new Float32Array(capacity * 2), 2).setUsage(DynamicDrawUsage);
+  const flight = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", position);
   geometry.setAttribute("particle", particle);
+  geometry.setAttribute("flight", flight);
   geometry.setDrawRange(0, 0);
   const material = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { viewportHeight: { value: 1 } },
+    uniforms: { viewportHeight: { value: 1 }, daylight: { value: new Vector3(1, 1, 1) } },
     vertexShader: /* glsl */ `
       attribute vec2 particle;
+      attribute vec3 flight;
       uniform float viewportHeight;
       varying float vOpacity;
+      // The way a drop crosses the screen, and how many times longer than wide it is drawn: the eye sees a streak.
+      varying vec3 vStreak;
       void main() {
         vec4 eye = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * eye;
         float size = particle.x * projectionMatrix[1][1] * viewportHeight / max(0.2, -eye.z);
-        gl_PointSize = clamp(size, 1.0, 72.0);
-        vOpacity = particle.y * min(1.0, size);
+        vec2 across = (modelViewMatrix * vec4(flight, 0.0)).xy;
+        float pace = length(across);
+        // A veil of mist is as wide as it is long.
+        float stretch = particle.x > 0.2 ? 1.0 : 1.0 + min(3.2, pace * 0.014 / max(particle.x, 0.004));
+        vStreak = vec3(pace > 0.001 ? across / pace : vec2(1.0, 0.0), stretch);
+        gl_PointSize = clamp(size * stretch, 1.0, 72.0);
+        vOpacity = particle.y * min(1.0, size) / sqrt(stretch);
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform vec3 daylight;
       varying float vOpacity;
+      varying vec3 vStreak;
       void main() {
-        float radius = length(gl_PointCoord * 2.0 - 1.0);
+        vec2 at = gl_PointCoord * 2.0 - 1.0;
+        at.y = -at.y;
+        at = vec2(dot(at, vStreak.xy), dot(at, vec2(-vStreak.y, vStreak.x)) * vStreak.z);
+        float radius = length(at);
         if (radius > 1.0) discard;
         float core = 1.0 - smoothstep(0.0, 0.65, radius);
         float alpha = (1.0 - smoothstep(0.10, 1.0, radius)) * vOpacity;
-        vec3 mist = mix(vec3(0.86, 0.96, 0.98), vec3(1.0, 0.99, 0.96), core);
+        vec3 mist = mix(vec3(0.72, 0.84, 0.88), vec3(1.35, 1.32, 1.25), core * core) * daylight;
         gl_FragColor = vec4(mist, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
+  if (daylight) material.uniforms.daylight.value.copy(daylight);
   const mesh = new Points(geometry, material);
   mesh.name = "spray";
   mesh.userData.noReflect = true;
@@ -101,7 +117,7 @@ export function createSpray(
         vz: forwardZ * fore + forwardX * across,
         age: 0,
         life: 0.24 + Math.random() * (splash ? 0.56 : 0.44),
-        size: (splash ? 0.021 : 0.012) + Math.random() * 0.032,
+        size: (splash ? 0.016 : 0.007) + Math.random() ** 2 * 0.026,
         light: 1,
       });
     }
@@ -125,7 +141,7 @@ export function createSpray(
         vz: -(out.z * away + out.x * along * 0.55),
         age: 0,
         life: 0.35 + Math.random() * 0.45,
-        size: 0.014 + Math.random() ** 2 * 0.05,
+        size: 0.009 + Math.random() ** 3 * 0.045,
         light: 0.3,
       });
     }
@@ -213,9 +229,10 @@ export function createSpray(
       for (const [i, drop] of droplets.entries()) {
         position.setXYZ(i, drop.x, drop.y, drop.z);
         particle.setXY(i, drop.size, 0.86 * (drop.veil ?? 1) * (1 - (drop.age / drop.life) ** 1.6));
+        flight.setXYZ(i, drop.vx, drop.vy, drop.vz);
       }
       geometry.setDrawRange(0, droplets.length);
-      position.needsUpdate = particle.needsUpdate = true;
+      position.needsUpdate = particle.needsUpdate = flight.needsUpdate = true;
     },
     dispose(): void {
       scene.remove(mesh);
