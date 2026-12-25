@@ -89,6 +89,13 @@ const BOOM_OVERHEAD = 0.2;
 const SHOULDER_CLEAR = 0.17;
 /** Height of the hiking strap above the cockpit floor at the sailor's feet. */
 export const STRAP_ABOVE_FLOOR = 0.085;
+/** How far to the sailor's side of the strap the ankles stay, so the webbing crosses the instep. */
+const STRAP_CLEAR = 0.045;
+/**
+ * Furthest forward a lone helm's feet go, taken midway between them: the mainsheet's coil lies against the thwart
+ * forward of this (./hull.ts SHEET_TAIL).
+ */
+const COIL_CLEAR_Z = 0.29;
 /**
  * How fast the sailor moves about the boat, however fast the sim's weight moves: the hips' speed, metres per
  * second, and how fast the trunk turns and leans, radians per second. Crossing the boat takes about 0.6 s.
@@ -188,6 +195,9 @@ export class SailorRig {
   readonly sheetHand = new Vector3();
   /** Top of the cap, in the boat's frame. */
   readonly headTop = new Vector3();
+  /** The hips and ankles as last drawn, in the boat's frame. */
+  readonly hips = new Vector3();
+  readonly feet = [new Vector3(), new Vector3()];
   readonly state: SailorState = { seat: 1, hike: 0, duck: 0, swim: 0, rightSteers: 1, x: 0, behind: 0 };
   /** False draws each tick's solved pose as it is, however far it is from the last: for checks of the solver alone. */
   follows = true;
@@ -417,7 +427,9 @@ export class SailorRig {
     const turn = seat.facing * (1 - 0.3 * duck);
     const crossing = cockpit.crossing ?? HELM_CROSSING;
     const leanForward = lerp(seat.leanForward, crossing.pitch, duck) + breath + tuck;
-    const leanOut = seat.leanOut * (1 - duck);
+    // A gust lays her over, and the sailor leans out against it at once, more than the seat alone asks.
+    const gust = smoothstep(4, 16, Math.abs(boat.heel)) * seat.seat * (1 - this.swim);
+    const leanOut = (seat.leanOut + 0.09 * gust) * (1 - duck);
     facing.set(-side * Math.sin(turn), 0, -Math.cos(turn));
     if (cross) {
       const delta = cross.bearing + side * turn;
@@ -1125,14 +1137,17 @@ export class SailorRig {
       } else {
         // Seated on the side: feet on the floor in front, toward the middle of the boat.
         v1.copy(hips).addScaledVector(facing, 0.4).addScaledVector(pelvisLeft, sign * 0.1);
-        v1.x = Math.sign(v1.x) * Math.min(Math.abs(v1.x), cockpit.halfBeam - 0.2);
+        // Toes under the strap: the ankles just to the sailor's side of it, the toes reaching across.
+        v1.x = side * (STRAP_CLEAR + 0.015);
         v1.y = floor;
         footTarget.lerp(v1, settled);
         pole.copy(Y).addScaledVector(facing, lerp(1.4, 0.35, settled)).addScaledVector(pelvisLeft, sign * 0.5 * (1 - settled));
       }
-      footTarget.z = Math.max(footTarget.z, footForward);
+      // Crouched or seated, a lone helm's feet stay aft of the sheet's coil.
+      const clear = behindThwart ? footForward : COIL_CLEAR_Z + sign * pelvisLeft.z * 0.09;
+      footTarget.z = Math.max(footTarget.z, clear);
       // Hiking: insteps hooked under the strap on the centreline.
-      v1.set(side * 0.055, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.035, Math.max(hips.z + sign * pelvisLeft.z * 0.09, footForward));
+      v1.set(side * STRAP_CLEAR, cockpit.floorY + STRAP_ABOVE_FLOOR - 0.045, Math.max(hips.z + sign * pelvisLeft.z * 0.09, clear));
       footTarget.lerp(v1, hike);
       toe.copy(facing).addScaledVector(pelvisLeft, sign * 0.35 * (1 - settled));
       if (behindThwart) toe.lerp(v1.set(-side, 0, -0.25), settled);
@@ -1299,6 +1314,8 @@ export class SailorRig {
   }
 
   private writePose(pelvis: number) {
+    this.hips.copy(this.p[pelvis]);
+    for (let i = 0; i < 2; i++) this.feet[i].copy(this.p[this.legs[i].tip]);
     for (let i = 0; i < this.bones.length; i++) {
       const parent = this.parent[i];
       const bone = this.bones[i];

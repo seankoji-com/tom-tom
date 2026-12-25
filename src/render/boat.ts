@@ -23,17 +23,18 @@ import {
   TILLER_LEN, TILLER_Y,
 } from "./sabot/dims";
 import {
-  buildBoom, buildCentreboard, buildExtension, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, keel, SHEET_TAIL,
+  buildBoom, buildCentreboard, buildExtension, buildHull, buildRudder, buildWaterMask, CENTRE_SHEET, GRP, keel, SHEET_TAIL, STERN_TAIL,
   stationAt, STERN_SHEET,
 } from "./sabot/hull";
 import { mixHex, shadeHex } from "./sabot/colour";
 import { hullLiveryTexture, kitFor, liveryKey, liveryTextures } from "./sabot/livery";
 import { Ropes } from "./sabot/rope";
-import { Sail } from "./sabot/sail";
+import { Sail, sailFocus } from "./sabot/sail";
 import { mastRibbon } from "./sabot/ribbon";
 import { Sailor, TOBY_KIT, type SailorKit, type SailorLook, type SailorMemory } from "./sabot/sailor";
 import { capsizeRoll } from "./sabot/sailor-pose";
 import { dimSkyLight } from "./sabot/skylight";
+import { contactPoints, gelcoat } from "./sabot/hull-material";
 import { hullAtlas, ropeTexture, sailTexture } from "./sabot/textures";
 
 export type Livery =
@@ -141,7 +142,8 @@ const UP = new Vector3(0, 1, 0);
 const tillerTip = new Vector3();
 const boomAft = new Vector3();
 const boomFore = new Vector3();
-const tail = new Vector3(...SHEET_TAIL);
+const tail = new Vector3();
+const fall = new Vector3();
 const wreckInverse = new Matrix4();
 const wreckTurn = new Quaternion();
 const aim = new Vector3();
@@ -261,47 +263,17 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     ? new MeshPhysicalMaterial({ ...paint, roughness: .42, clearcoat: .65, clearcoatRoughness: .19 })
     : new MeshStandardMaterial({ ...paint, roughness: .5 });
   const lightTime = { value: 0 };
+  // The hull's own copy of the paint carries the cockpit's shadows and the non-skid; rudder and board do not.
+  const contacts = contactPoints();
+  let hullPaint = painted;
   if (options.riverStudy) {
-    painted.customProgramCacheKey = () => "river-gelcoat";
-    painted.onBeforeCompile = shader => {
-      shader.uniforms.lightTime = lightTime;
-      shader.vertexShader = "varying vec3 hullPoint;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
-        #include <begin_vertex>
-        hullPoint = (modelMatrix * vec4(position, 1.)).xyz;
-      `);
-      shader.fragmentShader = "varying vec3 hullPoint; uniform float lightTime;\n" + shader.fragmentShader.replace(
-        "#include <color_fragment>", `
-        #include <color_fragment>
-        float h = hullPoint.y;
-        // The upper three quarters of the atlas contain the two topside strips.
-        float panel = step(.25, vMapUv.y);
-        float up = fract((vMapUv.y - .25) / .375);
-        // The cockpit, deck and fittings share this material. Only the
-        // exterior livery strips receive moving water light or wet gloss.
-        float wet = panel * (1.0 - smoothstep(-.035, .145, h));
-        vec2 p = hullPoint.xz;
-        p += .027 * sin(p.yx * 23. + lightTime * 1.6);
-        float caustic = sin(dot(p, vec2(17., 13.)) + h*11. + lightTime*2.5)
-          + cos(dot(p, vec2(-9., 23.)) - h*15. - lightTime*3.);
-        float focus = exp(-10. * caustic * caustic);
-        vec3 bounce = mix(vec3(.98,.955,.89),vec3(.24,.42,.47), wet);
-        bounce += vec3(.23,.37,.42) * panel * focus * (1.0 - smoothstep(.05,.30,h));
-        float lipShadow = panel * smoothstep(.82,.96,up);
-        diffuseColor.rgb *= bounce * (1. - .52 * lipShadow);
-      `).replace("#include <lights_physical_fragment>", `
-        #include <lights_physical_fragment>
-        material.clearcoat *= mix(.14, 1., panel);
-        material.clearcoatRoughness = mix(material.clearcoatRoughness, .085, wet);
-        material.roughness *= 1. - panel * (.25 + .28 * wet);
-      `).replace("#include <lights_fragment_maps>", `
-        #include <lights_fragment_maps>
-        #ifdef USE_ENVMAP
-          iblIrradiance *= .65;
-          radiance *= .42;
-          clearcoatRadiance *= .24;
-        #endif
-      `);
-    };
+    // A rival far off is drawn in this plain copy: only the player's carries wear there (its rudder and board).
+    gelcoat(painted as MeshPhysicalMaterial, { time: lightTime, detail: high && !!options.player });
+    if (high) {
+      hullPaint = painted.clone();
+      gelcoat(hullPaint as MeshPhysicalMaterial, { time: lightTime, detail: true, contacts });
+      owned.push(hullPaint);
+    }
   }
   const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.85 });
@@ -323,7 +295,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     : new Color(livery.colour).multiplyScalar(0.7);
   const stations = high ? 32 : 14;
   const hull = buildHull(hullColour, stations, sheet, fleet?.livery.rig, tomtom, study, !!options.riverStudy);
-  add(rig, hull.painted, painted);
+  const hullShell = add(rig, hull.painted, hullPaint);
   const hullSoft = add(rig, hull.soft, soft);
   const hullMetal = add(rig, hull.metal, metal);
 
@@ -359,9 +331,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     columns: high ? (detailed ? 14 : 10) : 6,
     rows: high ? (detailed ? 26 : 18) : 10,
     telltales: detailed ? "sim" : "none",
+    rival: !options.player,
+    creases: high,
   });
   // The helm needs a clear sightline through the laminate, even in a borrowed Sabot.
-  if (options.player && !options.seeThrough) sail.mesh.material.opacity = options.riverStudy ? .86 : .66;
+  if (options.player && !options.seeThrough) sail.mesh.material.opacity = options.riverStudy ? .93 : .9;
   boomPivot.add(sail.mesh);
   if (sail.telltaleMesh) boomPivot.add(sail.telltaleMesh);
   const ribbon = options.player && !options.seeThrough ? mastRibbon() : null;
@@ -381,14 +355,14 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       { segments: Math.round(6 * cut), radius: 0.006 },
       { segments: Math.round(6 * cut), radius: 0.006 },
       { segments: Math.round(10 * cut), radius: 0.007 },
-      { segments: Math.round(10 * cut), radius: 0.007 },
+      { segments: Math.round(18 * cut), radius: 0.0065 },
     ],
     high ? 6 : 3,
     sheetRope,
   );
   rig.add(ropes.mesh);
 
-  const kit: SailorKit = study ? { ...TOBY_KIT, cap: 0x287ad4, sleeves: 0x86ce39, cuffs: 0xe2a678, jacket: 0xce1824 }
+  const kit: SailorKit = study ? { ...TOBY_KIT, cap: 0x244f86, cuffs: 0x2a3f66, jacket: 0xa9141c }
     : tomtom ? TOBY_KIT
     : fleet ? kitFor(fleet)
     : { ...RIVAL_KITS[serial % RIVAL_KITS.length], straps: 0x16171a, shorts: 0x20232b };
@@ -401,13 +375,13 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     for (const apply of styles) apply(mesh);
   };
   const sailor = new Sailor(kit, {
-    phase: serial * 2.3, seeThrough: options.seeThrough, dress,
+    phase: serial * 2.3, seeThrough: options.seeThrough, dress, detail: high,
     seat: twoUp ? "helm-two-up" : "helm", kitKey: fleet ? key + ":helm" : undefined,
   });
   rig.add(sailor.group);
   // A two-up boat carries a second child forward, who hikes and ducks with the helm.
   const crew = twoUp
-    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, seat: "crew", kitKey: fleet ? key + ":crew" : undefined })
+    ? new Sailor(fleet ? kitFor(fleet, 1) : { ...kit, jacket: 0xe63239 }, { phase: serial * 2.3 + 4.1, seeThrough: options.seeThrough, dress, detail: high, seat: "crew", kitKey: fleet ? key + ":crew" : undefined })
     : null;
   if (crew) rig.add(crew.group);
 
@@ -441,6 +415,14 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   lid.renderOrder = -1;
   rig.add(lid);
   owned.push(lid.geometry, lidMaterial);
+  // The player's boat tells the rivals' sails how far off it is (see sailFocus).
+  if (options.player && !options.seeThrough) {
+    lid.onBeforeRender = (_renderer, _scene, camera) => {
+      sailFocus.value.setFromMatrixPosition(group.matrixWorld);
+      sailFocus.value.y += .8;
+      sailFocus.value.applyMatrix4(camera.matrixWorldInverse);
+    };
+  }
 
   // Sub-pixel/skinned details skipped during the planar water reflection pass (keeps hull + sail + boom reflections crisp).
   const noReflect: Object3D[] = [
@@ -706,6 +688,12 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         crew?.sway(deck, time, dt, tillerTip);
       }
 
+      // Where the sailors sit and stand, for the shadow they leave on the hull.
+      if (hullPaint !== painted) {
+        sailor.contacts(contacts, 0, !boat.wreck);
+        crew?.contacts(contacts, 3, !boat.wreck);
+      }
+
       // Rival distance LOD: hide sub-pixel ropes/fittings/cockpit-mask on distant boats to save draw calls and GPU uploads.
       const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;
       const showFine = !wrecked && dist <= 38;
@@ -718,6 +706,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         lid.visible = showMid;
       }
       hullSoft.visible = showMid;
+      // A rival far off goes without the cockpit's shadows and non-skid: none of that shows at a few dozen pixels.
+      hullShell.material = dist > 11 ? painted : hullPaint;
       hullMetal.visible = showMid;
 
       if (showFine) {
@@ -740,7 +730,12 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         ropes.hang(2, boomFore, ratchet, slack * 0.06 * boomFore.distanceTo(ratchet), swing * 0.7);
         const sheetHand = (crew ?? sailor).sheetHand;
         ropes.hang(3, ratchet, sheetHand, slack * 0.15 * ratchet.distanceTo(sheetHand), swing, swing * 0.6);
-        ropes.hang(4, sheetHand, tail, 0.16 + 0.05 * slack, 0, 0.05);
+        // From the hand the loose tail falls straight down, forward of the knees, and runs along to its coil (the
+        // two-up boat's lies aft).
+        const coiled = tail.set(...(twoUp ? STERN_TAIL : SHEET_TAIL));
+        coiled.y += .025;
+        fall.set(sheetHand.x * .8, coiled.y - .03, sheetHand.z + (twoUp ? .08 : -.14));
+        ropes.drape(4, sheetHand, fall, coiled);
         ropes.commit();
       }
 

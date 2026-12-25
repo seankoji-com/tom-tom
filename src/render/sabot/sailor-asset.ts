@@ -10,6 +10,7 @@ import type { Vector3 } from "three";
 import { fetchBinaryAsset } from "../gzip";
 import type { Cockpit } from "./sailor-pose";
 import { SharedCache } from "./shared-cache";
+import { dressSailor } from "./sailor-material";
 import { SailorRig, type RigMeasures } from "./sailor-rig";
 
 /** Colours of the gear a sailor wears, as sRGB hex. */
@@ -187,7 +188,7 @@ export class RiggedSailor {
    */
   constructor(
     asset: SailorAsset, kit: SailorKit, cockpitAt: (fore: number) => Cockpit, phase: number,
-    options: { opaque?: boolean; crew?: boolean; key?: string } = {},
+    options: { opaque?: boolean; crew?: boolean; key?: string; detail?: boolean } = {},
   ) {
     this.group = cloneSkinned(asset.scene) as Group;
     let found: SkinnedMesh | null = null;
@@ -201,6 +202,7 @@ export class RiggedSailor {
       : kitTextures.acquire(options.key, () => new SharedKit(kitTexture(asset, kit, options.opaque))).texture;
     this.material = asset.material.clone();
     this.material.map = this.ownTexture ?? asset.map;
+    if (options.detail) dressSailor(this.material, asset.map, kit.jacket, kit.sleeves);
     this.mesh.material = this.material;
     this.mesh.castShadow = true;
     // The pose is set in the boat's frame, far from the bind pose the bounds were measured in.

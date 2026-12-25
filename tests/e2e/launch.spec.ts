@@ -180,7 +180,7 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await expect(open).toContainText("Tom Tom · 7000");
   await open.click();
   await expect(boats).toHaveCount(21);
-  await expect(boats.filter({ hasText: "7000" })).toHaveCount(2);
+  await expect(boats.filter({ hasText: "7000" })).toHaveCount(1);
   await page.keyboard.press("ArrowLeft");
   await expect(boats.last()).toBeFocused();
   await page.keyboard.press("ArrowRight");

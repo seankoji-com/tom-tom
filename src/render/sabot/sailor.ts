@@ -6,7 +6,7 @@
 // boat's frame and the limb meshes are laid between them.
 import {
   BoxGeometry, CapsuleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
-  SphereGeometry, Vector3, type BufferGeometry,
+  SphereGeometry, Vector3, type BufferGeometry, type Vector4,
 } from "three";
 import type { Boat } from "../../sim/boat";
 import { TICK, TICK_RATE } from "../../sim/race";
@@ -123,6 +123,8 @@ export interface SailorOptions {
    * model's own texture keeps kit region ids there, which would show as patchy transparency.
    */
   seeThrough?: boolean;
+  /** Cloth, foam and skin worked into the surface (./sailor-material.ts): high quality only. */
+  detail?: boolean;
 }
 
 /** How a sailor looks under the cap: a girl wears her hair in a ponytail out of the back of it. */
@@ -195,7 +197,7 @@ export class Sailor {
     loadSailorAsset(sailorModel.url).then((asset) => {
       if (this.disposed) return;
       this.rigged = new RiggedSailor(asset, kit, seatAt, options.phase ?? 0, {
-        opaque: options.seeThrough, crew: seat === "crew", key: options.kitKey,
+        opaque: options.seeThrough, crew: seat === "crew", key: options.kitKey, detail: options.detail,
       });
       // The model arrives after the boat was built and styled, so the boat styles it here, every time.
       options.dress?.(this.rigged.mesh);
@@ -248,6 +250,19 @@ export class Sailor {
     } else this.tail.position.set(0, 0.01, -0.095);
     // Turned about +X, the tail's −Y falls down and back (−Z).
     this.tail.rotation.set(0.5, 0, 0);
+  }
+
+  /**
+   * Where the hips and feet press on the boat, written to three of `out` from `from`: x, y, z and how far the
+   * shadow reaches. Nothing while there is no one aboard.
+   */
+  contacts(out: Vector4[], from: number, aboard: boolean) {
+    const rig = this.rigged?.rig;
+    for (let i = 0; i < 3; i++) {
+      const at = rig ? (i ? rig.feet[i - 1] : rig.hips) : this.standIn ? (i ? this.standIn.feet[i - 1] : this.standIn.hips) : null;
+      if (at && aboard) out[from + i].set(at.x, at.y - (i ? 0.05 : 0.09), at.z, i ? 0.1 : 0.19);
+      else out[from + i].set(0, 0, 0, 0);
+    }
   }
 
   /** True once the rigged model is the one being drawn. */
