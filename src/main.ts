@@ -60,8 +60,11 @@ import { adaptForNativeApp } from "./native-app";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
 
-/** Share of the screen's width and height the scene is drawn at on high quality, before it is sharpened up to size. */
-const DRAWN = 0.74;
+/**
+ * Share of the screen's width and height the scene is drawn at on high quality, before it is sharpened up to size: a
+ * little less with the whole club on the water, whose boats and sailors cost far more to draw than the river they hide.
+ */
+const drawnShare = (boats: number) => boats > 9 ? 0.66 : 0.72;
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -135,7 +138,7 @@ renderer.setOpaqueSort(boatsNearestFirst);
 // Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
-const picture = developing ? createPicture(renderer, scaler.pixelRatio * DRAWN) : null;
+const picture = developing ? createPicture(renderer, scaler.pixelRatio * drawnShare(1)) : null;
 /** Pixels drawn for each CSS pixel. */
 const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
 const world = createWorld(renderer, quality, timeOfDay, riverStudy, !!picture);
@@ -358,6 +361,7 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   }
   water.invalidateReflectCache();
   poses.forget();
+  picture?.setRatio(scaler.pixelRatio * drawnShare(views.length));
   scaler.resetWindow();
 }
 syncRivalViews(race);
@@ -817,7 +821,7 @@ function frame(now: number) {
     const nextRatio = scaler.sample(rawDtMs);
     if (nextRatio !== null) {
       dprStepped = true;
-      if (picture) picture.setRatio(nextRatio * DRAWN);
+      if (picture) picture.setRatio(nextRatio * drawnShare(views.length));
       else {
         renderer.setPixelRatio(nextRatio);
         renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);

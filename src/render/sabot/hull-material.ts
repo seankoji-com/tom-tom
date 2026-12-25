@@ -19,6 +19,8 @@ export interface GelcoatOptions {
   detail: boolean;
   /** Given for the hull itself, which also gets the cockpit's shadows and the non-skid floor. */
   contacts?: Vector4[];
+  /** A boat never seen from close to: its sailors shade the cockpit only where they touch it. */
+  rival?: boolean;
 }
 
 const float = (n: number) => n.toFixed(3);
@@ -82,9 +84,9 @@ const DETAIL = /* glsl */ `
   uniform sampler2D wearDetail;
 `;
 
-export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts }: GelcoatOptions) {
+export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts, rival }: GelcoatOptions) {
   const hull = detail && !!contacts;
-  material.customProgramCacheKey = () => "river-gelcoat" + (detail ? "-worn" : "") + (hull ? "-hull" : "");
+  material.customProgramCacheKey = () => "river-gelcoat" + (detail ? "-worn" : "") + (hull ? rival ? "-rival" : "-hull" : "");
   material.onBeforeCompile = (shader) => {
     shader.uniforms.lightTime = time;
     if (hull) shader.uniforms.contacts = { value: contacts };
@@ -125,7 +127,7 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
       diffuseColor.rgb *= 1.0 + tread * ((texture2D(wearDetail, hullLocal.xz * 3.6).r - .5) * .34 * grit - .2);
       float pressed = 1.0;
       if (panel < .5) {
-        pressed = overhead(hullLocal);
+        ${rival ? "" : "pressed = overhead(hullLocal);"}
         for (int i = 0; i < 6; i++) {
           vec3 d = (hullLocal - contacts[i].xyz) * vec3(1.0, 1.4, 1.0);
           pressed *= 1.0 - .44 * step(.001, contacts[i].w) * exp(-dot(d, d) / max(contacts[i].w * contacts[i].w, 1e-6));
@@ -165,12 +167,17 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
         #endif
         material.roughness *= 1. - panel * (.25 + .28 * wet);
         ${detail ? `
-        material.clearcoat = mix(material.clearcoat, 1.0, max(timber, wetLine));
-        material.clearcoatRoughness = mix(material.clearcoatRoughness, .06, max(wetLine, drops));
-        material.clearcoatRoughness = mix(material.clearcoatRoughness, .13, timber);
+        #ifdef USE_CLEARCOAT
+          material.clearcoat = mix(material.clearcoat, 1.0, max(timber, wetLine));
+          material.clearcoatRoughness = mix(material.clearcoatRoughness, .06, max(wetLine, drops));
+          material.clearcoatRoughness = mix(material.clearcoatRoughness, .13, timber);
+        #endif
         material.roughness = mix(material.roughness, .34, timber) + .25 * scuff;
         ` : ""}
-        ${hull ? "material.roughness = mix(material.roughness, .9, tread); material.clearcoat *= 1.0 - tread;" : ""}
+        ${hull ? `material.roughness = mix(material.roughness, .9, tread);
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= 1.0 - tread;
+        #endif` : ""}
       `).replace("#include <lights_fragment_maps>", `
         #include <lights_fragment_maps>
         #ifdef USE_ENVMAP

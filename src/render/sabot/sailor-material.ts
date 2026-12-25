@@ -70,7 +70,7 @@ const DETAIL = /* glsl */ `
   float kitRough = 0.82;
   float kitSkin = 0.0;
   float kitSheen = 0.0;
-  bool kitFar = vViewPosition.z > 11.0;
+  bool kitFar = vViewPosition.z > 8.5;
   if (kitFar) {
     // The same muted dyes and skin, without the work.
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.14) * 0.93;

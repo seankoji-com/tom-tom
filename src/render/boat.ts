@@ -278,10 +278,10 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     gelcoat(painted as MeshPhysicalMaterial, { time: lightTime, detail: high && !!options.player });
     if (high) {
       hullPaint = painted.clone();
-      gelcoat(hullPaint as MeshPhysicalMaterial, { time: lightTime, detail: true, contacts });
+      gelcoat(hullPaint as MeshPhysicalMaterial, { time: lightTime, detail: true, contacts, rival: !options.player });
       owned.push(hullPaint);
-      // The plain copy goes without the gelcoat's second layer of gloss, which is worked out for every pixel of a fleet.
-      if (!options.player) Object.assign(painted, { clearcoat: 0, roughness: .3 });
+      // A rival goes without the gelcoat's second layer of gloss, which is worked out for every pixel of a fleet.
+      if (!options.player) for (const material of [painted, hullPaint]) Object.assign(material, { clearcoat: 0, roughness: .3 });
     }
   }
   const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
@@ -747,7 +747,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
         strap.lay();
       }
       // A rival far off goes without the cockpit's shadows and non-skid: none of that shows at a few dozen pixels.
-      hullShell.material = dist > 11 ? painted : hullPaint;
+      hullShell.material = dist > 9 ? painted : hullPaint;
       sailor.setFar(dist > FAR_SAILOR);
       crew?.setFar(dist > FAR_SAILOR);
       hullMetal.visible = showMid;
