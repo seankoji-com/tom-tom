@@ -175,7 +175,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const mirror = look.reflections && quality === "high" ? new Reflector(geometry, {
     textureWidth: 512, textureHeight: 288, multisample: 0,
   }) : null;
-  const REFLECT_SKIP = new Set(["shore-boulders", "house-trim", "far-water", "riverside-scrub"]);
+  // By the start of their names, as the scenery is split into sections: detail too fine for this picture to hold.
+  const REFLECT_SKIP = ["shore-boulders", "house-trim", "far-water", "riverside-scrub", "leaf-clumps", "waterfront-jetties"];
   let reflectDirty = true;
   const cachedSkip: Object3D[] = [];
   const cachedRivals: { obj: Object3D; maxDistSq: number }[] = [];
@@ -187,7 +188,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     cachedRivals.length = 0;
     renderScene.traverse((obj) => {
       if (obj === quiet || obj === washed) return;
-      if (REFLECT_SKIP.has(obj.name) || obj.userData.noReflect) {
+      if (obj.userData.noReflect || REFLECT_SKIP.some((name) => obj.name.startsWith(name))) {
         cachedSkip.push(obj);
       } else if (typeof obj.userData.rivalReflectDist === "number") {
         const d = obj.userData.rivalReflectDist as number;

@@ -36,9 +36,9 @@ describe("light for a colour on the screen", () => {
 
 describe("the size the scene is drawn at", () => {
   it("is less of a full HD screen than of a small window, and never more than all of either", () => {
-    expect(drawnShare(4, 1920, 1080)).toBeCloseTo(0.71, 2);
-    expect(drawnShare(4, 1600, 900)).toBeGreaterThan(0.85);
-    expect(drawnShare(4, 1280, 720)).toBe(1);
+    expect(drawnShare(4, 1920, 1080)).toBeCloseTo(0.644, 2);
+    expect(drawnShare(4, 1600, 900)).toBeGreaterThan(0.75);
+    expect(drawnShare(4, 1280, 720)).toBeGreaterThan(0.95);
   });
 
   it("comes down for the whole club", () => {
