@@ -127,7 +127,7 @@ export const waterFragment = /* glsl */ `
       vec4 projected = riverMatrix * vec4(at.x, -at.z, at.y, 1.0);
       vec2 uv = projected.xy / max(projected.w, 1e-4);
       // Past the top of the picture there is only sky.
-      float inside = projected.w > 0.0 ? 1.0 - smoothstep(1.0, 1.05, uv.y) : 0.0;
+      float inside = projected.w > 0.0 ? 1.0 - smoothstep(0.86, 1.05, uv.y) : 0.0;
       return textureLod(riverMap, uv, pictureLod) * inside;
     }
   #endif
@@ -164,11 +164,11 @@ export const waterFragment = /* glsl */ `
     #endif
     // Without patches the cat's-paws are scenery; with them they mark the gusts, and are seen from further off.
     float catspaw = gustRange > 0.0
-      ? smoothstep(0.05, 0.75, gust) * (0.75 + 0.25 * patchField) * (1.0 - smoothstep(120.0, 260.0, distanceToEye))
+      ? smoothstep(0.10, 0.62, gust + 0.42 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye))
       : smoothstep(0.50, 0.74, patchField) * min(breeze, 1.0) * 0.6;
-    float lull = smoothstep(0.05, 0.75, -gust) * (1.0 - smoothstep(120.0, 260.0, distanceToEye));
+    float lull = smoothstep(0.08, 0.65, -gust - 0.24 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye));
     float ruffled = clamp(breeze, 0.0, 1.3) * mix(0.52, 1.30, smoothstep(0.30, 0.72, patchField)) * (1.0 - 0.68 * lull);
-    if (gustRange > 0.0) ruffled *= 1.0 + 0.45 * catspaw;
+    if (gustRange > 0.0) ruffled *= 1.0 + 0.60 * catspaw;
 
     // Ripples in three sizes, each running its own way at its own pace, so they pass through one another as real ones do.
     vec2 stepX = dFdx(p), stepY = dFdy(p);
@@ -250,7 +250,7 @@ export const waterFragment = /* glsl */ `
         float edge = (1.0 - smoothstep(0.0, width, ring)) * (0.50 + 0.42 * speed + 0.34 * climb);
         // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters, once she has way on.
         float way = smoothstep(0.08, 0.34, speed);
-        float tumble = bump((at.x - hullBow(ship) + 0.03) / 0.26) * exp(-ring * 5.5);
+        float tumble = max(bump((at.x - hullBow(ship) + 0.03) / 0.30), 0.62 * smoothstep(-0.95, 0.75, at.x)) * exp(-ring * mix(10.0, 5.0, speed));
         float breaking = smoothstep(0.12, 0.85, speed);
         float white = max(edge, way * max(tumble * (0.35 + 0.75 * breaking), (crests.x + 0.9 * crests.y) * (0.16 + 0.62 * breaking)));
         // Water closing in behind the transom.
@@ -280,12 +280,13 @@ export const waterFragment = /* glsl */ `
     float wake = 0.0;
     if (min(wakeUV.x, wakeUV.y) > 0.0 && max(wakeUV.x, wakeUV.y) < 1.0) {
       // wakeMap has no mipmaps; textureLod(..., 0.0) avoids implicit derivatives in the branch.
-      wake = textureLod(wakeMap, wakeUV, 0.0).a;
+      wake = 1.2 * textureLod(wakeMap, wakeUV, 0.0).a;
       if (distanceToEye < 40.0) {
         vec2 reach = vec2(0.22 / ${WAKE_SPAN}.0, 0.0);
         vec2 ridge = vec2(textureLod(wakeMap, wakeUV + reach.xy, 0.0).a, textureLod(wakeMap, wakeUV + reach.yx, 0.0).a) - wake;
         // The arms of the wake stand up as waves, and are seen by their slope before their foam.
-        microSlope += ridge * 0.78;
+        // Broken water is rougher than the river round it, so they glitter instead of shining like a sheet.
+        microSlope += ridge * 0.95 + rippled * min(1.6 * wake, 1.1);
       }
     }
     vec2 lean = vWaterNormal.xz / vWaterNormal.y - microSlope;
@@ -307,11 +308,14 @@ export const waterFragment = /* glsl */ `
     float reach = min(60.0, 2.5 + min(hullOff, 1.1 * distanceToEye));
     #ifdef HAS_SKY
       // Never a sharp picture of a cloud, even close to: every face of the water is crinkled finer than it is drawn.
-      float skyLod = clamp(log2(skySize * rough * 1.25), 5.0, 6.5);
+      // Closer still, one ripple swings the eye right across a cloud and back, and a sharp one would show as torn paper.
+      float skyLod = clamp(log2(skySize * rough * 1.25), 5.0, 6.5) + 1.8 * (1.0 - smoothstep(8.0, 45.0, distanceToEye));
     #else
       float skyLod = 0.0;
     #endif
     float pictureLod = clamp(log2(768.0 * rough * 0.05), 0.0, 1.0) + 1.1 * smoothstep(9.0, 24.0, distanceToEye) * (1.0 - smoothstep(45.0, 110.0, distanceToEye));
+    // Close to, away from any hull, what is mirrored is the far bank, in scraps the ripples tear off it. Their edges are soft.
+    pictureLod += 3.0 * (1.0 - smoothstep(12.0, 30.0, distanceToEye)) * smoothstep(0.8, 4.0, hullOff);
     vec3 reflection = skyAlong(bounce(view, seen), skyLod);
     #ifdef RIVER_MIRROR
       // A bank or a boat keeps its shape on the water, broken into bands by the ripples: what the eye picks out of it comes
@@ -348,6 +352,8 @@ export const waterFragment = /* glsl */ `
       // the ripples lean, a hull or a hillside from one.
       // Seen from the water a bank shows its shaded underside, so it is a deeper green there than from here.
       float plain = min(0.86, fresnel * mix(0.6, 2.3, smoothstep(0.05, 0.34, fresnel)));
+      // A gust roughens them away, and a lull lays them out plain.
+      if (gustRange > 0.0) plain *= 1.0 - 0.55 * catspaw + 0.25 * lull;
       // Over the shallows the bottom shows through them.
       plain *= mix(0.45, 1.0, smoothstep(0.0, 9.0 + edge, offshore));
       scenery.rgb = max(vec3(0.0), mix(vec3(dot(scenery.rgb, vec3(0.21, 0.72, 0.07))), scenery.rgb, 1.35))
@@ -355,7 +361,9 @@ export const waterFragment = /* glsl */ `
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
-    colour *= 1.0 - (gustRange > 0.0 ? 0.30 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.22 * lull;
+    colour *= 1.0 - (gustRange > 0.0 ? 0.34 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.30 * lull;
+    // Dark water in a gust is a deep blue: its faces are turned up to the top of the sky.
+    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.84, 0.94, 1.12), catspaw);
 
     // The sun in it: how much of this patch of water leans just the right way to throw it at the eye.
     vec3 halfway = normalize(sunDirection + view);
@@ -366,16 +374,19 @@ export const waterFragment = /* glsl */ `
       // Where a pixel holds many ripples, one of them picked at random stands for the lot: now and then it is the one
       // that throws the sun at the eye, which is what glitter is. On average it comes to the same light.
       if (glare > 0.05 && unseen > 0.12) {
-      vec2 facet = 1.4 * RIPPLE_SPAN * (textureLod(rippleMap, p * 0.73 - wind * drift * 0.11, 0.0).rg * 2.0 - 1.0) - miss / sqrt(spread);
+      // The picture they are picked from is laid larger the further off it is, a power of two at a time, so that one of its
+      // texels is always two or three pixels wide: a spark is then a short soft dash, as it is on water, and not a dot.
+      float coarser = exp2(floor(log2(max(narrow, 0.002) / 0.0021)));
+      vec2 facet = 1.4 * RIPPLE_SPAN * (textureLod(rippleMap, (p * 0.73 - wind * drift * 0.11) / coarser, 0.0).rg * 2.0 - 1.0) - miss / sqrt(spread);
       // Well off the sun's path the odd one that does would be a lone white speck, so there it stays a sheen.
       float path = smoothstep(0.05, 0.5, glare);
       // Further off more of them share a pixel, and the sparks close up into a shimmer.
-      float fine = mix(16.0, 2.2, smoothstep(30.0, 150.0, distanceToEye));
+      float fine = mix(7.0, 1.8, smoothstep(16.0, 90.0, distanceToEye));
       glare = mix(glare, exp(-0.5 * fine * dot(facet, facet)) * fine / (6.2832 * spread), path * smoothstep(0.12, 0.4, unseen));
       }
     #endif
     float glancing = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(halfway, view)), 5.0);
-    colour += sunLight * min(glare * glancing / (4.0 * max(view.y, 0.05) * pow(halfway.y, 4.0)), 7.0) * shadow;
+    colour += sunLight * min(glare * glancing / (4.0 * max(view.y, 0.05) * pow(halfway.y, 4.0)), mix(5.0, 1.3, smoothstep(8.0, 40.0, distanceToEye))) * shadow;
 
     float cap = 0.0;
     // Crests that have bunched up tight enough spill down their faces, torn along the ripples. On a sheltered river in

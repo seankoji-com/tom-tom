@@ -115,11 +115,16 @@ export class WreckDebris {
     this.group.name = "wreck";
     const random = seeded(77);
     const count = 22;
-    this.shards = new InstancedMesh(new BoxGeometry(0.34, 0.025, 0.13), new MeshStandardMaterial({ roughness: 0.7 }), count);
+    // Torn to a point at one end, as split ply is.
+    const splinter = new BoxGeometry(0.30, 0.012, 0.075);
+    const corners = splinter.getAttribute("position");
+    for (let i = 0; i < corners.count; i++) if (corners.getX(i) > 0) corners.setXYZ(i, corners.getX(i), corners.getY(i), 0.15 * corners.getZ(i) + 0.02);
+    splinter.computeVertexNormals();
+    this.shards = new InstancedMesh(splinter, new MeshStandardMaterial({ roughness: 0.7 }), count);
     this.shards.frustumCulled = false;
-    const wood = new Color(0xa8723d), white = new Color(0xf3f1ea);
+    const wood = new Color(0x9a6a3a), white = new Color(0x9c9a92);
     for (let i = 0; i < count; i++) {
-      this.shards.setColorAt(i, i % 3 === 0 ? wood : i % 3 === 1 ? white : hull);
+      this.shards.setColorAt(i, i % 4 === 0 ? hull : i % 4 === 1 ? white : wood);
       const angle = random() * Math.PI * 2;
       const speed = 2 + random() * 5;
       this.flights.push({
@@ -169,7 +174,7 @@ export class WreckDebris {
       if (!ring.visible) return;
       ring.position.set(splash.at.x, 0.04, splash.at.z);
       ring.scale.setScalar(0.6 + since * 3.2);
-      this.ringMaterial[i].opacity = 0.85 * (1 - since / 1.6);
+      this.ringMaterial[i].opacity = 0.38 * (1 - since / 1.6) ** 1.5;
     });
   }
 
