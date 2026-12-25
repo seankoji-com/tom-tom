@@ -9,7 +9,7 @@ import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet"
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
 import { classifyGybe, crashGybe, gybeRuleFor, lurch, LURCH, onRun, settleGybeRoll, settleLurch, type GybeSignal } from "./gybe";
-import { KEY_KICK, setStartPose } from "./helm";
+import { KEY_KICK, latchCourse, setStartPose } from "./helm";
 import { checkBuoy, hullImpact, rowerImpact, wreckImpact } from "./impact";
 import { rowerContact, ROWING_LANES, rowingPose, rowingVelocity } from "./rowers";
 import { difference, unit } from "./math";
@@ -57,7 +57,7 @@ export type StartSignal = "warning" | "preparatory" | "one-minute" | "start" | "
 export interface RaceEvent {
   tick: number;
   text: string;
-  signal?: StartSignal | GybeSignal | "wreck" | "rower-hit";
+  signal?: StartSignal | GybeSignal | "wreck" | "rower-hit" | "tack" | "mark";
   /** Fleet index for a gybe, wreck or rower-collision signal. */
   gybeBoat?: number;
   /** Rowing lane index (0 or 1) for a rower-collision signal. */
@@ -311,6 +311,8 @@ export function applyEvent(state: RaceState, event: InputEvent) {
       boat.keyHelm = !event.analogue;
       // A key bites at once, so the smallest tap still moves the bow.
       if (boat.keyHelm && Math.abs(boat.steer) < KEY_KICK) boat.steer = event.key === "ArrowRight" ? KEY_KICK : -KEY_KICK;
+      latchCourse(boat, event.key === "ArrowRight" ? 1 : -1,
+        boat.keyHelm && !!state.assistance && state.assistance !== "expert");
     }
     state.held.add(event.key);
   } else {
@@ -469,7 +471,7 @@ export function stepRace(state: RaceState, dt = TICK) {
   if ((state.physics ?? 0) >= 5) resolveRowers(state, boats);
   const event = events[0];
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
-    announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
+    announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5, felt(state, "tack"));
   if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
   if (state.outing) {
     const outing = state.outing;
@@ -558,8 +560,9 @@ export function stepRace(state: RaceState, dt = TICK) {
   state.flags.recall = state.sailors.some(sailor => sailor.recalled);
   if (!club) {
     home.forEach((sailing, i) => {
+      const leg = sailing.leg;
       const progress = checkRaceProgress(sailing, beforeContact[i], 0);
-      if (sailing === boat && progress) announce(state, progress, 2.4);
+      if (sailing === boat && progress) announce(state, progress, 2.4, sailing.leg > leg ? felt(state, "mark") : undefined);
     });
     // Once the sailor is home the rest of the fleet sails on, so the time sheet has their times, until every boat
     // is in or the finish window closes. A wrecked boat is shown flying apart for a few seconds first.
@@ -570,6 +573,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     }
     return;
   }
+  const sailorLeg = boat.leg;
   boats.forEach((sailing, i) => {
     const rules = state.sailors[i];
     // Keep following her round the mark through the ticks that are not scored, so a penalty turn or a righting
@@ -577,7 +581,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     if (rules.penalty || sailing.recover > 0 || before[i].recover > 0 || events[i]) followMark(sailing);
     if (before[i].phase === 0 || rules.recalled || rules.penalty || sailing.finished || sailing.recover > 0 || before[i].recover > 0 || events[i]) return;
     const progress = checkRaceProgress(sailing, coursePosition(before[i]), dt);
-    if (i === 0 && progress) announce(state, progress, 2.4);
+    if (i === 0 && progress) announce(state, progress, 2.4, sailing.leg > sailorLeg ? felt(state, "mark") : undefined);
     if (i === 0 && sailing.finished) state.held.clear();
   });
   state.highlights?.observe(state);
@@ -779,6 +783,9 @@ function finishRace(state: RaceState, boats: Boat[]) {
   state.held.clear();
   if (state.series) state.series = recordRace(state.series, boats.map((boat) => boat.finishTime));
 }
+
+/** Marks a log entry the controller can feel, from physics 6: older recordings keep their logs as they were. */
+const felt = (state: RaceState, signal: "tack" | "mark") => (state.physics ?? 0) >= 6 ? { signal } : undefined;
 
 function announce(state: RaceState, text: string, seconds: number, details?: Partial<Omit<RaceEvent, "text">>, show = true) {
   if (show) {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ChaseCamera, nearLift, sightLineLift } from "../src/render/camera";
 import { Spring } from "../src/render/spring";
 import { courseHeading, makeBoat, waitingHeading, type Boat } from "../src/sim/boat";
+import { unit } from "../src/sim/math";
 
 // Tom Tom at the origin; camera 8 m behind along Three +Z (sim south).
 const BACK_X = 0;
@@ -10,6 +11,21 @@ const BACK_Z = 8;
 
 function rivalAt(x: number, simZ: number): Boat {
   return { ...makeBoat(), x, z: simZ };
+}
+
+/** Whether the rival's sail stands across the line from the lens to Tom Tom's sailor. */
+function hides(eye: { x: number; y: number; z: number }, boat: Boat, rival: Boat) {
+  const way = unit(rival.heading);
+  const mastX = rival.x + way.x * 0.75, mastZ = -(rival.z + way.z * 0.75);
+  const boom = (rival.heading + 180) * Math.PI / 180 - rival.boom;
+  const lx = boat.x - eye.x, lz = -boat.z - eye.z, length2 = lx * lx + lz * lz;
+  for (let part = 0; part <= 6; part++) {
+    const f = part / 6, x = mastX + Math.sin(boom) * 2.1 * f, z = mastZ - Math.cos(boom) * 2.1 * f;
+    const u = ((x - eye.x) * lx + (z - eye.z) * lz) / length2;
+    if (u > 0.05 && u < 0.85 && Math.hypot(eye.x + lx * u - x, eye.z + lz * u - z) < 0.35 &&
+        eye.y + (0.7 - eye.y) * u < 0.6 + 4 * (1 - f)) return true;
+  }
+  return false;
 }
 
 describe("chase camera sight line", () => {
@@ -36,6 +52,27 @@ describe("chase camera sight line", () => {
     expect(sightLineLift(0, 0, BACK_X, BACK_Z, [rivalAt(3, -4)])).toBe(0); // well to one side
     expect(sightLineLift(0, 0, BACK_X, BACK_Z, [rivalAt(0, 4)])).toBe(0); // ahead of Tom Tom
     expect(sightLineLift(0, 0, BACK_X, BACK_Z, [rivalAt(0, -10)])).toBe(0); // behind the camera
+  });
+
+  it("goes up before a tack swings a close rival in front of her, and keeps her sailor in sight", () => {
+    // She tacks to port past a rival lying just astern, which swings between the camera and her as she turns.
+    // With no lift her sailor would be hidden for more than a second.
+    let boat: Boat = { ...makeBoat(), x: 0, z: 0, heading: 85, speed: 1.6, steer: 0 };
+    const rival: Boat = { ...makeBoat(), x: -2, z: 1, heading: 40, speed: 0, boom: 0.3 };
+    const view = new ChaseCamera(16 / 9);
+    view.reset(boat);
+    let hidden = 0, most = 0;
+    for (let i = 0; i < 360; i++) {
+      const steer = i > 60 && i < 210 ? -0.8 : 0;
+      const heading = (boat.heading + steer * 40 / 60 + 360) % 360;
+      const way = unit(heading);
+      boat = { ...boat, steer, heading, x: boat.x + way.x * boat.speed / 60, z: boat.z + way.z * boat.speed / 60 };
+      view.update(boat, 1 / 60, [rival], 0, { side: 1.1 });
+      most = Math.max(most, view.lift);
+      if (hides(view.camera.position, boat, rival)) hidden++;
+    }
+    expect(most).toBeGreaterThan(1);
+    expect(hidden).toBe(0);
   });
 
   it("lifts less as the rival moves off the line", () => {

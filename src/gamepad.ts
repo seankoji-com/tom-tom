@@ -262,9 +262,8 @@ export class Haptics {
       else if (e.signal === "warning" || e.signal === "preparatory" || e.signal === "one-minute") out.push(rumble("signal"));
       else if ((e.signal === "gybe" || e.signal === "crash-gybe") && e.gybeBoat === 0) out.push(rumble(e.signal));
       if (e.protest?.boat === 0) out.push(rumble("protest"));
-      // Only Tom Tom's own tacks and roundings are announced.
-      if (/^(Port|Starboard) tack\.$/.test(e.text)) out.push(rumble("tack"));
-      else if (/\brounded\./.test(e.text)) out.push(rumble("mark"));
+      // Only Tom Tom's own tacks and roundings are logged.
+      if (e.signal === "tack" || e.signal === "mark") out.push(rumble(e.signal));
     }
     this.lastEvent = state.log.at(-1);
     const hit = boat.impact;

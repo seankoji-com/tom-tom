@@ -133,7 +133,8 @@ export function mixRace(
       cue("rowers-shout", strength, tick, crew?.pan);
       if (entry.rower !== undefined) hitRowerTicks.set(entry.rower, tick);
     }
-    else if (signal && signal !== "start") cue(`${signal}-horn`, 1, tick);
+    // A tack or a rounding is marked for the controller to feel; the sound of them is below and in the sail.
+    else if (signal && signal !== "start" && signal !== "tack" && signal !== "mark") cue(`${signal}-horn`, 1, tick);
     else if (signal === "start" || entry.text.startsWith("Go!")) cue("start-horn", 1, tick);
     else if (entry.text === "Finished!") {
       cue("finish-horn", 1, tick);

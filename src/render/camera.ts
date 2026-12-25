@@ -15,7 +15,13 @@ const LOOK_AHEAD = 4.5;
 const LOOK_UP = 0.64;
 /** A rival this close to the sight line (m) lifts the camera so we look over its sail. */
 const CLEAR_RADIUS = 1.8;
-const MAX_LIFT = 2.6;
+const MAX_LIFT = 4.8;
+/** Height on Tom Tom, m, that the camera must see over a rival: the sailor's shoulders. */
+const SEE = 0.7;
+/** Seconds ahead the sight line is also tried, and how much each counts, so the lift starts before the rival does. */
+const AHEAD = [[0, 1], [0.6, 0.95], [1.2, 0.8]] as const;
+/** Degrees a second she swings at full rudder, near enough to say where the camera is going. */
+const SWING = 32;
 /** A rival this close to the camera itself (m, over the water) sends it up above her masthead. */
 const NEAR_RADIUS = 3.4;
 const NEAR_LIFT = 3.4;
@@ -133,8 +139,16 @@ export class ChaseCamera {
     const side = to(this.beside, room * (0.8 + 0.3 * Math.sin(boat.boom)) - (room ? portrait * (0.8 + Math.sin(boat.boom)) : 0));
     const sideX = -Math.cos(yaw) * side, sideZ = Math.sin(yaw) * side;
 
-    const clear = Math.max(sightLineLift(this.target.x, this.target.z, backX, backZ, others),
-      nearLift(this.target.x + backX + sideX, this.target.z + backZ + sideZ, others));
+    // Over any rig between here and her, now or in a moment as she turns and they sail on.
+    let clear = nearLift(this.target.x + backX + sideX, this.target.z + backZ + sideZ, others);
+    for (const [seconds, weight] of AHEAD) {
+      const swung = yawFor(this.heading + (boat.finished ? 0 : boat.steer * SWING * seconds));
+      const way = unit(boat.heading);
+      clear = Math.max(clear, weight * sightLineLift(
+        this.target.x + way.x * boat.speed * seconds, this.target.z - way.z * boat.speed * seconds,
+        Math.sin(swung) * distance - Math.cos(swung) * side, Math.cos(swung) * distance + Math.sin(swung) * side,
+        seconds ? others.map((other) => sailedOn(other, seconds)) : others, height));
+    }
     this.lift = to(this.lifted, clear);
 
     // Breathe with the water under her, and with the pitch a wake gives her.
@@ -178,22 +192,40 @@ export function nearLift(x: number, z: number, others: readonly Boat[]) {
   return lift;
 }
 
+/** Where a boat will be if she holds on as she is. */
+function sailedOn(boat: Boat, seconds: number): Boat {
+  const way = unit(boat.heading);
+  return { ...boat, x: boat.x + way.x * boat.speed * seconds, z: boat.z + way.z * boat.speed * seconds };
+}
+
 /**
- * How much to raise the camera so no rival sits on the sight line from the camera to Tom Tom.
- * Works in the horizontal plane (Three x/z); `backX/backZ` is the camera offset behind the boat.
+ * How much to raise the camera so no rival's hull or sail hides Tom Tom's sailor. Works in the horizontal plane
+ * (Three x/z); `backX/backZ` is the camera's offset from her and `height` its height before any lift.
  */
-export function sightLineLift(tx: number, tz: number, backX: number, backZ: number, others: readonly Boat[]) {
+export function sightLineLift(
+  tx: number, tz: number, backX: number, backZ: number, others: readonly Boat[], height = UP,
+) {
   const length2 = backX * backX + backZ * backZ;
   let lift = 0;
   for (const other of others) {
-    // Rival in Three space, relative to Tom Tom: sim z is north, Three −Z is north.
-    const rx = other.x - tx;
-    const rz = -other.z - tz;
-    const t = (rx * backX + rz * backZ) / length2;
-    if (t <= 0.08 || t >= 1) continue; // not between the camera and Tom Tom
-    const across = Math.hypot(rx - backX * t, rz - backZ * t);
-    if (across >= CLEAR_RADIUS) continue;
-    lift = Math.max(lift, MAX_LIFT * (1 - across / CLEAR_RADIUS) * Math.min(1, t / 0.25));
+    // Sim z is north and Three's −Z is north.
+    const way = unit(other.heading);
+    const mastX = other.x + way.x * 0.75, mastZ = -(other.z + way.z * 0.75);
+    const boom = radians(other.heading + 180) - other.boom;
+    // Down the sail from the masthead to the end of the boom, which stands lower.
+    for (let part = 0; part <= 3; part++) {
+      const along = part / 3;
+      const rx = mastX + Math.sin(boom) * 2.1 * along - tx;
+      const rz = mastZ - Math.cos(boom) * 2.1 * along - tz;
+      const t = (rx * backX + rz * backZ) / length2;
+      if (t <= 0.08 || t >= 1) continue; // not between the camera and Tom Tom
+      const across = Math.hypot(rx - backX * t, rz - backZ * t);
+      if (across >= CLEAR_RADIUS) continue;
+      const over = SEE + (4.6 - 3 * along - SEE) / Math.max(t, 0.2) - height;
+      // Eased in from the side, so a rival crossing the line never jolts the view.
+      const near = Math.min(1, (CLEAR_RADIUS - across) / 1.2) * Math.min(1, (t - 0.08) / 0.12);
+      lift = Math.max(lift, clamp(over, 0, MAX_LIFT) * near);
+    }
   }
   return lift;
 }

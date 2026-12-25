@@ -316,6 +316,8 @@ export interface Boat {
   keyHelm?: boolean;
   /** Let go, and on the way back to the middle. */
   centring?: boolean;
+  /** Turning up to the start course under a held key, where the rudder eases off (src/sim/helm.ts latchCourse). */
+  settling?: boolean;
   /** The course this boat is sailing. Not in the 2D prototype, which had only its one-mark course. */
   course: Course;
   /** Marks rounded so far. */
@@ -801,7 +803,10 @@ export function updateBoat(
   // A nearly stopped boat still turns slowly, so an inexperienced sailor can recover from a stall.
   const rudderRate = 12 + 27 * clamp(boat.speed / 2.6, 0, 1) + (boat.helm6 ? slowBite(boat.speed) : 0)
     + turning * 23 * clamp((boat.speed - 0.3) / 0.9, 0, 1);
-  boat.heading = wrap(boat.heading + (boat.steer * rudderRate * (tuning?.helm ?? 1) - boat.heel * 0.12) * dt);
+  // Physics 6: until she has started, a centred tiller holds her course. Weather helm would otherwise bring an
+  // untouched boat round onto the line by herself.
+  const weatherHelm = boat.helm6 && boat.phase === 0 ? 0 : boat.heel * 0.12;
+  boat.heading = wrap(boat.heading + (boat.steer * rudderRate * (tuning?.helm ?? 1) - weatherHelm) * dt);
   boat.tack = tackForWind(boat.from, boat.heading, boat.tack);
   const direction = unit(boat.heading);
   const lateralPressure = Math.abs(Math.sin(radians(apparent))) * sail.pressure;

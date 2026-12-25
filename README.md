@@ -57,7 +57,7 @@ In races and free sailing, the boat balances automatically and adjusts the centr
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
-**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start behind the line with 15 seconds to go, already sailing across toward it. Turn left (up toward the wind) for about a second, then let go: the boat is now pointing between the yellow buoys. Turn any time in the first few seconds and you cross just after the horn. If you're over early, get the whole boat back behind the line and cross again.
+**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start behind the line with 15 seconds to go, already sailing across toward it. Hold ← to turn up toward the wind until the bow points between the yellow buoys, then let go. On Easy and Medium she stops turning there by herself before the start, so holding too long cannot stall her (press again to turn further). Turn any time in the first few seconds and you cross just after the horn. A boat left alone sails past the end of the line. If you're over early, get the whole boat back behind the line and cross again.
 
 The last five seconds count down in big numbers, with a pip for each. When you finish, the card shows up to three skill stars, wherever you placed:
 

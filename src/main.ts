@@ -130,8 +130,9 @@ const scaler = new ResolutionScaler({
   enabled: !debugCam && !params.has("fixedDpr"),
 });
 configureRenderer(renderer, quality, scaler.pixelRatio);
-// Reading each program's logs back stalls the first frame of a race for over a second; only development needs them.
-renderer.debug.checkShaderErrors = import.meta.env.DEV;
+// Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
+// art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
+renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
 const picture = developing ? createPicture(renderer, scaler.pixelRatio * DRAWN) : null;
 /** Pixels drawn for each CSS pixel. */
 const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
@@ -201,7 +202,18 @@ if (qualityButton) {
 }
 
 function precompileScene() {
-  void compile(world.scene).then(uploadTextures).catch(() => {});
+  void compile(world.scene).then(() => {
+    reportFailedPrograms();
+    uploadTextures();
+  }).catch(() => {});
+}
+/** Cheap once a program has compiled: only a broken one has its log read. */
+function reportFailedPrograms() {
+  const gl = renderer.getContext();
+  for (const { program, name } of renderer.info.programs ?? []) {
+    const linked = gl.getProgramParameter(program as WebGLProgram, gl.LINK_STATUS);
+    if (!linked) console.error(`Shader ${name} failed: ${gl.getProgramInfoLog(program as WebGLProgram)}`);
+  }
 }
 /** Sends the scene's pictures to the GPU while the home screen is up, hidden things' too, so a race starts at once. */
 function uploadTextures() {
@@ -682,12 +694,19 @@ function step() {
 }
 
 let resized = false;
+let frames = 0;
 function resize() {
   const { clientWidth: width, clientHeight: height } = canvas;
   renderer.setSize(width, height, false);
   chase.camera.aspect = width / height;
   chase.camera.updateProjectionMatrix();
   resized = true;
+  // setSize clears the canvas, and this runs after the frame was drawn but before it is shown: draw it again, or
+  // leaving the dock for a race would show one blank frame.
+  if (frames) {
+    drawScene();
+    frames++;
+  }
 }
 new ResizeObserver(resize).observe(canvas);
 resize();
@@ -700,7 +719,6 @@ let rowingTime: number | null = null;
 let hudClock = 0;
 /** Where the player's boat was last drawn, sim metres: between two ticks (./render/glide.ts). */
 const drawnAt = { x: 0, z: 0 };
-let frames = 0;
 /** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
 let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
@@ -789,12 +807,7 @@ function frame(now: number) {
       hudClock = 0;
     }
     if (frames) {
-      // setSize clears the drawing buffer. Repaint the last pose without advancing time.
-      if (resized && !docked) {
-        drawScene();
-        frames++;
-        resized = false;
-      }
+      if (!docked) resized = false;
       requestAnimationFrame(frame);
       return;
     }

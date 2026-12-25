@@ -1,13 +1,15 @@
 // Physics 6: the progressive helm, the rolling start, the crash-gybe lurch and the room kept between hulls.
 import { describe, expect, it } from "vitest";
-import { courseHeading, SPRINT } from "../src/sim/boat";
+import { coachingTip } from "../src/hud";
+import { courseHeading, RIVER_COURSE, SPRINT, type Course } from "../src/sim/boat";
+import { fleetInput } from "../src/sim/pilot";
 import { slowBite } from "../src/sim/helm";
 import { difference } from "../src/sim/math";
-import { applyEvent, createRace, stepRace, TICK_RATE, type Physics, type RaceState } from "../src/sim/race";
+import { applyEvent, COUNTDOWN_SECONDS, createRace, racePlace, stepRace, TICK_RATE, type Physics, type RaceState } from "../src/sim/race";
 import { capsuleContact } from "../src/sim/rules";
 
 const run = (state: RaceState, ticks: number) => { for (let i = 0; i < ticks; i++) stepRace(state); };
-const press = (state: RaceState, type: "down" | "up", key: "ArrowLeft" | "ArrowRight" = "ArrowRight") =>
+const press = (state: RaceState, type: "down" | "up", key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" = "ArrowRight") =>
   applyEvent(state, { tick: state.tick, type, key });
 
 describe("physics 6 helm", () => {
@@ -56,16 +58,80 @@ describe("physics 6 start", () => {
     }
   });
 
-  it.each([0.5, 3, 6])("lets one second of helm, %s s in, make an average start", react => {
-    const state = createRace({ physics: 6, assistance: "club", course: SPRINT });
-    while (state.tick < 30 * TICK_RATE && state.startTime === null) {
-      if (state.tick === Math.round(react * TICK_RATE)) press(state, "down", "ArrowLeft");
-      if (state.tick > react * TICK_RATE && state.held.has("ArrowLeft") &&
-          Math.abs(difference(courseHeading, state.boat.heading)) < 8) press(state, "up", "ArrowLeft");
-      stepRace(state);
+  const key = (state: RaceState, name: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown", want: boolean) => {
+    if (want !== state.held.has(name)) press(state, want ? "down" : "up", name);
+  };
+  const live = (course: Course, physics: Physics = 6) =>
+    createRace({ physics, assistance: "club", course, trafficRoll: 0.5, runOut: true });
+  const crossed = (state: RaceState) => state.tick >= 60 * TICK_RATE || state.startTime !== null;
+
+  it.each([0.7, 0.9, 1.2])("turns a %s s hold of the key into a start within three seconds", hold => {
+    for (const react of [0.5, 1, 2, 4]) {
+      const state = live(SPRINT);
+      while (!crossed(state)) {
+        key(state, "ArrowLeft", state.tick >= react * TICK_RATE && state.tick < (react + hold) * TICK_RATE);
+        stepRace(state);
+        expect(state.sailors[0].recalled).toBe(false);
+      }
+      expect(state.startTime, `reacting at ${react} s`).toBeLessThan(3);
     }
-    expect(state.startTime).toBeLessThan(5);
-    expect(state.sailors[0].recalled).toBe(false);
+  });
+
+  it("stops a held key on the course before the start, and lets a second press go higher", () => {
+    const state = live(SPRINT);
+    press(state, "down", "ArrowLeft");
+    run(state, 5 * TICK_RATE);
+    expect(Math.abs(difference(courseHeading, state.boat.heading))).toBeLessThan(8);
+    press(state, "up", "ArrowLeft");
+    run(state, 30);
+    const settled = state.boat.heading;
+    press(state, "down", "ArrowLeft");
+    run(state, 60);
+    expect(difference(settled, state.boat.heading)).toBeGreaterThan(10);
+  });
+
+  // A child doing what the coach says, a moment after it says it.
+  it.each([["Sprint", SPRINT], ["Full river", RIVER_COURSE]] as const)("starts a sailor who follows the coach late, %s", (_, course) => {
+    for (const begin of [1, 2]) for (const lag of [0.35, 0.5]) {
+      const state = live(course);
+      const tips: string[] = [];
+      while (!crossed(state)) {
+        tips.push(coachingTip(state));
+        const seen = state.tick < begin * TICK_RATE ? "" : tips[Math.max(0, state.tick - Math.round(lag * TICK_RATE))];
+        key(state, "ArrowRight", /^Hold →|^Steer right/.test(seen));
+        key(state, "ArrowLeft", /^Hold ←|^Steer left/.test(seen));
+        stepRace(state);
+        expect(state.sailors[0].recalled).toBe(false);
+      }
+      expect(state.startTime, `beginning at ${begin} s, ${lag} s behind`).toBeLessThan(3);
+    }
+  });
+
+  /** Places at 18 and 45 seconds after the horn in the 21-boat race, sailing by the game's own pilot or not at all. */
+  function fleetPlaces(piloted: boolean) {
+    const state = live(RIVER_COURSE);
+    const places: number[] = [];
+    while (state.tick < (COUNTDOWN_SECONDS + 45) * TICK_RATE) {
+      if (piloted) {
+        const input = fleetInput(state, 0);
+        key(state, "ArrowLeft", input.turn < -0.3);
+        key(state, "ArrowRight", input.turn > 0.3);
+        key(state, "ArrowUp", (input.sheet ?? 0) < 0);
+        key(state, "ArrowDown", (input.sheet ?? 0) > 0);
+      }
+      stepRace(state);
+      const since = state.tick / TICK_RATE - COUNTDOWN_SECONDS;
+      if (since === 18 || since === 45) places.push(racePlace(state));
+    }
+    return { places, start: state.startTime };
+  }
+
+  it("leaves an untouched boat behind the 21-boat fleet, and rivals there to be beaten by sailing", () => {
+    const idle = fleetPlaces(false), sailed = fleetPlaces(true);
+    expect(idle.start).toBeNull();
+    for (const place of idle.places) expect(place).toBeGreaterThanOrEqual(14);
+    expect(sailed.start).toBeLessThan(5);
+    for (const [i, place] of sailed.places.entries()) expect(place).toBeLessThan(idle.places[i] - 5);
   });
 
   it("leaves older races waiting side-on at the line", () => {
