@@ -10,6 +10,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { COCKPIT_STENCIL, type Quality } from "../frame";
 import { sceneryShader } from "./build";
 import { hash, type EnvironmentData, type HeightGrid } from "./data";
+import { GROUND_ORDER, shadeTexture, surfaceMaterial } from "./surface";
 import type { Lighting } from "./sun";
 
 /** Ground colours by land cover class (see `cover` in the manifest). These sit under the trees. */
@@ -140,12 +141,19 @@ function canopyShade(data: EnvironmentData, lighting: Lighting) {
 export function createTerrain(data: EnvironmentData, quality: Quality, lighting: Lighting, study = false) {
   const group = new Group();
   group.name = "terrain";
-  const grain = grainTexture(study);
-  if (study) grain.repeat.setScalar(3.8);
-  const material = sceneryShader(new MeshLambertMaterial({ vertexColors: true, map: grain }), "terrain");
+  // High quality draws the ground's own grain and shade from world position; low keeps one tiling grain.
+  const fine = study && quality === "high";
+  const grain = fine ? null : grainTexture(study);
+  if (study) grain?.repeat.setScalar(3.8);
+  const shade = fine ? shadeTexture(data, lighting) : undefined;
+  const material = fine
+    ? surfaceMaterial(new MeshLambertMaterial({ vertexColors: true }), "land", shade)
+    : sceneryShader(new MeshLambertMaterial({ vertexColors: true, map: grain }), "terrain");
+  if (shade) material.addEventListener("dispose", () => shade.dispose());
+  material.name = "ground";
   const base = new Color();
   const { nx } = data.near.section;
-  const shadows = study ? canopyShade(data, lighting) : null;
+  const shadows = study && !fine ? canopyShade(data, lighting) : null;
   const { west, south, cell } = data.near.section;
 
   const nearColour = (i: number, j: number, height: number, out: Color) => {
@@ -231,6 +239,8 @@ export function createTerrain(data: EnvironmentData, quality: Quality, lighting:
   sheet.matrixAutoUpdate = false;
   sheet.updateMatrix();
   sheet.frustumCulled = false;
+  if (fine) for (const mesh of group.children) if (mesh !== sheet) mesh.renderOrder = GROUND_ORDER;
   group.add(sheet);
+  group.userData = { shade };
   return group;
 }

@@ -3,7 +3,7 @@
 // assets in public/environment/ (see tools/environment/ and docs/CREDITS-environment.md).
 //
 // Nothing here casts or receives shadows: the sun's shadow map only spans the boats.
-import { Group, Mesh, TextureLoader, type Camera, type Scene, type Texture } from "three";
+import { DoubleSide, Group, Mesh, MeshLambertMaterial, TextureLoader, type Camera, type Scene, type Texture } from "three";
 import type { Quality } from "../frame";
 import { MeshBuilder, sceneryLight, sceneryMaterial } from "./build";
 import { addClub } from "./club";
@@ -13,6 +13,7 @@ import { addJetties } from "./jetties";
 import { createShore } from "./shore";
 import { harbourSkyline } from "./skyline";
 import type { Lighting } from "./sun";
+import { surfaceMaterial } from "./surface";
 import { createTerrain } from "./terrain";
 import { createTrees } from "./trees";
 import { createYachts, type MooredHull, type Yachts } from "./yachts";
@@ -77,7 +78,7 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   const textures = riverStudy ? Promise.all(["canopy", "spires", "houses"].map(studyTexture)) : [];
   const terrain = createTerrain(data, quality, lighting, riverStudy);
   await yieldMain();
-  const shore = createShore(data, quality, riverStudy);
+  const shore = createShore(data, quality, riverStudy, terrain.userData.shade);
   await yieldMain();
   const [canopy, spires, facades] = await textures;
   const trees = createTrees(data, quality, riverStudy, canopy, spires);
@@ -85,7 +86,9 @@ async function buildEnvironmentSliced(data: EnvironmentData, quality: Quality, l
   const houses = createHouses(data, quality, lighting, riverStudy, facades);
   await yieldMain();
   const yachts = createYachts(data, quality, riverStudy);
-  const waterfrontMat = sceneryMaterial({ doubleSided: true });
+  const waterfrontMat = riverStudy && quality === "high"
+    ? surfaceMaterial(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), "timber")
+    : sceneryMaterial({ doubleSided: true });
   const clubBuilder = new MeshBuilder();
   addClub(clubBuilder, data, riverStudy);
   const clubGeom = clubBuilder.build();
