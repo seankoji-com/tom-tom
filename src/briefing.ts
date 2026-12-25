@@ -1,9 +1,10 @@
 import {
   capitalised, coursePoint, DEFAULT_SPRINT_LAPS, finishLine, isSprint, lapCourse, lineCentre, lineEnds, markPoint, RIVER_COURSE, roundings,
-  sprintCourse, SPRINT_LAPS, startLine, waitingHeading, waitingPosition, type Course, type Wind,
+  sprintCourse, SPRINT_LAPS, startLine, type Course, type Wind,
 } from "./sim/boat";
 import { storageKey } from "./clubhouse/profiles";
 import { bearingText, compassPoint, type Point } from "./sim/math";
+import { START_HEADING, startPosition } from "./sim/helm";
 import { CLUB_LAPS, LEARN_LAPS, type RaceState } from "./sim/race";
 import { bestStars, RACE_STARS, starLine } from "./stars";
 import "./briefing.css";
@@ -66,7 +67,7 @@ const markLabel = (name: string) => capitalised(name.split(" ")[0]);
 function chart(course: Course, wind: Wind, race?: RaceState) {
   const linePins = [-1, 1].map(side => coursePoint(startLine.along, side * startLine.halfWidth));
   const ownFinish = course.finish ? lineEnds(course.finish) : [];
-  const fitted = [...linePins, ...ownFinish, waitingPosition(), ...course.marks.map(markPoint)];
+  const fitted = [...linePins, ...ownFinish, startPosition(), ...course.marks.map(markPoint)];
   const west = Math.min(...fitted.map(p => p.x)), east = Math.max(...fitted.map(p => p.x));
   const south = Math.min(...fitted.map(p => p.z)), north = Math.max(...fitted.map(p => p.z));
   // Room above for the wind and the north arrow, and round the sides for the buoys and their names.
@@ -109,7 +110,7 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
       <path transform="translate(${mx} ${my}) rotate(${angle})" d="M-7 -9 L5 0 -7 9"/>
     </g>`;
   });
-  const boat = project(race?.boat ?? waitingPosition());
+  const boat = project(race?.boat ?? startPosition());
   // Each name goes beside what it names, on whichever side leaves it furthest from the buoys, the boat and the
   // names already placed, and inside the chart.
   const taken: number[][] = [...marks, ...pins, ...finishPins ?? [], boat];
@@ -153,7 +154,7 @@ function chart(course: Course, wind: Wind, race?: RaceState) {
         <text y="${radius * 0.43}" font-size="${radius * 1.33}">${i+1}</text>
       </g>`).join("")}
       ${names.join("")}
-      <g visibility="${offChart ? "hidden" : "visible"}" transform="translate(${boat}) rotate(${race?.boat.heading ?? waitingHeading})" stroke="#063b48" stroke-width="2">
+      <g visibility="${offChart ? "hidden" : "visible"}" transform="translate(${boat}) rotate(${race?.boat.heading ?? START_HEADING})" stroke="#063b48" stroke-width="2">
         <path d="M0 -23Q16 -4 9 16H-9Q-16 -4 0 -23Z"/><path d="M0 -11L6 11H-4Z" fill="#32a7d3"/>
       </g>
     </g>

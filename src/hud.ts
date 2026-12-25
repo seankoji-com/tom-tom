@@ -89,7 +89,7 @@ function startTip({ boat, countdown, assistance }: RaceState) {
   if (countdown > 14 && turn > 75) return "Stay beside the line. Get ready to turn right at 14 seconds.";
   // Allow about half a second to react before the bow points down the course.
   if (Math.abs(turn) > 7)
-    return turn > 0 ? "Hold → to turn towards the yellow line." : "Turn left towards the yellow line.";
+    return turn > 0 ? "Hold → to turn towards the yellow line." : "Hold ← to turn towards the yellow line.";
   if (Math.abs(boat.steer) > .08) return assistance ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     const arrival = gap / along;
@@ -349,7 +349,7 @@ export function syncHud(
   };
   let tip = prompt?.line ?? (coached ? coachTip() : challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
     challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine));
-  const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && (tip.startsWith("Tap Space") || tip.startsWith("Tap C")) ? "c" : "";
+  const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && tip.startsWith("Hold ←") ? "ArrowLeft" : prestart && (tip.startsWith("Tap Space") || tip.startsWith("Tap C")) ? "c" : "";
   const key = prompt?.key ?? (coached?.options.guided && coached.stars === null ? coached.stepInfo?.key ?? "" : startKey);
   if (byId("controls").dataset.lit !== key) {
     byId("controls").dataset.lit = key;

@@ -204,7 +204,8 @@ export class TouchHelm {
       const side = Math.sign(boat.steer);
       if (!this.springSide) this.springSide = side;
       const stuck = this.springPushed !== null && ticks > 0 && boat.steer === this.springPushed;
-      if (coachHolds || coached || !side || side !== this.springSide || Math.abs(boat.steer) <= step || stuck) {
+      // From physics 6 the sim eases a let-go rudder back by itself, so one centre press is the whole spring.
+      if ((state.physics ?? 0) >= 6 || coachHolds || coached || !side || side !== this.springSide || Math.abs(boat.steer) <= step || stuck) {
         this.springing = false;
         this.springPushed = null;
         this.centreTick = tick;

@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Vector3, WebGLRenderer, type Object3D, type Scene } from "three";
+import { Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, type Object3D, type Scene } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -130,6 +130,8 @@ const scaler = new ResolutionScaler({
   enabled: !debugCam && !params.has("fixedDpr"),
 });
 configureRenderer(renderer, quality, scaler.pixelRatio);
+// Reading each program's logs back stalls the first frame of a race for over a second; only development needs them.
+renderer.debug.checkShaderErrors = import.meta.env.DEV;
 const picture = developing ? createPicture(renderer, scaler.pixelRatio * DRAWN) : null;
 /** Pixels drawn for each CSS pixel. */
 const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
@@ -199,7 +201,20 @@ if (qualityButton) {
 }
 
 function precompileScene() {
-  void compile(world.scene).catch(() => {});
+  void compile(world.scene).then(uploadTextures).catch(() => {});
+}
+/** Sends the scene's pictures to the GPU while the home screen is up, hidden things' too, so a race starts at once. */
+function uploadTextures() {
+  world.scene.traverse((object) => {
+    const { material } = object as { material?: Material | Material[] };
+    for (const one of material ? [material].flat() : []) {
+      for (const value of Object.values(one)) {
+        if (value instanceof Texture && value.image && !(value as { isRenderTargetTexture?: boolean }).isRenderTargetTexture) {
+          renderer.initTexture(value);
+        }
+      }
+    }
+  });
 }
 
 // The river banks load a moment after start-up; the water then learns where they are.
@@ -415,7 +430,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : 5, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : 6, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -503,7 +518,7 @@ bindClubhouse();
 /** Inputs that hold the rudder at an angle (a stick, the touch tiller) let go of a key without centring the rudder. */
 const analogueSink: InputSink = {
   ...inputSink,
-  push: event => inputSink.push(event.type === "up" ? { ...event, analogue: true } : event),
+  push: event => inputSink.push(event.type === "up" || event.type === "down" ? { ...event, analogue: true } : event),
 };
 /** A race or lesson is being sailed, with no menu, pause or replay in the way. */
 const helmActive = () =>
@@ -807,7 +822,11 @@ function frame(now: number) {
   // so slower screens don't lose race time or fall behind the sail animation.
   const simFrom = telemetry ? performance.now() : 0;
   let simTicks = 0;
-  while (accumulator >= TICK) {
+  // A key or tiller waiting on the next tick is sailed and drawn this frame, even if the screen came round a
+  // moment before the tick was due; the time is paid back on the next one.
+  const waitingInput = () => !simTicks && accumulator > 0 && !review.state && !docked && !replaying && !ladder.run && race.mode === "sailing" &&
+    pending.length > 0 && pending[0].tick <= race.tick;
+  while (accumulator >= TICK || waitingInput()) {
     step();
     // The sailors are posed for every sim tick, not once a frame, so a pose never depends on the display rate.
     poseSailed();
@@ -840,7 +859,7 @@ function frame(now: number) {
   const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
   const boats = [shown.boat, ...rivals];
   // From here until it is drawn the race stands between its last two ticks; `drawnTick` is when, in ticks.
-  const drawnTick = glide.place(shown, boats, preview ? cruiseClock / TICK : review.state ? review.fraction : accumulator / TICK, shown.pass);
+  const drawnTick = glide.place(shown, boats, preview ? cruiseClock / TICK : review.state ? review.fraction : Math.max(0, accumulator / TICK), shown.pass);
   const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? drawnTick * TICK : elapsed;
   const sceneDt = review.state ? Math.min(0.25, Math.abs(drawnTick - lastDrawnTick) * TICK) : dt;
   lastDrawnTick = drawnTick;
@@ -859,22 +878,20 @@ function frame(now: number) {
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
     chase.update(wreckAt === null ? shown.boat : { ...shown.boat, ...wreckView(shown.boat, wreckAt) },
-      studio ? dt * studio.smoothing : dt, rivals, docked || ladder.run ? 0 : shown.countdown);
+      studio ? dt * studio.smoothing : dt, rivals, docked || ladder.run ? 0 : shown.countdown, {
+        heave: water.heightAt(shown.boat.x, shown.boat.z, sceneTime),
+        gust: shown.boat.wind / shown.wind.speed,
+        // A little space beside the mast keeps the next mark visible over the bow. Fixed views take none.
+        side: debugCam || overhead ? 0 : Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7),
+        close: sailing.close && !ladder.run && !shown.countdown,
+        calm: reducedMotion.matches || overhead || !!debugCam || wreckAt !== null,
+      });
     if (overhead) {
       overheadUp = (ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from) + chase.viewOffset;
       overheadView(chase.camera, shown.boat, overheadUp);
     }
-    // A little space beside the mast keeps the next mark visible over the bow.
     else if (!debugCam) {
-      // On narrow screens leave room for the boom to swing out on either tack.
-      const offset = Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7);
       const portrait = Math.max(0, 1 - chase.camera.aspect);
-      if (sailing.close && !ladder.run && !shown.countdown) chase.camera.translateZ(-2.5);
-      if (shown.assistance && !reducedMotion.matches && !ladder.run && !shown.countdown) {
-        chase.camera.rotateZ(shown.boat.heel * .0012);
-        chase.camera.translateY((shown.boat.trimPitch ?? 0) * .013);
-      }
-      chase.camera.translateX(-offset + portrait * (0.8 + Math.sin(shown.boat.boom)));
       // On short upright phones, keep the boat and speed above the thumb pads.
       if (portrait > 0 && document.body.classList.contains("touch")) {
         const compact = Math.max(0, Math.min(1, (765 - innerHeight) / 200));

@@ -1,12 +1,14 @@
 // RaceState is mutable. Retain scalar values to detect edges between renders.
 import type { Boat } from "../sim/boat";
-import { radians, unit as unitHeading } from "../sim/math";
+import { difference, radians, unit as unitHeading } from "../sim/math";
+import { gustFactor } from "../sim/gusts";
+import { sheetForWind } from "../sim/boat";
 import { inPathAhead, type Pass } from "../sim/wash";
 import { racePlace, TICK_RATE, type RaceState } from "../sim/race";
 
 export type CueName = "countdown-pip" | "start-horn" | "finish-horn" | "rival-pip" |
   "warning-horn" | "preparatory-horn" | "one-minute-horn" | "recall-horn" |
-  "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "boom-crack" | "block-click" | "board-clunk" |
+  "hull-impact" | "buoy-impact" | "hull-slap" | "cloth-rustle" | "sail-fill" | "boom-crack" | "block-click" | "board-clunk" |
   "tiller-creak" | "capsize-splash" | "afloat-splash" | "wreck-crash" |
   "mark-chime" | "star-chime" | "fanfare-win" | "fanfare" | "gull" |
   "speedboat-horn" | "cruiser-horn" | "rivercat-horn" | "rowers-shout";
@@ -48,7 +50,7 @@ export function snapshot(race: RaceState) {
   return {
     tick: race.tick, countdown: race.countdown, log: race.log.length,
     sheet: b.sheet, boomSide: Math.sign(b.boom), trim: b.trimState,
-    board: b.boardRaised, recovering: b.recover > 0, steerAnchor: b.steer,
+    board: b.boardRaised, luffTicks: 0, recovering: b.recover > 0, steerAnchor: b.steer,
     rivalFinishes: race.rivals.map(r => r.finished), sheetTravel: 0, ropeRun: 0, slapPhase: 0,
     crossings: race.cleanCrossings, highlight: race.highlights?.until,
     /** The crossing whose horn sounded last and at which tick, and each rowing crew's last shout. */
@@ -58,9 +60,20 @@ export function snapshot(race: RaceState) {
 type Snapshot = ReturnType<typeof snapshot>;
 const unit = (value: number) => Math.max(0, Math.min(1, value));
 
+/** How hard the sail is flogging, 0 to 1: more the closer she points to the wind, or the further the sheet is out. */
 function flutter(b: Boat) {
   if (b.recover > 0 || b.finished) return 0;
-  return b.trimState === "into wind" ? 1 : b.trimState === "flapping" ? 0.62 : 0;
+  const off = Math.abs(difference(b.heading, b.from));
+  if (b.trimState === "into wind") return 0.75 + 0.25 * unit((43 - off) / 30);
+  return b.trimState === "flapping" ? 0.5 + 0.2 * unit((b.sheet - sheetForWind(off) - 0.13) / 0.25) : 0;
+}
+
+/** How much stronger the breeze a few boat lengths upwind is than the breeze here: a gust on its way. */
+export function gustComing(race: RaceState) {
+  const { boat, gusts } = race;
+  if (!gusts) return 0;
+  const to = unitHeading(boat.from), seconds = race.tick / TICK_RATE;
+  return gustFactor(gusts, boat.x + to.x * 9, boat.z + to.z * 9, seconds) - gustFactor(gusts, boat.x, boat.z, seconds);
 }
 
 /**
@@ -177,6 +190,8 @@ export function mixRace(
   next.boomSide ||= prev.boomSide;
   if (sailing && !prev.recovering) {
     if (b.trimState !== prev.trim) cue("cloth-rustle");
+    // After a good flog the sail fills with a soft crack: the sound of a tack or a sheet-in coming right.
+    if (b.trimState === "drawing" && prev.luffTicks >= 30) cue("sail-fill", 0.5 + 0.5 * b.sheetLoad);
     if (!heardGybe && prev.boomSide && prev.boomSide !== next.boomSide) cue("boom-crack", 0.6 + 0.4 * b.sheetLoad);
     // Accumulate actual sheet travel. Holding the key against the stop is silent.
     next.sheetTravel = sheetDelta > 0 ? 0 : prev.sheetTravel - sheetDelta;
@@ -187,6 +202,7 @@ export function mixRace(
     if (Math.abs(b.steer - prev.steerAnchor) >= 0.39) cue("tiller-creak", 0.4 + 0.6 * speed);
     else next.steerAnchor = prev.steerAnchor;
   }
+  next.luffTicks = luff ? prev.luffTicks + (race.tick - prev.tick) : 0;
   // Integrate a wave encounter rate. A stationary hull still rocks.
   const wave = Math.sin(race.tick * 0.013 + Math.sin(race.tick * 0.027));
   next.slapPhase = prev.slapPhase + dt * (0.46 + speed * 1.65) * (1 + 0.27 * wave);
@@ -201,6 +217,10 @@ export function mixRace(
     wake: speed * 0.32 + (next.recovering ? 0.62 : 0), lap: 0.13,
     luff: 0.58 * luff, rope: 0.30 * next.ropeRun,
     creak: sailing ? 0.40 * unit((b.sheetLoad - 0.55) / 0.24) : 0,
+    // A rudder held hard over at speed drags and hums.
+    hum: sailing ? 0.22 * unit((Math.abs(b.steer) - 0.6) / 0.4) * unit((b.speed - 1.3) / 0.8) : 0,
+    // The rush of a stronger breeze, heard from upwind just before it arrives.
+    gust: sailing ? 0.3 * unit(gustComing(race) * 5) : 0,
     motor: motor && traffic ? motor.level / (1 + (traffic.distance / 30) ** 2) : 0,
   };
   const rivals = race.rivals.map((rival, i) => {

@@ -8,7 +8,8 @@ import {
 import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
-import { classifyGybe, crashGybe, gybeRuleFor, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
+import { classifyGybe, crashGybe, gybeRuleFor, lurch, LURCH, onRun, settleGybeRoll, settleLurch, type GybeSignal } from "./gybe";
+import { KEY_KICK, setStartPose } from "./helm";
 import { checkBuoy, hullImpact, rowerImpact, wreckImpact } from "./impact";
 import { rowerContact, ROWING_LANES, rowingPose, rowingVelocity } from "./rowers";
 import { difference, unit } from "./math";
@@ -39,12 +40,13 @@ export const CLUB_LAPS = 2;
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
 /** Simulation version of a race; see RaceOptions.physics. */
-export type Physics = 2 | 3 | 4 | 5;
+export type Physics = 2 | 3 | 4 | 5 | 6;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
 export type InputEvent =
-  | { tick: number; type: "down"; key: Key }
+  /** `analogue`: from a stick or the touch tiller, which ask for a rudder angle (see applyEvent). */
+  | { tick: number; type: "down"; key: Key; analogue?: boolean }
   | { tick: number; type: "up"; key: Key; analogue?: boolean }
   | { tick: number; type: "board" }
   | { tick: number; type: "assist"; assistance: Assistance };
@@ -94,7 +96,9 @@ export interface RaceOptions {
    * Version 2 adds momentum through a tack and powerboat collisions for the fleet. Version 3 also makes a wrecked
    * hull solid and has the fleet steer round it. Version 4 makes a crash gybe only one the sailor could have
    * prevented, and a short knock (src/sim/gybe.ts GybeRule). Version 5 makes the rowing quads solid so colliding
-   * with them knocks the Sabot back and makes the crew shout. Recordings replay at the version they were sailed.
+   * with them knocks the Sabot back and makes the crew shout. Version 6 starts every boat already sailing toward
+   * the line (src/sim/helm.ts), gives the helm a progressive feel and more bite when slow, keeps a little more room
+   * between hulls, and makes a crash gybe lurch. Recordings replay at the version they were sailed.
    */
   physics?: Physics;
 }
@@ -234,6 +238,15 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
       boomSide: -1, trimState: "into wind", sheetLoad: 0, drive: 0,
     });
   }
+  if ((physics ?? 0) >= 6) {
+    for (const boat of boats) {
+      // The new helm is the sailor's. Rivals keep theirs, so they round marks no faster and stay as beatable.
+      if (!boat.entry) boat.helm6 = true;
+      if (course === PROTOTYPE_COURSE || freeWind) continue;
+      setStartPose(boat, wind.from, boat.lane, boat.entry?.row);
+      boat.boomSide = Math.sign(boat.boom);
+    }
+  }
   boats[0].playerName = selected.name;
   if (freeWind) Object.assign(boats[0], { heading: wind.from + 90, phase: 1, tack: "port", speed: 1.4, sheet: sheetForWind(90) });
   const roll = normaliseTrafficRoll(trafficRoll);
@@ -289,7 +302,16 @@ export function applyEvent(state: RaceState, event: InputEvent) {
   } else if (event.type === "board") {
     if (!state.assistance) state.boat.boardRaised = !state.boat.boardRaised;
   } else if (event.type === "down") {
-    if (event.key === "c") state.boat.steer = 0;
+    const { boat } = state;
+    if (event.key === "c") {
+      if (boat.helm6) boat.centring = true;
+      else boat.steer = 0;
+    }
+    if (boat.helm6 && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      boat.keyHelm = !event.analogue;
+      // A key bites at once, so the smallest tap still moves the bow.
+      if (boat.keyHelm && Math.abs(boat.steer) < KEY_KICK) boat.steer = event.key === "ArrowRight" ? KEY_KICK : -KEY_KICK;
+    }
     state.held.add(event.key);
   } else {
     state.held.delete(event.key);
@@ -297,7 +319,10 @@ export function applyEvent(state: RaceState, event: InputEvent) {
     // Its own return to neutral is recorded separately as a centre event.
     if (!event.analogue && state.assistance &&
         (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
-        !state.held.has("ArrowLeft") && !state.held.has("ArrowRight")) state.boat.steer = 0;
+        !state.held.has("ArrowLeft") && !state.held.has("ArrowRight")) {
+      if (state.boat.helm6) state.boat.centring = true;
+      else state.boat.steer = 0;
+    }
   }
 }
 
@@ -391,14 +416,20 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   // Only legacy races need a separate drive correction for a patch:
   // about 18% faster in the strongest gust and 13% slower in the deepest lull once the speed settles.
   if (!wind.responsive && gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
+  // From physics 6 a crash gybe rolls her in a brief lurch that can be seen, and no harder.
+  const lurching = (state.physics ?? 0) >= 6;
   if (gybe) {
     boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club && !fair) : 0;
+    if (lurching && gybe === "crash-gybe") {
+      boat.gybeRoll = Math.sign(boat.boom) * LURCH;
+      lurch(boat);
+    }
     // Advice the sailor can act on: how fast she turns never decides it, the sheet (and unassisted, her weight) does.
     announce(state, gybe === "gybe" ? "Gybe!" : state.assistance
       ? "Crash gybe! Sheet in before you gybe." : "Crash gybe! Sheet in and get your weight across as the boom comes over.",
       2.4, { signal: gybe, gybeBoat: index }, index === 0);
   } else if (boat.gybeRoll) {
-    boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
+    boat.gybeRoll = lurching ? settleLurch(boat, boat.gybeRoll, dt) : settleGybeRoll(boat, boat.gybeRoll, dt);
   }
   return event;
 }
@@ -651,6 +682,32 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
       separated = true;
     }
     if (!separated) break;
+  }
+  if ((state.physics ?? 0) >= 6) cushion(state, boats);
+}
+
+/** The room, each side, that physics 6 gently keeps between hulls, for the booms and sails that reach past them. */
+const CUSHION = 0.3;
+
+/**
+ * Eases boats apart before their hulls meet, so rigs do not pass through each other in a crowded start or at a
+ * mark. A boat that has finished is sailing on out of the race: she is stepped round, never pushed.
+ */
+function cushion(state: RaceState, boats: Boat[]) {
+  for (const pair of state.encounters) {
+    const a = boats[pair.a], b = boats[pair.b];
+    if (a.wreck || b.wreck || a.recover > 0 || b.recover > 0 || a.finished && b.finished) continue;
+    const contact = capsuleContact(a, b, CUSHION);
+    if (!contact) continue;
+    const push = contact.depth * Math.min(1, 4 * TICK) / (a.finished || b.finished ? 1 : 2);
+    if (!a.finished) {
+      a.x -= contact.normal.x * push;
+      a.z -= contact.normal.z * push;
+    }
+    if (!b.finished) {
+      b.x += contact.normal.x * push;
+      b.z += contact.normal.z * push;
+    }
   }
 }
 

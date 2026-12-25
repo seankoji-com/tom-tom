@@ -6,7 +6,7 @@ Keep clear of the powerboats. A powerboat sounds its horn when a Sabot is in its
 
 If you see **MARK HIT!**, go back and round the numbered buoy again. Keep it on your right. The reminder clears when the turn counts.
 
-Build up speed before you tack. Hold the helm over as the bow crosses the wind, then centre it on the new course. If you start too slowly, the rudder has less grip and the turn takes longer.
+A tap on a steering key nudges the bow; holding it builds up to a full turn, and letting go brings the rudder back to the middle. Build up speed before you tack. Hold the helm over as the bow crosses the wind, then centre it on the new course. If you start too slowly, the rudder has less grip and the turn takes longer.
 
 The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Watch the faint arrows on the boatshed map to see which way it blows. On the water, look for dark ripples in gusts and lighter, glassy patches in lulls.
 
@@ -57,7 +57,7 @@ In races and free sailing, the boat balances automatically and adjusts the centr
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
-**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 15 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
+**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start behind the line with 15 seconds to go, already sailing across toward it. Turn left (up toward the wind) for about a second, then let go: the boat is now pointing between the yellow buoys. Turn any time in the first few seconds and you cross just after the horn. If you're over early, get the whole boat back behind the line and cross again.
 
 The last five seconds count down in big numbers, with a pip for each. When you finish, the card shows up to three skill stars, wherever you placed:
 

@@ -1,6 +1,7 @@
 // The chase camera lifts to see over a rival sitting between it and Tom Tom.
 import { describe, expect, it } from "vitest";
-import { ChaseCamera, sightLineLift } from "../src/render/camera";
+import { ChaseCamera, nearLift, sightLineLift } from "../src/render/camera";
+import { Spring } from "../src/render/spring";
 import { courseHeading, makeBoat, waitingHeading, type Boat } from "../src/sim/boat";
 
 // Tom Tom at the origin; camera 8 m behind along Three +Z (sim south).
@@ -82,5 +83,64 @@ describe("glancing round with Q and E", () => {
     view.glance("q", true);
     view.reset(boat);
     expect(settle(view, boat)).toBe(0);
+  });
+
+  it("flies the same path at 30, 60 and 144 frames a second", () => {
+    // A boat turning, speeding up, heeling and rocking, known at every instant.
+    const at = (t: number): Boat => ({
+      ...makeBoat(), x: 8 * Math.sin(t / 4), z: 8 - 8 * Math.cos(t / 4), heading: (90 - t * 14.3 + 720) % 360,
+      speed: 1 + Math.min(1.2, t / 3), steer: 0.5 * Math.sin(t), heel: 12 * Math.sin(t * 1.3), boom: Math.sin(t / 2), trimPitch: 0,
+    });
+    function fly(fps: number) {
+      const view = new ChaseCamera(16 / 9);
+      view.reset(at(0));
+      const seen: number[] = [];
+      for (let i = 1; i <= fps * 6; i++) {
+        const t = i / fps;
+        view.update(at(t), 1 / fps, [], 0, { heave: 0.08 * Math.sin(t * 2), gust: 1 + 0.2 * Math.sin(t / 2), side: 1.1 });
+        if (i % fps === 0) seen.push(...view.camera.position.toArray(), ...view.camera.quaternion.toArray(), view.camera.fov);
+      }
+      return seen;
+    }
+    const smooth = fly(144);
+    for (const fps of [30, 60]) fly(fps).forEach((value, i) => expect(Math.abs(value - smooth[i])).toBeLessThan(0.02));
+  });
+
+  it("closes on a goal without swinging past it", () => {
+    const spring = new Spring(4);
+    spring.snap(0);
+    let last = 0;
+    for (let i = 0; i < 240; i++) {
+      const x = spring.step(1, 1 / 60);
+      expect(x).toBeGreaterThanOrEqual(last - 1e-9);
+      expect(x).toBeLessThanOrEqual(1.001);
+      last = x;
+    }
+    expect(last).toBeGreaterThan(0.99);
+    spring.snap(350);
+    for (let i = 0; i < 300; i++) spring.turn(10, 1 / 60);
+    expect(spring.x).toBeCloseTo(370, 2);
+  });
+
+  it("draws in and widens as she powers up, leans with her, and holds still for reduced motion", () => {
+    const boat = { ...makeBoat(), heading: 85 };
+    function framed(speed: number, heel: number, calm: boolean) {
+      const view = new ChaseCamera(16 / 9);
+      view.reset(boat);
+      for (let i = 0; i < 600; i++) view.update({ ...boat, speed, heel }, 1 / 60, [], 0, { calm });
+      const p = view.camera.position;
+      return { fov: view.camera.fov, back: Math.hypot(p.x, p.z), up: p.y, q: view.camera.quaternion.toArray() };
+    }
+    const slow = framed(0.5, 0, false), fast = framed(2.4, 0, false);
+    expect(fast.fov).toBeGreaterThan(slow.fov + 4);
+    expect(fast.back).toBeLessThan(slow.back - 0.8);
+    expect(fast.up).toBeLessThan(slow.up - 0.3);
+    expect(framed(2.4, 20, false).q).not.toEqual(fast.q);
+    expect(framed(2.4, 20, true)).toEqual(framed(0.5, 0, true));
+  });
+
+  it("goes up over a rival that is where the camera wants to be", () => {
+    expect(nearLift(0, 8, [rivalAt(0, -8)])).toBeGreaterThan(3);
+    expect(nearLift(0, 8, [rivalAt(6, -8)])).toBe(0);
   });
 });
