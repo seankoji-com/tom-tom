@@ -2,13 +2,13 @@
 // so each tree's level of detail is fixed by where it is in the list: modelled crowns near the
 // river, a single lumpy ball in the middle distance and a 20-triangle stand-in beyond.
 import {
-  DoubleSide, MeshLambertMaterial, PlaneGeometry, SRGBColorSpace, type Texture,
+  DoubleSide, MeshLambertMaterial, SRGBColorSpace, type Texture,
   DataTexture, RedFormat, RepeatWrapping, LinearMipmapLinearFilter, LinearFilter,
   BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Quaternion, Vector3,
 } from "three";
 import type { Quality } from "../frame";
 import { lump, sceneryMaterial, sceneryShader } from "./build";
-import type { EnvironmentData } from "./data";
+import { hash, type EnvironmentData } from "./data";
 
 type Shape = "gum" | "round" | "spire" | "tier" | "palm";
 
@@ -129,39 +129,201 @@ function standIn(shape: Shape, detail: number): BufferGeometry {
   return parts.build();
 }
 
-// Two crossing vertical cuts per tree keep the silhouette intact as the boat sails past.
-// They stay fixed in world space, so the mirror sees exactly the same branches.
-function treeCards(tile: number) {
-  const plane = new PlaneGeometry(1, 1).translate(0, .49, 0);
-  const uv = plane.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    if (tile >= 4) {
-      // The narrower trees share a single row, with a wider cell for the palm.
-      const cuts = [0, .275, .496, .84, 1];
-      const left = cuts[tile - 4], right = cuts[tile - 3];
-      uv.setXY(i, left + (right - left) * (.012 + .976 * uv.getX(i)), .006 + .988 * uv.getY(i));
-      continue;
-    }
-    uv.setXY(i, (tile % 2 + .008 + .984 * uv.getX(i)) / 2,
-      (1 - Math.floor(tile / 2) + .008 + .984 * uv.getY(i)) / 2);
+// The atlas pictures: where each sits in its sheet (left, right, bottom, top), its width over its height, and a polygon
+// round its leaves in the picture's own space, so the card does not spend pixels on the empty corners.
+type Picture = { cell: [number, number, number, number]; aspect: number; hull: [number, number][] };
+const PICTURES: Picture[] = [
+  { cell: [0, .5, .5, 1], aspect: 1, hull: [[.022, .196], [.422, 0], [.995, .229], [.991, .841], [.583, 1], [0, .945]] },
+  { cell: [.5, 1, .5, 1], aspect: 1, hull: [[.038, .133], [.507, 0], [.978, .134], [1, .804], [.271, 1], [0, .592]] },
+  { cell: [0, .5, 0, .5], aspect: 1, hull: [[.015, .242], [.413, 0], [.972, .281], [.99, .979], [.166, .988], [.005, .644]] },
+  { cell: [.5, 1, 0, .5], aspect: 1, hull: [[.016, .261], [.489, 0], [.957, .207], [1, .782], [.545, .991], [0, .955]] },
+  { cell: [0, .275, 0, 1], aspect: .549, hull: [[.528, .002], [.901, .108], [1, .603], [.524, .998], [.184, .731], [.003, .139]] },
+  { cell: [.275, .496, 0, 1], aspect: .442, hull: [[.022, .271], [.487, 0], [.966, .229], [.955, .749], [.64, .993], [.143, .961]] },
+  { cell: [.496, .84, 0, 1], aspect: .689, hull: [[.011, .518], [.488, 0], [.939, .465], [.963, .745], [.657, .984], [.185, .976]] },
+  { cell: [.84, 1, 0, 1], aspect: .32, hull: [[.067, .012], [.677, .012], [.892, .26], [.608, .847], [.452, .994], [.067, .761]] },
+];
+/** How much of each picture's foot goes into the ground, as a share of its height: enough to meet the leaves, no more. */
+const SINK = [.03, .03, .04, .04, .03, .09, .02, .04];
+/** The crown alone, without its trunk: the top 65% of a broad tree's picture, used for shrubs and overhanging boughs. */
+const CROWN_FROM = .35;
+const BUSHES: Record<number, [number, number][]> = {
+  0: [[.053, 0], [.994, 0], [.991, .753], [.583, 1], [.098, .928], [0, .255]],
+  1: [[0, 0], [.986, 0], [.998, .516], [.863, .756], [.516, .902], [.052, .709]],
+};
+const BUSH_ASPECT = 1 / .65;
+/** Past this a tree is one card turned to the course: the second would only be drawn over the first. */
+const ONE_CARD = 200;
+
+/**
+ * One upright card, a unit wide and tall, standing on the origin. `bush` cuts off the trunk and marks the card, so its
+ * flat lower edge can be broken up in the shader.
+ */
+function treeCard(tile: number, bush = false, plain = false) {
+  const picture = PICTURES[tile];
+  const hull: [number, number][] = plain ? [[0, 0], [1, 0], [1, 1], [0, 1]] : bush ? BUSHES[tile] : picture.hull;
+  const [left, right, bottom, top] = picture.cell;
+  const positions: number[] = [], uvs: number[] = [], normals: number[] = [], marks: number[] = [];
+  const corner = ([u, v]: [number, number]) => {
+    const inPicture = bush ? CROWN_FROM + (1 - CROWN_FROM) * v : v;
+    positions.push(u - .5, v - .01, 0);
+    normals.push(0, 0, 1);
+    uvs.push(left + (right - left) * (.006 + .988 * u), bottom + (top - bottom) * (.006 + .988 * inPicture));
+    marks.push(bush ? 1 : 0);
+  };
+  for (let i = 1; i + 1 < hull.length; i++) {
+    corner(hull[0]);
+    corner(hull[i]);
+    corner(hull[i + 1]);
   }
-  return plane;
+  const card = new BufferGeometry();
+  card.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  card.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+  card.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+  card.setAttribute("bush", new Float32BufferAttribute(marks, 1));
+  return card;
 }
 
-function leafMaterial(atlas: Texture) {
+/**
+ * Leaves lit as one rounded crown rather than as a flat card: a sunny side and a shaded side that agree with the sun,
+ * a darker heart, light coming through the leaves at the edge, and soft edges where the frame has samples to make them.
+ */
+function leafMaterial(atlas: Texture, soft: boolean) {
+  // `soft` is high quality: tablets keep the flat leaf lighting, which costs less.
   atlas.colorSpace = SRGBColorSpace;
   atlas.anisotropy = 1;
   const material = sceneryShader(new MeshLambertMaterial({
-    map: atlas, side: DoubleSide, alphaTest: .37, alphaToCoverage: false,
+    map: atlas, side: DoubleSide, alphaTest: .37, alphaToCoverage: soft,
   }), "river-leaves", shader => {
-    // Bias both sides of the crossed planes upwards to approximate the rounded crown.
-    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `
-      #include <normal_fragment_begin>
-      normal = normalize(normal * .42 + mat3(viewMatrix) * vec3(0.,1.,0.));
+    if (!soft) {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `
+        #include <normal_fragment_begin>
+        normal = normalize(normal * .42 + mat3(viewMatrix) * vec3(0.,1.,0.));
+      `);
+      return;
+    }
+    shader.vertexShader = "attribute float bush;\nvarying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vec3 world = (instanceMatrix * vec4(position, 1.0)).xyz;
+      // The card's own left-to-right, mirrored cards included.
+      vec3 across = normalize(instanceMatrix[0].xyz);
+      vec3 toCamera = cameraPosition - world;
+      vec3 level = normalize(vec3(toCamera.x, 0.0, toCamera.z) + vec3(1e-4));
+      vec3 front = normalize(cross(across, vec3(0.0, 1.0, 0.0)));
+      // A card near edge-on fades below the alpha test anyway (below): fold it away before it costs a single pixel.
+      vec3 away = cameraPosition - instanceMatrix[3].xyz;
+      if (abs(dot(front.xz, normalize(away.xz + vec2(1e-4)))) < .32) transformed = vec3(0.0);
+      crownNormal = mat3(viewMatrix) * normalize(across * position.x * 1.9 + vec3(0.0, (position.y - .56) * 2.3, 0.0) + level * .62);
+      crownAt = vec3(position.x * 2.0, (position.y - mix(.64, .55, bush)) * 1.9, bush);
+      // How squarely the card faces the eye, so one seen edge-on can fade instead of showing as a dark sliver.
+      cardAt = vec3(position.y, abs(dot(front, level)), position.x);
+    `);
+    shader.fragmentShader = "varying vec3 crownNormal;\nvarying vec3 crownAt;\nvarying vec3 cardAt;\n" + shader.fragmentShader
+      .replace("#include <map_fragment>", `#include <map_fragment>
+      // Smaller mips average leaves with sky: keep distant crowns as full as near ones.
+      vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
+      diffuseColor.a *= 1.0 + .1 * clamp(log2(max(texels.x, texels.y)), 0.0, 4.0);
+      diffuseColor.a *= smoothstep(.25, .5, cardAt.y);
+      diffuseColor.a *= mix(1.0, smoothstep(.02, .2, cardAt.x + (diffuseColor.g - .12) * .7 + .05 * sin(cardAt.z * 37.0)), crownAt.z);
+      float trunk = smoothstep(.0, .05, diffuseColor.r - diffuseColor.g) * step(diffuseColor.b, diffuseColor.r);
+      float heart = mix(.66, 1.22, smoothstep(.15, .95, length(crownAt.xy))) * mix(.45, 1.0, smoothstep(0.0, .34, cardAt.x));
+      diffuseColor.rgb *= mix(heart, .92, trunk);
+    `)
+      .replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
+      normal = normalize(crownNormal);
+    `)
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        float edge = smoothstep(.5, 1.05, length(crownAt.xy)) * (1.0 - trunk);
+        float through = pow(max(dot(-geometryViewDir, directionalLights[0].direction), 0.0), 3.0);
+        float facing = max(dot(normal, directionalLights[0].direction), 0.0);
+        reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * vec3(1.15, 1.2, .55)
+          * (through * (.25 + .7 * edge) + edge * facing * .34) * smoothstep(.35, .9, cardAt.y) * RECIPROCAL_PI;
+      #endif
+      reflectedLight.indirectDiffuse += sceneryFill * diffuseColor.rgb * .3;
     `);
   });
   material.addEventListener("dispose", () => atlas.dispose());
   return material;
+}
+
+/** A card to stand somewhere: `gain` and `warm` tint it, and a negative width mirrors its picture. */
+interface Stand { x: number; y: number; z: number; width: number; height: number; yaw: number; gain: number; warm: number }
+
+function standCards(mesh: InstancedMesh, stands: readonly Stand[]) {
+  const matrix = new Matrix4(), position = new Vector3(), scale = new Vector3(), turn = new Quaternion();
+  const up = new Vector3(0, 1, 0), colour = new Color();
+  stands.forEach((s, i) => {
+    turn.setFromAxisAngle(up, s.yaw);
+    mesh.setMatrixAt(i, matrix.compose(position.set(s.x, s.y, -s.z), turn, scale.set(s.width, s.height, 1)));
+    mesh.setColorAt(i, colour.setRGB(s.gain * (.92 + .16 * s.warm), s.gain * (1 + .02 * s.warm), s.gain * (1.04 - .2 * s.warm)));
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.matrixAutoUpdate = false;
+  mesh.frustumCulled = false;
+}
+
+/**
+ * Shrubs and low boughs that make the bank: thickets under the gums, boughs hanging out over the water along the rock
+ * and mud shores, and garden shrubs and hedges on the river side of the near houses.
+ */
+function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Quality) {
+  const { stride } = data.manifest.sections.trees;
+  const stands: Stand[][] = [[], []];
+  // Each turns more or less to the course, where it is seen from, so none is wasted edge-on.
+  const bush = (x: number, z: number, height: number, sink: number, seed: number, gain: number, warm: number) => {
+    const tile = hash(seed, 41) < .55 ? 1 : 0;
+    stands[tile].push({
+      x, z, y: Math.max(.12, data.ground(x, z)) - sink * height, height, width: height * BUSH_ASPECT * (hash(seed, 42) < .5 ? -1 : 1),
+      yaw: Math.atan2(-x, z) + (hash(seed, 43) - .5) * 1.3, gain: gain * (.85 + .3 * hash(seed, 44)), warm,
+    });
+  };
+  const perGum = quality === "high" ? 1 : 3;
+  for (const k of gums) {
+    const o = k * stride;
+    for (let j = 0; j < perGum; j++) {
+      const a = k * 2.4 + j * (Math.PI * 2 / perGum);
+      const x = data.trees.getInt16(o, true) * .1 + 3 * Math.cos(a), z = data.trees.getInt16(o + 2, true) * .1 + 3 * Math.sin(a);
+      bush(x, z, 1.9 + 1.2 * hash(k, j), .14, k * 5 + j, .62, .35);
+    }
+  }
+  if (quality !== "high") return stands;
+  const view = data.shoreline;
+  let offset = 0;
+  for (let chain = 0; chain < data.manifest.sections.shoreline.chains; chain++) {
+    const count = view.getUint16(offset, true);
+    offset += 4;
+    for (let k = 0; k < count; k++) {
+      const o = offset + k * 8;
+      const x = view.getInt16(o, true) * .1, z = view.getInt16(o + 2, true) * .1;
+      const nx = view.getInt8(o + 4) / 127, nz = view.getInt8(o + 5) / 127, kind = view.getUint8(o + 6);
+      if ((kind !== 0 && kind !== 3) || Math.hypot(x, z) > 380) continue;
+      const seed = k + chain * 911;
+      if (hash(seed, 51) > (kind === 3 ? .4 : .2)) continue;
+      // Boughs lean out from the bank in twos and threes, some with their feet at the water.
+      const clump = 1 + Math.floor(3 * hash(seed, 52));
+      for (let j = 0; j < clump; j++) {
+        const out = -.2 + 2.6 * hash(seed + j * 131, 53), along = 3 * (hash(seed + j * 131, 54) - .5);
+        const height = (kind === 3 ? 1.5 : 1.8) + 2.6 * hash(seed + j * 131, 55) ** 2;
+        bush(x + nx * out - nz * along, z + nz * out + nx * along, height, .06, seed + j * 131, kind === 3 ? .72 : .6, kind === 3 ? .6 : .3);
+      }
+    }
+    offset += count * 8;
+  }
+  const houses = data.manifest.sections.buildings;
+  for (let k = 0; k < houses.count; k++) {
+    const o = k * houses.stride;
+    const x = data.buildings.getInt16(o, true) * .1, z = data.buildings.getInt16(o + 2, true) * .1;
+    const range = Math.hypot(x, z);
+    if (range > 280) continue;
+    const w = data.buildings.getUint8(o + 6) * .25, d = data.buildings.getUint8(o + 7) * .25;
+    const out = Math.min(w, d) / 2 + 2.2, rx = -x / range, rz = -z / range;
+    for (let j = -2; j <= 2; j++) {
+      if (hash(k, 60 + j) > .7) continue;
+      const along = j * 2.1;
+      bush(x + rx * out - rz * along, z + rz * out + rx * along, .9 + 1.1 * hash(k, 70 + j) ** 2, .1, k * 7 + j, .7, .5);
+    }
+  }
+  return stands;
 }
 
 export function createTrees(data: EnvironmentData, quality: Quality, riverStudy = false, atlas?: Texture, spires?: Texture) {
@@ -169,8 +331,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
   group.name = "trees";
   const { count, stride } = data.manifest.sections.trees;
   const view = data.trees;
-  const foliage = atlas && leafMaterial(atlas);
-  const narrow = spires && leafMaterial(spires);
+  const foliage = atlas && leafMaterial(atlas, quality === "high");
+  const narrow = spires && leafMaterial(spires, quality === "high");
   const material = sceneryMaterial({ tinted: true });
   // Mipmapped, world-anchored leaf shadows keep distant crowns from shimmering.
   const grain = new Uint8Array(128 * 128);
@@ -220,6 +382,8 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
 
   const buckets = new Map<string, number[]>();
   const scrub: number[] = [];
+  /** Waterside trees kept short and spreading, as mangroves and swamp she-oaks grow. */
+  const low = new Set<number>();
   for (let k = 0; k < count; k++) {
     const o = k * stride;
     const x = view.getInt16(o, true) * 0.1;
@@ -231,11 +395,16 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
     const species = view.getUint8(o + 6);
     const shape = KINDS[species]?.shape ?? "round";
     let key: string;
+    const native = shape === "gum" || species === 1 || species === 8;
+    const waterside = native && range < 600 && data.ground(x, z) < 1.7;
     if (narrow && (shape === "tier" || shape === "spire" || shape === "palm")) {
       key = "atlas-" + (shape === "tier" ? 4 : shape === "palm" ? 6 : species === 6 ? 7 : 5);
+    } else if (narrow && foliage && waterside && hash(k, 31) < .25) {
+      key = "atlas-5";
     } else if (foliage && (shape === "gum" || shape === "round")) {
-      if (range < 390 && shape === "gum") scrub.push(k);
-      const tile = species === 2 ? 3 : shape === "gum" ? (k % 3 ? 0 : 2) : (k % 3 ? 1 : 2);
+      if (range < (quality === "high" ? 200 : 390) && shape === "gum") scrub.push(k);
+      const tile = species === 2 ? 3 : shape === "gum" ? (k % 3 ? 0 : 2) : species === 9 || k % 3 ? 1 : 2;
+      if (waterside && hash(k, 32) < .5) low.add(k);
       key = "atlas-" + tile;
     } else if (shape === "palm") key = "palm";
     else if (range < nearRange) key = "near-" + shape;
@@ -263,36 +432,31 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
   const turn = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const colour = new Color();
-  if (foliage && scrub.length) {
-    // Low, overlapping thickets hide the open space under tall gums on the banks.
-    const perGum = riverStudy && quality === "high" ? 2 : 3;
-    const brush = new InstancedMesh(treeCards(1), foliage, scrub.length * perGum);
-    brush.name = "riverside-scrub";
-    scrub.forEach((k, i) => {
-      const o = k * stride;
-      for (let j = 0; j < perGum; j++) {
-        const a = k * 2.4 + j * (Math.PI * 2 / perGum);
-        const x = view.getInt16(o, true) * .1 + 3.2 * Math.cos(a);
-        const z = view.getInt16(o + 2, true) * .1 + 3.2 * Math.sin(a);
-        const h = 2.2 + 1.36 * Math.sin(k + 2 * j);
-        turn.setFromAxisAngle(up, a);
-        matrix.compose(position.set(x, data.ground(x, z) - .31 * h, -z), turn, scale.set(h * 2.5, h, 1));
-        brush.setMatrixAt(perGum * i + j, matrix);
-        brush.setColorAt(perGum * i + j, colour.setRGB(.45, .55, .48));
-      }
+  let brushTriangles = 0;
+  if (foliage) {
+    undergrowth(data, scrub, quality).forEach((all, tile) => {
+      const halves = quality === "high" ? [all.filter(s => s.x < 0), all.filter(s => s.x >= 0)] : [all];
+      halves.forEach((stands, half) => {
+        if (!stands.length) return;
+        const brush = new InstancedMesh(treeCard(tile, true, quality === "low"), foliage, stands.length);
+        brush.name = "riverside-scrub" + (tile || half ? `-${tile}-${half}` : "");
+        standCards(brush, stands);
+        if (halves.length > 1) {
+          brush.computeBoundingSphere();
+          brush.frustumCulled = true;
+        }
+        group.add(brush);
+        brushTriangles += stands.length * (quality === "low" ? 2 : 4);
+      });
     });
-    brush.instanceMatrix.needsUpdate = true;
-    brush.matrixAutoUpdate = false;
-    brush.frustumCulled = false;
-    group.add(brush);
   }
   let total = 0;
-  let triangles = scrub.length * (riverStudy && quality === "high" ? 4 : 6);
+  let triangles = brushTriangles;
   const cellIndex = (x: number) => (x >= 0 ? 1 : 0);
   for (const [key, members] of buckets) {
     const cards = key.startsWith("atlas-");
     const tile = Number(key.slice(-1));
-    const geometry = cards ? treeCards(tile) : geometries[key]();
+    const geometry = cards ? treeCard(tile, false, quality === "low") : geometries[key]();
     // Partition river-study foliage into east/west halves for frustum culling within the draw-call budget.
     let sectors: number[][];
     if (riverStudy && quality === "high" && cards) {
@@ -313,7 +477,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
       if (cards) {
         for (const k of sector) {
           const o = k * stride;
-          const far = riverStudy && quality === "high" && Math.hypot(view.getInt16(o, true) * 0.1, view.getInt16(o + 2, true) * 0.1) > 400;
+          const far = riverStudy && quality === "high" && Math.hypot(view.getInt16(o, true) * 0.1, view.getInt16(o + 2, true) * 0.1) > ONE_CARD;
           cardCount += far ? 1 : 2;
         }
       }
@@ -335,13 +499,28 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
         // Sunk a little so trunks on slopes do not float.
         matrix.compose(position.set(x, data.ground(x, z) - 0.5, -z), turn, scale.set(width, height, width));
         if (cards) {
+          // Each picture keeps its own proportions; size, mirroring, depth in the ground and tint set trees apart.
+          const size = height * (thinned ? 1.04 : 1) * (low.has(k) ? .5 : 1) * (tile === 5 && kind.shape !== "spire" ? .72 : 1)
+            * (.86 + .3 * hash(k, 33)) * (tile < 3 ? .9 : 1) * (quality === "low" ? .88 : 1);
+          const wide = size * PICTURES[tile].aspect * (.94 + .12 * hash(k, 34)) * (hash(k, 35) < .5 ? -1 : 1);
           // Vary the gain independently of the species to break up repeated crowns.
-          const gain = .68 + .54 * tone;
-          colour.setRGB(gain * .87, gain * .94, gain * 1.06);
-          const planes = riverStudy && quality === "high" && dist > 400 ? 1 : 2;
+          const gain = (.76 + .5 * tone) * (tile === 5 ? 1.05 : 1);
+          const warm = tile === 3 ? .4 : tile === 5 ? .7 + .3 * hash(k, 37) : hash(k, 37);
+          colour.setRGB(gain * (.84 + .24 * warm), gain * (.94 + .04 * warm), gain * (1.1 - .32 * warm));
+          // A single far card turns to face the course, where it is looked at from.
+          const planes = riverStudy && quality === "high" && dist > ONE_CARD ? 1 : 2;
+          // The narrow accents keep their pictures' proportions from the course, where a random turn would pinch them.
+          const faced = planes === 1 || (tile >= 4 && quality === "high");
+          const first = faced ? Math.atan2(-x, z) : tone * Math.PI;
+          // Stand it on the lowest ground close round the trunk, so no side of it hangs over a slope. Sunk further than
+          // that, the ground slices a straight line through the leaves.
+          const reach = Math.abs(wide) * .18, ex = Math.cos(first) * reach, ez = Math.sin(first) * reach;
+          const footing = Math.min(data.ground(x, z), data.ground(x + ex, z + ez), data.ground(x - ex, z - ez));
+          position.y = footing - .15 - size * (SINK[tile] + .03 * hash(k, 36));
           for (let i = 0; i < planes; i++) {
-            turn.setFromAxisAngle(up, tone * Math.PI + i * Math.PI / 2);
-            matrix.compose(position, turn, scale.set(width * (i ? 1.02 : 1.24), height * (i ? .91 : 1), 1));
+            turn.setFromAxisAngle(up, first + i * Math.PI / 2);
+            const lesser = i && !(tile >= 4 && quality === "high");
+            matrix.compose(position, turn, scale.set(wide * (lesser ? .7 : 1), size * (lesser ? .8 : 1), 1));
             mesh.setMatrixAt(write, matrix);
             mesh.setColorAt(write, colour);
             write++;
@@ -367,7 +546,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
       group.add(mesh);
     });
     total += members.length;
-    triangles += cards ? members.length * 4 : (members.length * geometry.attributes.position.count) / 3;
+    triangles += cards ? members.length * (quality === "low" ? 4 : 8) : (members.length * geometry.attributes.position.count) / 3;
   }
   group.userData = { trees: total, triangles };
   return group;

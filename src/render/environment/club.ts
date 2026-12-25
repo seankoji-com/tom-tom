@@ -2,10 +2,10 @@
 // Wharf next door, modelled from club photos on the mapped footprints: looking inland from the
 // river, boatshed -> angled launch area -> long rigging platform -> shallow slip -> second
 // platform -> two-storey brick clubhouse with pale grey over-water extension -> Longueville Wharf.
-import { type BufferGeometry, Matrix4, ShapeUtils, Vector2, Vector3 } from "three";
+import { type BufferGeometry, Color, Matrix4, ShapeUtils, Vector2, Vector3 } from "three";
 import { cabinLaunch, dinghy, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
-import type { EnvironmentData } from "./data";
+import { hash, type EnvironmentData } from "./data";
 
 const BRICK_DARK = 0x5c3629;
 const BRICK_TRIM = 0x4b2c22;
@@ -25,8 +25,8 @@ const DARK_TIMBER = 0x3d362e;
 const DECK = 0x8d877b;
 const GRATING = 0x4d5357;
 const GRATING_WET = 0x3d4347;
-const BOARD_SILVER = 0x9fa39e;
-const SLAT_DARK = 0x635b52;
+const BOARD_SILVER = 0x969890;
+const SLAT_DARK = 0x827d73;
 const SAFETY_YELLOW = 0xffca18;
 const SAFETY_EDGE = 0xd59d12;
 const CONCRETE = 0x8f8c84;
@@ -41,6 +41,37 @@ const FLOOR = 1.6;
 const SHED_FLOOR = 1.35;
 /** Height of the low shoreline planked launching platforms above the water. */
 const PLATFORM_Y = 0.38;
+
+/**
+ * A racked boat's sail, hanging with some shape in it: full in the middle, twisting at the head, creased along the
+ * mast, with its panel seams, battens and window. The spars it hangs on are the dinghy model's (../craft/club-fleet.ts).
+ */
+function rigSail(builder: MeshBuilder, place: Matrix4, colours: readonly number[], skiff: boolean, seed: number) {
+  const length = skiff ? 3.55 : 2.45, height = skiff ? 4.9 : 3.65, foot = 0.96, clew = length * 0.6, mastZ = -length * 0.22;
+  const ROWS = 18, COLUMNS = 8;
+  const point = (u: number, up: number) => {
+    const chord = clew * ((1 - up) ** 0.58 * 0.93 + 0.07 * (1 - up * 0.6) + (skiff ? 0.1 * (1 - up) : 0));
+    const belly = 0.2 * chord * Math.sin(Math.PI * u ** 0.7) * (1 - 0.4 * up);
+    const crease = 0.025 * Math.sin(up * 34 + u * 5 + seed) * Math.max(0, 1 - u * 2.6);
+    const twist = 0.3 * u * up * up;
+    return new Vector3(0.17 * u * (1 - up) + belly + crease + twist, foot + (height - 0.62) * up + 0.06 * u * (1 - up), mastZ + 0.03 + chord * u + 0.05 * up)
+      .applyMatrix4(place);
+  };
+  const tone = new Color();
+  for (let row = 0; row < ROWS; row++) {
+    const up = row / ROWS, next = (row + 1) / ROWS;
+    const colour = colours[Math.min(colours.length - 1, Math.floor(up * colours.length))];
+    for (let c = 0; c < COLUMNS; c++) {
+      const u = c / COLUMNS, to = (c + 1) / COLUMNS;
+      tone.setHex(colour).multiplyScalar(0.9 + 0.1 * hash(Math.floor(row / 3), 7));
+      if (row >= 2 && row < 5 && c >= 2 && c < 5) tone.setHex(colour).lerp(new Color(0x7d949c), 0.45);
+      const seam = row % 3 === 2 ? 0.16 : 0.0;
+      const mid = next - seam * (next - up);
+      builder.quad(point(u, up), point(to, up), point(to, mid), point(u, mid), tone);
+      if (seam) builder.quad(point(u, mid), point(to, mid), point(to, next), point(u, next), tone.clone().multiplyScalar(c > 4 && row % 6 === 5 ? 1.7 : 0.62));
+    }
+  }
+}
 
 export function addClub(builder: MeshBuilder, data: EnvironmentData, study = false) {
   const { club, wharf } = data.manifest;
@@ -501,20 +532,15 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // ============================================================================
   // 5. SANDSTONE BANK LEDGES & NARROW STAIRS BEHIND THE LAUNCH STRIP
   // ============================================================================
-  const shelf = (i: number, j: number) => {
-    const u = -0.6 + 1.7 * i + j * 0.45;
-    const f = frontFace + 6.2 + Math.sin(i * 2.3) * 0.45 - 0.52 * j;
-    return at(-deckSide * u, -0.45 + 0.47 * i + 0.78 * j + 0.16 * Math.sin(i + j), f);
-  };
-  for (let i = 0; i < 6; i++) {
-    for (let j = 0; j < 3; j++) {
-      const a = shelf(i, j), b = shelf(i + 1, j);
-      const c = shelf(i + 1, j + 1), dPt = shelf(i, j + 1);
-      builder.quad(a, b, c, dPt, [0x866649, 0xa5815b, 0xb99b74][j], frontNormal);
-      if (j === 2) {
-        builder.quad(c, dPt, at(-deckSide * (i * 1.7 + 0.75), dPt.y, frontFace + 2.12),
-          at(-deckSide * (i * 1.7 + 2.45), c.y, frontFace + 2.12), SANDSTONE, up);
-      }
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < 7; i++) {
+      const seed = i * 7 + j;
+      const u = -deckSide * (-0.6 + 1.62 * i + j * 0.45 + 0.4 * hash(seed, 1));
+      const f = frontFace + 6.2 - 1.05 * j + 0.5 * (hash(seed, 2) - 0.5);
+      const height = 0.38 + 0.34 * hash(seed, 3);
+      builder.box(at(u, -0.1 + 0.5 * j + 0.3 * i * (j ? 1 : 0.3) + height / 2, f),
+        new Vector3(1.2 + 0.8 * hash(seed, 4), height, 0.9 + 0.6 * hash(seed, 5)), bearing(f) + 0.5 * (hash(seed, 6) - 0.5),
+        [0x74593e, 0x94744e, 0xa88a63][(seed * 5) % 3], [0x8d7552, 0xa58c66, 0x6f6a45][(seed * 3) % 3]);
     }
   }
   // Narrow sandstone/timber stairs climbing the bank behind the launch slip.
@@ -535,8 +561,12 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
     const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2);
     builder.graft(model, place.setPosition(at(u, y, f)));
   };
-  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, sail: SailKind) =>
-    moor(dinghy(sails[sail], sail === "skiff"), u, y, f, deltaYaw);
+  const addDinghy = (u: number, f: number, y: number, deltaYaw: number, sail: SailKind) => {
+    const skiff = sail === "skiff";
+    moor(dinghy([], skiff), u, y, f, deltaYaw);
+    const place = new Matrix4().makeRotationY(bearing(f) + deltaYaw - Math.PI / 2).setPosition(at(u, y, f));
+    rigSail(builder, place, sails[sail], skiff, u + f);
+  };
 
   // 3 dinghies/skiffs on the clubhouse rigging deck
   addDinghy(deckFrom + deckSide * 2.2, deckF - 1.6, FLOOR, 0.18, "skiff");
@@ -554,14 +584,14 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, study = fal
   // 7. SAFETY RIBS (3) & WHITE CABIN LAUNCH (1) MOORED OFF THE PLATFORMS
   // ============================================================================
   const addRib = (u: number, f: number, deltaYaw: number, tubeColour: number, withConsole: boolean) =>
-    moor(supportRib(tubeColour, withConsole), u, 0, f, deltaYaw);
+    moor(supportRib(tubeColour, withConsole).scale(0.94, 0.8, 1), u, -0.04, f, deltaYaw);
 
   // Larger console RIB (navy) moored off the second shoreline platform.
   addRib(p2U0 + deckSide * 1.8, p2F0 + 3.6, 1.54, 0x1b3252, true);
   // Bright blue compact RIB moored off the long rigging platform.
-  addRib(p1U0 + deckSide * 1.7, p1F0 + 4.4, 1.52, 0x1d68b8, false);
+  addRib(p1U0 + deckSide * 1.7, p1F0 + 4.4, 1.52, 0x55646f, false);
   // Red compact RIB moored off the outer edge near the boatshed staging apron.
-  addRib(apronU0 + deckSide * 2.1, shedF0 + 6.0, 1.6, 0xb82e2a, false);
+  addRib(apronU0 + deckSide * 2.1, shedF0 + 6.0, 1.6, 0x8c3b34, false);
 
   // Occasional white cabin launch moored off the outer end of the clubhouse deck.
   const launchU = deckEnd + deckSide * 2.6;
