@@ -53,10 +53,11 @@ export function createSpray(
         vec2 across = (modelViewMatrix * vec4(flight, 0.0)).xy;
         float pace = length(across);
         // A veil of mist is as wide as it is long.
-        float stretch = particle.x > 0.2 ? 1.0 : 1.0 + min(3.2, pace * 0.014 / max(particle.x, 0.004));
+        float stretch = particle.x > 0.2 ? 1.0 : 1.0 + min(5.0, pace * 0.024 / max(particle.x, 0.004));
         vStreak = vec3(pace > 0.001 ? across / pace : vec2(1.0, 0.0), stretch);
         gl_PointSize = clamp(size * stretch, 1.0, 72.0);
-        vOpacity = particle.y * min(1.0, size) / sqrt(stretch);
+        // A drop by the lens is out of focus, and only a pale ball in front of the picture.
+        vOpacity = particle.y * min(1.0, size) / sqrt(stretch) * smoothstep(0.7, 2.6, -eye.z);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -117,7 +118,7 @@ export function createSpray(
         vz: forwardZ * fore + forwardX * across,
         age: 0,
         life: 0.24 + Math.random() * (splash ? 0.56 : 0.44),
-        size: (splash ? 0.016 : 0.007) + Math.random() ** 2 * 0.026,
+        size: (splash ? 0.012 : 0.005) + Math.random() ** 3 * (splash ? 0.022 : 0.012),
         light: 1,
       });
     }
@@ -141,7 +142,7 @@ export function createSpray(
         vz: -(out.z * away + out.x * along * 0.55),
         age: 0,
         life: 0.35 + Math.random() * 0.45,
-        size: 0.009 + Math.random() ** 3 * 0.045,
+        size: 0.006 + Math.random() ** 4 * 0.02,
         light: 0.3,
       });
     }
@@ -210,7 +211,7 @@ export function createSpray(
         const recovering = boat.recover > 0;
         if (recovering && !emitter.recovering) emit(boat, quality === "high" ? 42 : 22, true, time);
         if (!recovering && boat.time > emitter.time && !boat.finished) {
-          const speed = Math.max(0, Math.min(1, (boat.speed - 0.55) / 2.05));
+          const speed = Math.max(0, Math.min(1, (boat.speed - 1) / 1.6));
           const heel = Math.min(1, Math.abs(boat.heel) / 47);
           emitter.carry += dt * (quality === "high" ? 59 : 31) * speed ** 1.65 * (0.68 + 0.75 * heel + Math.min(1, Math.abs(boat.trimPitch ?? 0) / 8));
           const count = Math.floor(emitter.carry);

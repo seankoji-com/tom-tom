@@ -164,7 +164,7 @@ export const waterFragment = /* glsl */ `
     #endif
     // Without patches the cat's-paws are scenery; with them they mark the gusts, and are seen from further off.
     float catspaw = gustRange > 0.0
-      ? smoothstep(0.10, 0.62, gust + 0.42 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye))
+      ? smoothstep(0.12, 0.44, gust + 0.42 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye))
       : smoothstep(0.50, 0.74, patchField) * min(breeze, 1.0) * 0.6;
     float lull = smoothstep(0.08, 0.65, -gust - 0.24 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye));
     float ruffled = clamp(breeze, 0.0, 1.3) * mix(0.52, 1.30, smoothstep(0.30, 0.72, patchField)) * (1.0 - 0.68 * lull);
@@ -251,8 +251,8 @@ export const waterFragment = /* glsl */ `
         // The bow wave tumbling over itself, and the crests it sends off her shoulders and quarters, once she has way on.
         float way = smoothstep(0.08, 0.34, speed);
         float tumble = max(bump((at.x - hullBow(ship) + 0.03) / 0.30), 0.62 * smoothstep(-0.95, 0.75, at.x)) * exp(-ring * mix(10.0, 5.0, speed));
-        float breaking = smoothstep(0.12, 0.85, speed);
-        float white = max(edge, way * max(tumble * (0.35 + 0.75 * breaking), (crests.x + 0.9 * crests.y) * (0.16 + 0.62 * breaking)));
+        float breaking = smoothstep(0.10, 0.66, speed);
+        float white = max(edge, way * max(tumble * (0.42 + 0.90 * breaking), (crests.x + 0.9 * crests.y) * (0.20 + 0.78 * breaking)));
         // Water closing in behind the transom.
         float behind = -1.2 - at.x;
         float centre = 0.5 * (ship.starboard.w - ship.port.w);
@@ -280,7 +280,7 @@ export const waterFragment = /* glsl */ `
     float wake = 0.0;
     if (min(wakeUV.x, wakeUV.y) > 0.0 && max(wakeUV.x, wakeUV.y) < 1.0) {
       // wakeMap has no mipmaps; textureLod(..., 0.0) avoids implicit derivatives in the branch.
-      wake = 1.2 * textureLod(wakeMap, wakeUV, 0.0).a;
+      wake = 1.4 * textureLod(wakeMap, wakeUV, 0.0).a;
       if (distanceToEye < 40.0) {
         vec2 reach = vec2(0.22 / ${WAKE_SPAN}.0, 0.0);
         vec2 ridge = vec2(textureLod(wakeMap, wakeUV + reach.xy, 0.0).a, textureLod(wakeMap, wakeUV + reach.yx, 0.0).a) - wake;
@@ -361,9 +361,9 @@ export const waterFragment = /* glsl */ `
       colour = colour * (1.0 - scenery.a * plain) + scenery.rgb * plain;
     #endif
     // Gusts darken the water and lulls polish it, a little more than they would, so a sailor can read them.
-    colour *= 1.0 - (gustRange > 0.0 ? 0.34 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.30 * lull;
+    colour *= 1.0 - (gustRange > 0.0 ? 0.50 : 0.10) * catspaw * (0.55 + 0.9 * patchField) + 0.42 * lull;
     // Dark water in a gust is a deep blue: its faces are turned up to the top of the sky.
-    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.84, 0.94, 1.12), catspaw);
+    if (gustRange > 0.0) colour *= mix(vec3(1.0), vec3(0.76, 0.92, 1.16), catspaw);
 
     // The sun in it: how much of this patch of water leans just the right way to throw it at the eye.
     vec3 halfway = normalize(sunDirection + view);

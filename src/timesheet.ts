@@ -45,7 +45,8 @@ export function sheetRows(state: RaceState): SheetRow[] {
 const margin = (seconds: number) => `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
 /** An elapsed time as h:mm:ss. */
 export const elapsedText = (seconds: number) => {
-  const whole = Math.round(seconds);
+  // Whole seconds sailed, as the race clock and the finish card show them.
+  const whole = Math.floor(seconds);
   return `${Math.floor(whole / 3600)}:${String(Math.floor(whole / 60) % 60).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
 };
 

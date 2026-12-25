@@ -388,10 +388,12 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   // whose tablets draw dearer when a shader may throw pixels away.
   const fading = high && !options.player && !options.seeThrough;
   const lensShare = { value: 1 };
+  const solids: Material[] = [];
+  const fade = (material: Material) => lensFade(material, lensShare, (solid) => { solids.push(solid); solid.transparent = lensShare.value < 1; });
   const dress = (mesh: Mesh) => {
     mesh.renderOrder = -2;
     dimSkyLight(mesh);
-    if (fading) lensFade(mesh.material as Material, lensShare);
+    if (fading) fade(mesh.material as Material);
     for (const apply of styles) apply(mesh);
   };
   const sailor = new Sailor(kit, {
@@ -438,9 +440,9 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
   if (sunk) rudder.add(sunk);
   if (fading) {
     group.traverse((child) => {
-      if (child instanceof Mesh) lensFade(child.material as Material, lensShare);
+      if (child instanceof Mesh && child !== lid) fade(child.material as Material);
     });
-    lensFade(hullPaint, lensShare);
+    fade(hullPaint);
   }
   // The player's boat tells the rivals' sails how far off it is (see sailFocus).
   if (options.player && !options.seeThrough) {
@@ -728,7 +730,11 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       const dist = !options.player && frame.cameraDistance !== undefined ? frame.cameraDistance : 0;
       const showFine = !wrecked && dist <= 38;
       const showMid = dist <= 75;
-      if (fading) lensShare.value = frame.lens ? solidShare(frame.lens.distanceTo(group.position)) : 1;
+      if (fading) {
+        const was = lensShare.value;
+        lensShare.value = frame.lens ? solidShare(frame.lens.distanceTo(group.position)) : 1;
+        if (was < 1 !== lensShare.value < 1) for (const solid of solids) solid.transparent = lensShare.value < 1;
+      }
       if (!wrecked) {
         ropes.mesh.visible = showFine;
         extension.visible = showFine;

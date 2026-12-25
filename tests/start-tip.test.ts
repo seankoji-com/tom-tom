@@ -28,8 +28,8 @@ describe("the start tip", () => {
     expect(coachingTip(approach(50, 2, 4))).toMatch(/^Hold ← to turn/);
   });
 
-  it("still asks when she would get there late", () => {
-    expect(coachingTip(approach(12, 0.6, 2))).toMatch(/^Hold ← to turn/);
+  it("asks for only a little more when she points at the line but would get there late", () => {
+    expect(coachingTip(approach(12, 0.6, 2))).toMatch(/^Steer left a little/);
   });
 
   it("knows the line is wide enough for that to matter", () => {

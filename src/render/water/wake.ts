@@ -82,7 +82,7 @@ export function createWakeMask(quality: Quality) {
         if (age < CHURN_LIFE) {
           ctx.setTransform(scale, 0, 0, scale, x, z);
           ctx.rotate(heading);
-          ctx.globalAlpha = 0.46 * fade * (1 - age / CHURN_LIFE);
+          ctx.globalAlpha = 0.6 * fade * (1 - age / CHURN_LIFE);
           // The water her transom drags along, spreading as it settles.
           ctx.drawImage(brush, -length * 0.55, -0.17 - 0.05 * age, length * 1.1, 0.34 + 0.10 * age);
         }

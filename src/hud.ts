@@ -108,13 +108,14 @@ function startTip({ boat, countdown, assistance }: RaceState) {
   // A little past it, toward the wind, is left alone, or the sailor would zigzag chasing it.
   // A settling turn stops itself on the course, so it needs no warning.
   const soon = boat.settling ? turn : turn - boat.steer * TURN_AHEAD;
-  // Nor is one asked for in the last few seconds if she is on her way between the buoys and will be there for the horn:
-  // before that, a straighter course still gains her time.
+  // Nor is one asked for once she is on her way between the buoys and will be there for the horn. Further out she wants
+  // some time in hand, as she slows on the way, and a straighter course gains it: but a little of it, not a held key.
   const arrival = along > .2 ? gap / along : Infinity;
   const crossing = along > .2 ? coursePosition(boat).across + across * arrival : Infinity;
-  const lined = Math.abs(crossing) < startLine.halfWidth - 1 && Math.abs(turn) < 35 && countdown < 6 && arrival < countdown + 1.5;
-  if (turn > 11 && soon > 7 && !lined) return "Hold → to turn towards the yellow line.";
-  if (turn < -10 && soon < -10 && !lined) return "Hold ← to turn towards the yellow line.";
+  const between = Math.abs(crossing) < startLine.halfWidth - 1 && Math.abs(turn) < 35;
+  const lined = between && arrival < (countdown < 6 ? countdown + 1.5 : countdown - 1);
+  if (turn > 11 && soon > 7 && !lined) return between && turn < 18 ? "Steer right a little to reach the line sooner." : "Hold → to turn towards the yellow line.";
+  if (turn < -10 && soon < -10 && !lined) return between && turn > -18 ? "Steer left a little to reach the line sooner." : "Hold ← to turn towards the yellow line.";
   if (Math.abs(boat.steer) > .08) return assistance ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     if (Math.abs(crossing) > startLine.halfWidth) return crossing > 0

@@ -19,21 +19,21 @@ describe("a rival close to the lens", () => {
     expect(solidShare((SOLID_NEAR + SOLID_FAR) / 2)).toBeCloseTo(.5);
   });
 
-  it("dissolves her solid parts by her one share, and only thins her sail", () => {
-    const share = { value: .4 };
+  it("fades her by one share, sail and all, and says which parts have to be made see-through for it", () => {
+    const share = { value: .4 }, solids: unknown[] = [];
     const hull = new MeshStandardMaterial(), sail = new MeshStandardMaterial({ transparent: true });
-    lensFade(hull, share);
-    lensFade(sail, share);
-    expect(compiled(hull).uniforms.lensShare).toBe(share);
-    expect(compiled(hull).fragmentShader).toContain("discard");
-    expect(compiled(sail).fragmentShader).not.toContain("discard");
-    expect(compiled(sail).fragmentShader).toContain("gl_FragColor.a *=");
+    for (const material of [hull, sail, hull]) lensFade(material, share, solid => solids.push(solid));
+    expect(solids).toEqual([hull]);
+    for (const material of [hull, sail]) {
+      expect(compiled(material).uniforms.lensShare).toBe(share);
+      expect(compiled(material).fragmentShader).toContain("gl_FragColor.a *= lensShare");
+      expect(material.forceSinglePass || material === sail).toBe(true);
+    }
     expect(hull.customProgramCacheKey()).not.toBe(sail.customProgramCacheKey());
   });
 
   it("finds its place in three's shaders", () => {
     for (const { fragmentShader } of [{ fragmentShader: ShaderChunk.meshphysical_frag }, { fragmentShader: ShaderChunk.meshbasic_frag }]) {
-      expect(fragmentShader).toContain("#include <clipping_planes_fragment>");
       expect(fragmentShader).toContain("#include <opaque_fragment>");
     }
   });

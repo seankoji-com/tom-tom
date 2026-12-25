@@ -87,6 +87,7 @@ const EDGE = "rgba(190, 220, 255, 0.25)";
 const TEXT = "#f4f8fc";
 const MUTED = "#a9c2dc";
 const TRACK = "rgba(255, 255, 255, 0.16)";
+const WARNING = "#ffa08c";
 
 function makeRipples() {
   if (typeof document === "undefined") return null;
@@ -751,7 +752,7 @@ export class CouchView {
   private drawGauges(view: Viewport, u: number, boat: Boat) {
     const { ctx } = this;
     const pad = u * 0.9;
-    const w = u * 11.5, h = u * 7;
+    const w = u * 11.5, h = u * 8;
     const x = view.x + pad, y = view.y + view.h - pad - h;
     this.card(x, y, w, h, u);
     ctx.textAlign = "left";
@@ -761,14 +762,14 @@ export class CouchView {
     const kw = ctx.measureText(knots(boat.speed).toFixed(1)).width;
     ctx.font = `${Math.round(u * 0.85)}px ${BODY}`;
     ctx.fillText("kn", x + u * 1.1 + kw, y + u * 2.3);
-    const trim = boat.recover > 0 ? ["Capsized!", "#ff8266"] : boat.trimState === "into wind" ? ["In irons: bear away", "#ff8266"]
+    const trim = boat.recover > 0 ? ["Capsized!", WARNING] : boat.trimState === "into wind" ? ["In irons: bear away", WARNING]
       : boat.trimState === "flapping" ? ["Luffing: sheet in", "#ffc94a"] : boat.trimState === "tight" ? ["Too tight: ease", "#ffc94a"]
       : ["Sail drawing", "#7af2c4"];
     ctx.fillStyle = trim[1];
-    ctx.font = `${Math.round(u * 0.95)}px ${BODY}`;
+    ctx.font = `800 ${Math.round(u * 0.95)}px ${BODY}`;
     ctx.fillText(trim[0], x + u * 0.9, y + u * 3.6);
     // Heel bar: centre is flat, red past 25°.
-    const barX = x + u * 0.9, barW = w - u * 1.8, barY = y + u * 4.6, barH = u * 0.55;
+    const barX = x + u * 0.9, barW = w - u * 1.8, barY = y + u * 5.15, barH = u * 0.55;
     ctx.fillStyle = TRACK;
     roundRect(ctx, barX, barY, barW, barH, barH / 2);
     ctx.fill();
@@ -779,7 +780,7 @@ export class CouchView {
     ctx.fillStyle = TEXT;
     ctx.fillRect(mid - 1, barY - u * 0.15, 2, barH + u * 0.3);
     // Sheet bar: how far eased against where the wind wants it.
-    const sheetY = y + u * 5.75;
+    const sheetY = y + u * 6.95;
     ctx.fillStyle = TRACK;
     roundRect(ctx, barX, sheetY, barW, barH, barH / 2);
     ctx.fill();
@@ -789,8 +790,8 @@ export class CouchView {
     ctx.font = `${Math.round(u * 0.7)}px ${BODY}`;
     ctx.fillStyle = MUTED;
     ctx.textAlign = "right";
-    ctx.fillText("heel", barX + barW, barY - u * 0.2);
-    ctx.fillText("sheet eased", barX + barW, sheetY - u * 0.2);
+    ctx.fillText("heel", barX + barW, barY - u * 0.4);
+    ctx.fillText("sheet eased", barX + barW, sheetY - u * 0.4);
   }
 
   private drawMiniMap(frame: SceneFrame, view: Viewport, u: number, follow: number) {
