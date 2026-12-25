@@ -56,6 +56,8 @@ export const waterFragment = /* glsl */ `
   uniform vec2 floatSizes[${FLOATS}];
   // How near the eye the nearest of them is, and how far the furthest.
   uniform vec2 floatSpan;
+  // How near the eye the water the hulls stir begins, and how far off it ends.
+  uniform vec2 hullSpan;
   // The passing powerboat's hull: its length and half its width.
   uniform vec2 motorHull;
   #include <fog_pars_fragment>
@@ -225,7 +227,7 @@ export const waterFragment = /* glsl */ `
       }
     }
     #endif
-    if (distanceToEye < 62.0) {
+    if (distanceToEye > hullSpan.x && distanceToEye < hullSpan.y) {
       for (int i = 0; i < ${HULLS}; ++i) {
         vec4 state = hullStates[i];
         if (state.w <= 0.0) continue;

@@ -3,7 +3,7 @@
 // it, the fragment shader takes its slope and breaks foam along it, and ../spray.ts throws drops from its crest.
 //
 // Places are metres ahead of the middle of the boat and to starboard of her centreline.
-import { Vector4, type Camera } from "three";
+import { Vector2, Vector4, type Camera } from "three";
 import type { Boat } from "../../sim/boat";
 import { radians, unit } from "../../sim/math";
 import { section, stationAt } from "../sabot/hull";
@@ -84,7 +84,10 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
   const slots = (x: number, y: number, z: number, w: number) => Array.from({ length: HULLS }, () => new Vector4(x, y, z, w));
   const places = slots(0, 0, 0, -1), states = slots(0, 0, 0, 0), port = slots(0, 0, 0, 0), starboard = slots(0, 0, 0, 0);
   const near: { boat: Boat; away: number }[] = [];
+  const span = new Vector2();
   return {
+    /** How near the eye the water any hull stirs begins, and how far off it ends: outside that no pixel need ask. */
+    span,
     places,
     states,
     port,
@@ -96,12 +99,15 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
         if (away < FADE.end) near.push({ boat: boats[i], away });
       }
       near.sort((a, b) => a.away - b.away);
+      span.set(Infinity, 0);
       for (let i = 0; i < HULLS; i++) {
         const boat = i === 0 ? boats[0] : near[i - 1]?.boat;
         if (!boat || boat.wreck || boat.recover > 0) {
           states[i].set(0, 0, 0, 0);
           continue;
         }
+        const off = Math.hypot(boat.x - camera.position.x, -boat.z - camera.position.z, camera.position.y);
+        span.set(Math.min(span.x, off - 5.5), Math.max(span.y, off + 5.5));
         const ahead = unit(boat.heading);
         places[i].set(boat.x, -boat.z, ahead.x, -ahead.z);
         states[i].set(heightAt(boat.x, boat.z, time), Math.min(1, Math.max(0, boat.speed / FULL_SPEED)),

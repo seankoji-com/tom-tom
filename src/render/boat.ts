@@ -134,7 +134,7 @@ let studyAtlas: Texture | null = null;
 let sheetRope: Texture | null = null;
 let built = 0;
 /** Metres from the camera past which a rival's sailor is drawn in fewer triangles. */
-const FAR_SAILOR = 8.5;
+const FAR_SAILOR = 6.5;
 
 /** Coloured sailcloth is toned down a little: lit from both sides it otherwise reads paler than the roster's colour. */
 const CLOTH_IN_SUN = 0.8;

@@ -131,6 +131,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     gustMap: { value: gusts.texture },
     gustRange: { value: 0 },
     hulls: { value: [] as Vector4[] },
+    hullSpan: { value: new Vector2() },
     hullStates: { value: [] as Vector4[] },
     hullPort: { value: [] as Vector4[] },
     hullStarboard: { value: [] as Vector4[] },
@@ -279,6 +280,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   uniforms.slaps.value = slaps.patches;
   const hulls = createHullWater(heightAt);
   uniforms.hulls.value = hulls.places;
+  uniforms.hullSpan.value = hulls.span;
   uniforms.hullStates.value = hulls.states;
   uniforms.hullPort.value = hulls.port;
   uniforms.hullStarboard.value = hulls.starboard;

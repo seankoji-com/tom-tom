@@ -628,7 +628,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           const reach = Math.abs(wide) * .18, ex = Math.cos(first) * reach, ez = Math.sin(first) * reach;
           const footing = Math.min(data.ground(x, z), data.ground(x + ex, z + ez), data.ground(x - ex, z - ez));
           position.y = footing - .15 - size * (SINK[tile] + .03 * hash(k, 36));
-          if (onWater && (tile < 4 || tile === 5) && (dist < 200 || (dist < 420 && onWater(x, z)))) {
+          if (onWater && (tile < 4 || tile === 5) && (dist < 200 || (dist < 300 && onWater(x, z)))) {
             turn.setFromAxisAngle(up, tone * Math.PI * 2);
             const span = Math.abs(wide);
             close[tile === 5 ? "oak" : "broad"].push({
