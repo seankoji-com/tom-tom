@@ -54,6 +54,9 @@ export function createConfetti(canvas: HTMLCanvasElement) {
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let pieces: Piece[] = [];
   let frame = 0, previous = 0, fired = 0;
+  // An empty layer the size of the screen still costs the browser a pass over it every frame.
+  const show = (shown: boolean) => { canvas.style.visibility = shown ? "" : "hidden"; };
+  show(false);
 
   function draw(now: number) {
     frame = 0;
@@ -85,7 +88,10 @@ export function createConfetti(canvas: HTMLCanvasElement) {
       context.restore();
     }
     if (pieces.length) frame = requestAnimationFrame(draw);
-    else context.clearRect(0, 0, width, height);
+    else {
+      context.clearRect(0, 0, width, height);
+      show(false);
+    }
   }
 
   return {
@@ -97,6 +103,7 @@ export function createConfetti(canvas: HTMLCanvasElement) {
       canvas.height = Math.round(canvas.clientHeight * ratio);
       pieces.push(...confettiBurst(canvas.clientWidth, canvas.clientHeight, amount));
       fired++;
+      show(true);
       if (!frame) {
         previous = performance.now();
         frame = requestAnimationFrame(draw);
@@ -108,6 +115,7 @@ export function createConfetti(canvas: HTMLCanvasElement) {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       context?.clearRect(0, 0, canvas.width, canvas.height);
+      show(false);
     },
     /** For the browser checks: pieces in the air now, and bursts fired since the page loaded. */
     status: () => ({ pieces: pieces.length, bursts: fired }),

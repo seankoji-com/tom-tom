@@ -108,12 +108,14 @@ function startTip({ boat, countdown, assistance }: RaceState) {
   // A little past it, toward the wind, is left alone, or the sailor would zigzag chasing it.
   // A settling turn stops itself on the course, so it needs no warning.
   const soon = boat.settling ? turn : turn - boat.steer * TURN_AHEAD;
-  if (turn > 11 && soon > 7) return "Hold → to turn towards the yellow line.";
-  if (turn < -10 && soon < -10) return "Hold ← to turn towards the yellow line.";
+  // Nor is one asked for while she is already on her way between the buoys, a little off the course or not.
+  const crossing = along > .2 ? coursePosition(boat).across + across * gap / along : Infinity;
+  const lined = Math.abs(crossing) < startLine.halfWidth - 1 && Math.abs(turn) < 35;
+  if (turn > 11 && soon > 7 && !lined) return "Hold → to turn towards the yellow line.";
+  if (turn < -10 && soon < -10 && !lined) return "Hold ← to turn towards the yellow line.";
   if (Math.abs(boat.steer) > .08) return assistance ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     const arrival = gap / along;
-    const crossing = coursePosition(boat).across + across * arrival;
     if (Math.abs(crossing) > startLine.halfWidth) return crossing > 0
       ? "Steer left to get between the buoys." : "Steer right to get between the buoys.";
     if (arrival < countdown - .6) return assistance === "fun" ? "Too soon! Turn along the line." : "Too soon! Ease the sail to slow down.";

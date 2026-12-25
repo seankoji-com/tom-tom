@@ -39,6 +39,8 @@ const COCKPIT = /* glsl */ `
     float open_ = 1.0;
     for (int i = 0; i < 6; i += 3) {
       vec4 hips = contacts[i];
+      // Most boats have one sailor.
+      if (hips.w < .001) continue;
       open_ *= under(p, vec4(hips.xyz, hips.w * .95), .6);
       for (int k = 1; k < 3; k++) {
         vec4 foot = contacts[i + k];

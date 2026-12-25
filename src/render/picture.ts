@@ -6,6 +6,7 @@ import {
   type Camera, type Material, type Object3D, type Scene, type Texture, type WebGLRenderer,
 } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { filmGLSL, filmTable } from "./film-table";
 
 /** Halvings of the picture the glow is gathered over: the first is a quarter of its width and height. */
 const GLOWS = 4;
@@ -72,13 +73,7 @@ const developFragment = /* glsl */ `
   uniform float sharpness;
   varying vec2 vUv;
 
-  vec3 filmic(vec3 light) {
-    light *= exposure / 0.6;
-    light = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * light;
-    light = (light * (light + 0.0245786) - 0.000090537) / (light * (0.983729 * light + 0.4329510) + 0.238081);
-    light = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * light;
-    return clamp(light, 0.0, 1.0);
-  }
+  ${filmGLSL}
   // Brightness as the eye takes it, for comparing neighbours: a glint must not outweigh everything about it.
   vec3 ease(vec3 light) { return light / (1.0 + max(light.r, max(light.g, light.b))); }
   vec3 unease(vec3 light) { return light / max(1.0 - max(light.r, max(light.g, light.b)), 0.02); }
@@ -116,19 +111,23 @@ const developFragment = /* glsl */ `
     colour += glowing * texture2D(glow, vUv).rgb;
     vec2 corner = vUv - 0.5;
     colour *= 1.0 - 0.34 * smoothstep(0.12, 0.62, dot(corner, corner));
-    colour = filmic(colour);
-    // The grade: shadows lean to the river's blue-green and highlights to the sun, with a little more depth between.
-    float grey = dot(colour, vec3(0.2126, 0.7152, 0.0722));
-    colour = mix(vec3(grey), colour, 1.06);
-    colour *= mix(vec3(0.965, 1.0, 1.03), vec3(1.018, 1.0, 0.972), smoothstep(0.04, 0.55, grey));
-    colour = clamp(colour, 0.0, 1.0);
-    gl_FragColor = vec4(colour, 1.0);
-    #include <colorspace_fragment>
+    // Film, grade and the screen's own scale, all from one table.
+    gl_FragColor = vec4(onFilm(max(colour * exposure, 0.0)), 1.0);
     // Half a step of noise hides the bands in a clear sky.
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     gl_FragColor.rgb += (grain - 0.5) / 255.0;
   }
 `;
+
+/**
+ * The canvas's own context when the picture is put on it finished: nothing but colour, and none of the page showing
+ * through, so the browser need not mix the two every frame. three always asks for a see-through one.
+ */
+export function solidContext(canvas: HTMLCanvasElement) {
+  return canvas.getContext("webgl2", {
+    alpha: false, depth: false, stencil: false, antialias: false, powerPreference: "high-performance",
+  }) as WebGL2RenderingContext | null;
+}
 
 /** Whether the browser can draw to open-ended colour. Asked before the game's own canvas is set up. */
 export function canDevelop() {
@@ -153,7 +152,9 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
   const none = { value: null as Texture | null };
   const shrink = pass(shrinkFragment, { source: { ...none }, texel: { value: new Vector2() }, first: { value: true } });
   const widen = pass(spreadFragment, { source: { ...none }, wider: { ...none }, texel: { value: new Vector2() } });
+  const table = filmTable();
   const develop = pass(developFragment, {
+    film: { value: table },
     scene: { value: target.texture }, glow: { value: spread[0].texture }, size: { value: new Vector2(1, 1) },
     exposure: { value: 1 }, glowing: { value: 0.16 }, sharpness: { value: 0.32 },
   });
@@ -220,7 +221,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
     },
     dispose() {
       for (const each of [target, ...shrunk, ...spread]) each.dispose();
-      for (const each of [shrink, widen, develop]) each.dispose();
+      for (const each of [shrink, widen, develop, table]) each.dispose();
       quad.dispose();
     },
   };

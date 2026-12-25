@@ -28,7 +28,7 @@ import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
-import { toWorld, type Quality } from "./render/frame";
+import { boatsNearestFirst, toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel, type SailorLook } from "./render/sabot/sailor";
 import { Glide } from "./render/glide";
@@ -45,7 +45,7 @@ import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
-import { canDevelop, createPicture } from "./render/picture";
+import { canDevelop, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, CLUB_RIVALS, createRace, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
@@ -121,8 +121,9 @@ const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping. There it is
 // the picture's own target that has it (./render/picture.ts), and the canvas only takes the finished frame.
 const developing = quality === "high" && canDevelop();
+const solid = developing ? solidContext(canvas) : null;
 const renderer = new WebGLRenderer({
-  canvas, antialias: quality === "high" && !developing, powerPreference: "high-performance", stencil: !developing, depth: !developing,
+  canvas, ...solid && { context: solid }, antialias: quality === "high" && !developing, powerPreference: "high-performance", stencil: !developing, depth: !developing,
 });
 const scaler = new ResolutionScaler({
   quality,
@@ -130,6 +131,7 @@ const scaler = new ResolutionScaler({
   enabled: !debugCam && !params.has("fixedDpr"),
 });
 configureRenderer(renderer, quality, scaler.pixelRatio);
+renderer.setOpaqueSort(boatsNearestFirst);
 // Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
