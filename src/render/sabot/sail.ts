@@ -1,6 +1,7 @@
 // Sail cloth: a deforming grid that fills to leeward, twists, luffs and flogs,
 // plus the red and green telltales. All positions are in the boom pivot's frame
 // (+Z along the boom from the mast, +Y up), so the sail swings with the boom.
+import { asShown } from "../picture";
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   Sphere, Vector3, type Texture,
@@ -214,7 +215,7 @@ export class Sail {
       tellGeometry.setAttribute("color", new BufferAttribute(colour, 3));
       tellGeometry.setIndex(tellIndex);
       tellGeometry.boundingSphere = this.geometry.boundingSphere;
-      this.telltaleMesh = new Mesh(tellGeometry, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false }));
+      this.telltaleMesh = new Mesh(tellGeometry, asShown(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })));
     }
   }
 

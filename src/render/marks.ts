@@ -10,6 +10,7 @@ import { dimSkyLight } from "./sabot/skylight";
 import { courseHeading, coursePoint, startLine, type RaceLine } from "../sim/boat";
 import { clothNormals } from "./cloth-normals";
 import { toWorld, yawFor } from "./frame";
+import { asShown } from "./picture";
 
 /** A low ribbon between the pins. Depth testing keeps it behind passing hulls. */
 export function raceLine(finish: boolean) {
@@ -32,7 +33,7 @@ export function raceLine(finish: boolean) {
   map.wrapS = RepeatWrapping;
   map.repeat.x = 16;
   const mesh = new Mesh(new PlaneGeometry(startLine.halfWidth * 2, 0.44),
-    new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false }));
+    asShown(new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide })));
   placeRaceLine(mesh, { centre: coursePoint(startLine.along), heading: courseHeading, halfWidth: startLine.halfWidth });
   mesh.visible = false;
   return mesh;

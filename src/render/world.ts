@@ -12,6 +12,7 @@ import { createEnvironment, type Environment } from "./environment";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
 import { FINISH_FLAG, startBuoy, turningMark } from "./marks";
+import { lightFor } from "./picture";
 
 export interface World {
   scene: Scene;
@@ -39,7 +40,7 @@ export function configureRenderer(renderer: WebGLRenderer, quality: Quality, pix
   renderer.setPixelRatio(pixelRatio ?? Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1));
 }
 
-export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon", riverStudy = false): World {
+export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon", riverStudy = false, developed = false): World {
   const lighting = lightingFor(time);
   if (riverStudy && time === "afternoon") {
     lighting.hazeDensity = 0.00091;
@@ -51,6 +52,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   scene.background = new Color(lighting.haze);
   // Aerial perspective: the far bank stays crisp, the hills behind it step back into haze.
   scene.fog = new FogExp2(lighting.haze, lighting.hazeDensity);
+  // The haze is chosen as it looks on the screen. Drawn in open-ended light, it has to be as bright as looks that way.
+  if (developed) lightFor(scene.fog.color, lighting.exposure, scene.fog.color);
 
   const sky = new Sky();
   sky.scale.setScalar(4000);

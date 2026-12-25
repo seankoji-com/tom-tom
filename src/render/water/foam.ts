@@ -1,4 +1,4 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping } from "three";
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGFormat } from "three";
 
 const SIZE = 256;
 
@@ -31,8 +31,26 @@ export function foamField(size = SIZE) {
   return Uint8Array.from(field, (value) => (below[bin(value)] * 255) / field.length);
 }
 
+/** How many times the fine bubbles repeat across the foam's tile. */
+const FINE = 3;
+
+/** R is the foam with fine bubbles worked into it, G the fine bubbles alone, so that the water needs to look only once. */
 export function createFoamTexture() {
-  const texture = new DataTexture(foamField(), SIZE, SIZE, RedFormat);
+  const field = foamField(), size = 2 * SIZE, data = new Uint8Array(size * size * 2);
+  const at = (x: number, y: number) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), tx = x - x0, ty = y - y0;
+    const texel = (i: number, j: number) => field[((y0 + j) & (SIZE - 1)) * SIZE + ((x0 + i) & (SIZE - 1))];
+    return (texel(0, 0) * (1 - tx) + texel(1, 0) * tx) * (1 - ty) + (texel(0, 1) * (1 - tx) + texel(1, 1) * tx) * ty;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Turned on their side, so the two never line up.
+      const fine = at((y * FINE) / 2 + 95, (x * FINE) / 2 + 95);
+      data[2 * (y * size + x)] = Math.round(0.64 * at(x / 2, y / 2) + 0.36 * fine);
+      data[2 * (y * size + x) + 1] = Math.round(fine);
+    }
+  }
+  const texture = new DataTexture(data, size, size, RGFormat);
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.magFilter = LinearFilter;

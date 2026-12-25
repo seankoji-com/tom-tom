@@ -3,6 +3,7 @@ import {
 } from "three";
 import { GUST_RANGE, patchState, patchSum, type PatchState } from "../sim/gusts";
 import { windToward } from "./frame";
+import { asShown } from "./picture";
 import type { WaterFrame } from "./water";
 
 /** How many arrows drift over the water at once. */
@@ -15,8 +16,8 @@ const ARROW_HEIGHT = 0.22;
 /** Two fine strands curl independently behind a steady open tip. The instance colour
  * carries opacity and phase so each wisp moves differently in one draw call. */
 export function createWindArrows(scene: Scene) {
-  const material = new ShaderMaterial({
-    transparent: true, depthWrite: false, toneMapped: false,
+  const material = asShown(new ShaderMaterial({
+    transparent: true, depthWrite: false,
     vertexShader: /* glsl */ `
       varying vec2 point;
       varying vec2 wisp;
@@ -49,7 +50,7 @@ export function createWindArrows(scene: Scene) {
         #include <colorspace_fragment>
       }
     `,
-  });
+  }));
   const mesh = new InstancedMesh(new PlaneGeometry(1, 0.5), material, WIND_ARROWS);
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;

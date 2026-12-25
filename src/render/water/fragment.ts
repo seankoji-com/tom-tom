@@ -170,19 +170,23 @@ export const waterFragment = /* glsl */ `
 
     // Ripples in three sizes, each running its own way at its own pace, so they pass through one another as real ones do.
     vec2 stepX = dFdx(p), stepY = dFdy(p);
-    vec2 rippled = ripples(p + 7.3, normalize(wind + 0.95 * crosswind), 7.9, 0.95) * mix(0.070, 0.088, smoothstep(12.0, 60.0, distanceToEye));
+    vec2 rippled = ripples(p + 7.3, normalize(wind + 0.95 * crosswind), 7.9, 0.95) * mix(0.050, 0.080, smoothstep(12.0, 60.0, distanceToEye));
     #ifdef HIGH_QUALITY
       // The longest take over from the mesh's waves where those fade out.
       rippled += ripples(p - 3.1, normalize(wind - 1.1 * crosswind), 33.0, 1.7) * mix(0.022, 0.066, smoothstep(12.0, 38.0, distanceToEye));
     #endif
     // The short ones, until they are too small to tell apart, and the smallest, that crinkle the waves beside the boat.
     if (distanceToEye < 95.0) {
-      rippled += ripplesNear(p, stepX, stepY, normalize(wind - 0.55 * crosswind), 2.9, 0.52) * 0.080 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
+      rippled += ripplesNear(p, stepX, stepY, normalize(wind - 0.55 * crosswind), 2.9, 0.52) * 0.086 * (1.0 - smoothstep(60.0, 95.0, distanceToEye));
       #ifdef HIGH_QUALITY
-        if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - 0.8 * crosswind), 1.13, 0.31) * 0.064 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
+        if (distanceToEye < 28.0) rippled += ripplesNear(p + 1.7, stepX, stepY, normalize(wind - 0.8 * crosswind), 1.13, 0.31) * 0.088 * (1.0 - smoothstep(10.0, 28.0, distanceToEye));
       #endif
     }
-    vec2 wash = motor.z != 0.0 || motor.w != 0.0 ? motorWash(p) : vec2(0.0);
+    #ifdef MOTOR
+      vec2 wash = motorWash(p);
+    #else
+      const vec2 wash = vec2(0.0);
+    #endif
     // The ridges of a powerboat's wash are as rippled as the rest, and more so along their tops.
     vec2 microSlope = rippled * (ruffled + 0.55 * wash.x);
     // Ripples smaller than a pixel still tilt the water, every way at once. This is how steep the ones that can't be
@@ -316,7 +320,7 @@ export const waterFragment = /* glsl */ `
       // Close to, where every ripple is drawn, one look is enough.
       if (rough > 0.045 && distanceToEye < 80.0) {
         vec2 further = toward * rough * mix(0.62, 0.26, steady);
-        scenery = 0.5 * scenery + 0.5 * sceneAlong(p, bounce(view, flatter + (rippled.x > 0.0 ? further : -further)), reach, pictureLod);
+        scenery = 0.5 * scenery + 0.5 * sceneAlong(p, bounce(view, flatter + further * clamp(rippled.x * 14.0, -1.0, 1.0)), reach, pictureLod);
       }
     #endif
 
@@ -393,7 +397,8 @@ export const waterFragment = /* glsl */ `
       shoreLap = (1.0 - smoothstep(0.25, 2.3 + edge, offshore)) * smoothstep(0.0, 0.3 + 0.35 * edge, offshore) * (0.35 + 0.65 * waveLap) * (0.45 + 0.55 * detail.b)
         * (1.0 - smoothstep(150.0, 340.0, distanceToEye)) * 0.66;
     }
-    if (motor.z != 0.0 || motor.w != 0.0) {
+    #ifdef MOTOR
+    {
       vec2 delta = p - motor.xy;
       // The first ridges break as they leave her, and only their tops are white further off.
       if (wash.x + wash.y > 0.0) {
@@ -412,6 +417,7 @@ export const waterFragment = /* glsl */ `
         churn = max(churn, 1.15 * (1.0 - smoothstep(0.35 * thrown, thrown, beside)) * (1.0 - smoothstep(motorHull.x, motorHull.x + 0.5, along)));
       }
     }
+    #endif
     // The foam's lace lies on the water and is left behind with it. Bubbles below it lighten the water.
     float amount = max(max(cap, burst), max(wake, churn));
     float white = 0.0;
@@ -421,8 +427,9 @@ export const waterFragment = /* glsl */ `
       // Far off the lace averages out to nothing in particular: look at bigger rafts of it instead.
       float raft = smoothstep(10.0, 24.0, distanceToEye);
       if (raft < 1.0) {
-        bubbles = textureGrad(foamMap, foamUv.yx * 3.3 + 0.37, foamDx.yx * 3.3, foamDy.yx * 3.3).r;
-        froth = mix(textureGrad(foamMap, foamUv, foamDx, foamDy).r, bubbles, 0.36);
+        vec2 foam = textureGrad(foamMap, foamUv, foamDx, foamDy).rg;
+        froth = foam.r;
+        bubbles = foam.g;
       }
       if (raft > 0.0) {
         froth = mix(froth, textureGrad(foamMap, foamUv * 0.21, foamDx * 0.21, foamDy * 0.21).r, raft);

@@ -193,7 +193,9 @@ export const waveVertex = /* glsl */ `
     vec3 along = vec3(tangent[1].x, slope.y, tangent[1].y);
     vWaterNormal = cross(along, across);
     vWaterPosition = vec3(point.x + displacement.x, height, point.y + displacement.y);
-    vWaterPosition.y += 0.22 * motorWash(vWaterPosition.xz).x;
+    #ifdef MOTOR
+      vWaterPosition.y += 0.22 * motorWash(vWaterPosition.xz).x;
+    #endif
     // Like the waves, a hull's own fade out before the mesh is too coarse to hold their shape. Their slope and foam,
     // drawn by the fragment shader, carry on without them.
     vHullLift = 0.0;

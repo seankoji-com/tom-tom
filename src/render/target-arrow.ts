@@ -2,6 +2,7 @@
 import { BackSide, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, type Camera, type Scene } from "three";
 import { courseMark, finishLine, lineCentre, markPoint, type Boat } from "../sim/boat";
 import { toWorld } from "./frame";
+import { asShown } from "./picture";
 
 /** Height of the arrow's tip above the water, metres, before it grows with distance. */
 const TIP = 2.6;
@@ -17,10 +18,10 @@ export function createTargetArrow(scene: Scene) {
   const group = new Group();
   group.name = "target-arrow";
   // A bright chevron with a dark rim behind it, so it reads against sky, water and hills alike.
-  const bright = new MeshBasicMaterial({ color: 0x8dffcf, toneMapped: false });
+  const bright = asShown(new MeshBasicMaterial({ color: 0x8dffcf }));
   // The rim is drawn from its back faces only: behind the bright arrow wherever they overlap, it shows as an
   // outline round the edge (an inverted-hull outline).
-  const rim = new MeshBasicMaterial({ color: 0x063b48, toneMapped: false, side: BackSide });
+  const rim = asShown(new MeshBasicMaterial({ color: 0x063b48, side: BackSide }));
   const head = new ConeGeometry(0.62, 1.05, 4).rotateX(Math.PI).translate(0, 0.525, 0);
   const shaft = new CylinderGeometry(0.22, 0.22, 1.1, 4).translate(0, 1.6, 0);
   for (const [material, grow] of [[rim, 1.2], [bright, 1]] as const) {

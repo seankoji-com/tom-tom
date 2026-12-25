@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Quaternion, Vector3, WebGLRenderer, type Object3D, type Scene } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -45,6 +45,7 @@ import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
+import { canDevelop, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, CLUB_RIVALS, createRace, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
@@ -58,6 +59,9 @@ import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/ser
 import { adaptForNativeApp } from "./native-app";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
+
+/** Share of the screen's width and height the scene is drawn at on high quality, before it is sharpened up to size. */
+const DRAWN = 0.8;
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -114,9 +118,11 @@ showDock(docked);
 const riverStudy = params.get("river") !== "off";
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
-// Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping.
+// Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping. There it is
+// the picture's own target that has it (./render/picture.ts), and the canvas only takes the finished frame.
+const developing = quality === "high" && canDevelop();
 const renderer = new WebGLRenderer({
-  canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
+  canvas, antialias: quality === "high" && !developing, powerPreference: "high-performance", stencil: !developing, depth: !developing,
 });
 const scaler = new ResolutionScaler({
   quality,
@@ -124,7 +130,10 @@ const scaler = new ResolutionScaler({
   enabled: !debugCam && !params.has("fixedDpr"),
 });
 configureRenderer(renderer, quality, scaler.pixelRatio);
-const world = createWorld(renderer, quality, timeOfDay, riverStudy);
+const picture = developing ? createPicture(renderer, scaler.pixelRatio * DRAWN) : null;
+/** Pixels drawn for each CSS pixel. */
+const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
+const world = createWorld(renderer, quality, timeOfDay, riverStudy, !!picture);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
 startRibbon.userData.noReflect = true;
 finishRibbon.userData.noReflect = true;
@@ -138,12 +147,14 @@ const water = createWater(world.scene, quality, {
   horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy,
 });
 // A powerboat's shaders are compiled as she is built, or the race would stop for them when she first came past.
+const compile = (object: Object3D, scene?: Scene): Promise<unknown> =>
+  picture ? picture.compile(object, chase.camera, scene) : renderer.compileAsync(object, chase.camera, scene);
 const traffic = createTraffic(world.scene, (boat) => {
   water.invalidateReflectCache();
-  if (typeof renderer.compileAsync === "function") void renderer.compileAsync(boat, chase.camera, world.scene).catch(() => {});
+  void compile(boat, world.scene).catch(() => {});
 });
 const targetArrow = createTargetArrow(world.scene);
-const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
+const spray = createSpray(world.scene, quality, water.heightAt, drawnRatio);
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
 /** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */
@@ -188,9 +199,7 @@ if (qualityButton) {
 }
 
 function precompileScene() {
-  if (typeof renderer.compileAsync === "function") {
-    void renderer.compileAsync(world.scene, chase.camera).catch(() => {});
-  }
+  void compile(world.scene).catch(() => {});
 }
 
 // The river banks load a moment after start-up; the water then learns where they are.
@@ -735,7 +744,8 @@ if (telemetryEnabled) {
 
 function drawScene() {
   water.reflect(renderer, chase.camera);
-  renderer.render(world.scene, chase.camera);
+  if (picture) picture.draw(world.scene, chase.camera);
+  else renderer.render(world.scene, chase.camera);
 }
 
 function frame(now: number) {
@@ -777,8 +787,11 @@ function frame(now: number) {
     const nextRatio = scaler.sample(rawDtMs);
     if (nextRatio !== null) {
       dprStepped = true;
-      renderer.setPixelRatio(nextRatio);
-      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+      if (picture) picture.setRatio(nextRatio * DRAWN);
+      else {
+        renderer.setPixelRatio(nextRatio);
+        renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+      }
     }
   }
   elapsed += dt;
@@ -1104,7 +1117,7 @@ function frame(now: number) {
       gpuMs: gpuTimer?.takeLast() ?? null,
       shadowUpdated,
       hudSynced,
-      dpr: renderer.getPixelRatio(),
+      dpr: drawnRatio(),
       dprStepped,
       calls: renderer.info.render.calls,
       tris: renderer.info.render.triangles,
@@ -1301,7 +1314,7 @@ const rodFrom = new Vector3();
 const rodTo = new Vector3();
 window.__tomtom = {
   quality,
-  pixelRatio: () => renderer.getPixelRatio(),
+  pixelRatio: drawnRatio,
   state: displayedRace,
   drawn: () => ({ ...drawnAt }),
   cameraHeading: () => chase.heading,

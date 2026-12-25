@@ -148,9 +148,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const patches: PatchState[] = [];
   let lastTime = 0;
   let waveFrom = NaN;
-  const material = new ShaderMaterial({
+  const surface = (motor: boolean) => new ShaderMaterial({
     uniforms,
-    defines,
+    defines: motor ? { ...defines, MOTOR: 1 } : defines,
     lights: quality === "high",
     // Haze follows the scene's fog, so the water recedes with the hills behind it.
     fog: scene.fog !== null,
@@ -164,7 +164,14 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     stencilZFail: KeepStencilOp,
     stencilZPass: KeepStencilOp,
   });
-  const mesh = new Mesh(geometry, material);
+  // One shader for the quiet river and another for the few seconds a powerboat's wash is on it, which costs a good deal
+  // more to work out. Both are in the scene from the start, so both are compiled before the race.
+  const quiet = new Mesh(geometry, surface(false)), washed = new Mesh(geometry, surface(true));
+  const sheets = [quiet, washed];
+  const show = (shown: boolean) => {
+    quiet.visible = shown && !pass;
+    washed.visible = shown && !!pass;
+  };
   // Only borrow the mirror's clipped camera pass. The displaced grid draws the result.
   // Skipping non-reflective details (42 skinned sailors, ropes, cockpit lids, particles, distant rivals)
   // cuts reflection draw calls in half, allowing sharper 640×360 planar river reflections for less CPU time.
@@ -182,7 +189,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     cachedSkip.length = 0;
     cachedRivals.length = 0;
     renderScene.traverse((obj) => {
-      if (obj === mesh) return;
+      if (obj === quiet || obj === washed) return;
       if (REFLECT_SKIP.has(obj.name) || obj.userData.noReflect) {
         cachedSkip.push(obj);
       } else if (typeof obj.userData.rivalReflectDist === "number") {
@@ -201,9 +208,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     picture.minFilter = LinearMipmapLinearFilter;
     // A ripple at the edge of the screen can reflect what is just past it: near enough the same as what is just inside.
     picture.wrapS = picture.wrapT = MirroredRepeatWrapping;
-    material.defines.RIVER_MIRROR = 1;
-    material.uniforms.riverMap = { value: picture };
-    material.uniforms.riverMatrix = (mirror.material as ShaderMaterial).uniforms.textureMatrix;
+    for (const { material } of sheets) material.defines.RIVER_MIRROR = 1;
+    Object.assign(uniforms, { riverMap: { value: picture }, riverMatrix: (mirror.material as ShaderMaterial).uniforms.textureMatrix });
   }
   // Redraw the mirror every frame. A mirror kept for a few frames is seen from where the camera was, so the
   // reflections jump each time it catches up, several times a second while the boat moves.
@@ -233,7 +239,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
           obj.visible = false;
         }
       }
-      mesh.visible = false;
+      show(false);
       // The shadows are the picture's to draw, with everything hidden from the mirror casting one.
       const shadowsDue = renderer.shadowMap.needsUpdate;
       renderer.shadowMap.needsUpdate = false;
@@ -251,7 +257,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         renderer.shadowMap.needsUpdate = shadowsDue;
         scene.background = background;
         if (sky) renderer.setClearColor(clearColour, clearAlpha);
-        mesh.visible = true;
+        show(true);
         for (let i = 0; i < hiddenScratch.length; i++) hiddenScratch[i].visible = true;
         hiddenScratch.length = 0;
       }
@@ -268,9 +274,12 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   uniforms.hullStates.value = hulls.states;
   uniforms.hullPort.value = hulls.port;
   uniforms.hullStarboard.value = hulls.starboard;
-  mesh.receiveShadow = quality === "high";
-  mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
-  scene.add(mesh);
+  for (const mesh of sheets) {
+    mesh.receiveShadow = quality === "high";
+    mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
+    scene.add(mesh);
+  }
+  show(true);
   return {
     update(frame) {
       const { time, camera, wind } = frame;
@@ -281,6 +290,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
         uniforms.motor.value.set(pass.x - f.x * pass.stern, -pass.z + f.z * pass.stern, f.x, -f.z);
         uniforms.motorHull.value.set(2 * pass.stern, passBeam(pass));
       } else uniforms.motor.value.set(0, 0, 0, 0);
+      show(true);
       uniforms.windStrength.value = Math.min(1.15, Math.max(0, wind.speed / 9));
       const passed = time - lastTime;
       if (passed > 0 && passed < 1) uniforms.drift.value += passed * uniforms.windStrength.value;
@@ -340,10 +350,10 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       reflectDirty = true;
     },
     dispose() {
-      scene.remove(mesh);
+      scene.remove(...sheets);
       mirror?.dispose();
       geometry.dispose();
-      material.dispose();
+      for (const { material } of sheets) material.dispose();
       ripple.dispose();
       foam.dispose();
       shore.dispose();
