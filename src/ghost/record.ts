@@ -38,7 +38,7 @@ export function loadBest(storage?: Store, key = KEY): BestRace | null {
     return { assistance: ["fun", "club", "expert"].includes(r.assistance) ? r.assistance : undefined,
       finishTime: r.finishTime, events: r.events, player: typeof r.player === "string" ? r.player : undefined,
       buoyContacts: r.buoyContacts === true || undefined,
-      wrecks: r.wrecks === true || undefined, physics: r.physics === 2 || r.physics === 3 || r.physics === 4 || r.physics === 5 ? r.physics : undefined,
+      wrecks: r.wrecks === true || undefined, physics: r.physics === 2 || r.physics === 3 || r.physics === 4 || r.physics === 5 || r.physics === 6 ? r.physics : undefined,
       trafficRoll: normaliseTrafficRoll(r.trafficRoll),
       riverCat: typeof r.riverCat === "boolean" ? r.riverCat : undefined };
   } catch { return null; }

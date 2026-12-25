@@ -49,6 +49,8 @@ export class AudioEngine {
       luff: this.voice(1300, 0.72, 8.5, 0.97),
       rope: this.voice(2000, 1.15, 24, 0.46),
       creak: this.voice(340, 7.2, 19, 0.90),
+      hum: this.voice(115, 9, 31, 0.5, this.stern),
+      gust: this.voice(520, 0.7, 2.3, 0.3, this.windSide),
       motor: this.motor(motorSide),
     };
     this.rivals = Array.from({ length: low ? 1 : 3 }, (_, i) => {
@@ -277,6 +279,11 @@ export class AudioEngine {
         tone("sine", 148, 78, 0.10, 0.12);
         break;
       case "cloth-rustle": burst(2300, 850, 0.9, 0.15, 0.21, 0.028); break;
+      // A full sail taking the wind: a soft thump of cloth with a little snap on top.
+      case "sail-fill":
+        burst(620, 170, 0.9, 0.2, 0.5, 0.012);
+        burst(2600, 900, 1.2, 0.07, 0.28, 0.003);
+        break;
       case "boom-crack":
         burst(2700, 430, 0.65, 0.16, 0.95);
         tone("triangle", 195, 110, 0.086, 0.14);

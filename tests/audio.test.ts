@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeBoat } from "../src/sim/boat";
-import { COUNTDOWN_PIPS, mixRace, snapshot, type Rowers } from "../src/audio/mix";
+import { COUNTDOWN_PIPS, gustComing, mixRace, snapshot, type Rowers } from "../src/audio/mix";
 import type { Pass } from "../src/sim/wash";
 import { createRace, stepRace } from "../src/sim/race";
 
@@ -77,6 +77,47 @@ describe("sailing sound", () => {
     expect(cracks.map(cue => cue.tick)).toEqual([47, 50]);
     expect(cracks[1].strength).toBeGreaterThan(cracks[0].strength);
     expect(frame().cues).toEqual([]);
+  });
+  it("fills the sail with a soft crack only after a good flog", () => {
+    const { b, frame } = rig();
+    b.trimState = "flapping";
+    for (let i = 0; i < 40; i++) frame();
+    b.trimState = "drawing";
+    expect(frame().cues.map(c => c.name)).toContain("sail-fill");
+    b.trimState = "flapping";
+    for (let i = 0; i < 10; i++) frame();
+    b.trimState = "drawing";
+    expect(frame().cues.map(c => c.name)).not.toContain("sail-fill");
+  });
+  it("flogs harder the closer she points to the wind, or the further the sheet is out", () => {
+    const { b, frame } = rig();
+    const luff = (off: number, trim: "into wind" | "flapping", sheet: number) => {
+      Object.assign(b, { heading: b.from + off, trimState: trim, sheet });
+      return frame().levels.luff;
+    };
+    expect(luff(5, "into wind", 0.2)).toBeGreaterThan(luff(40, "into wind", 0.2));
+    expect(luff(90, "flapping", 1)).toBeGreaterThan(luff(90, "flapping", 0.6));
+  });
+  it("hums only with the rudder held hard over at speed", () => {
+    const { b, frame } = rig();
+    const hum = (steer: number, speed: number) => {
+      Object.assign(b, { steer, speed });
+      return frame().levels.hum;
+    };
+    expect(hum(1, 2.4)).toBeGreaterThan(0.15);
+    expect(hum(-1, 2.4)).toBeGreaterThan(0.15);
+    expect(hum(0.4, 2.4)).toBe(0);
+    expect(hum(1, 1)).toBe(0);
+  });
+  it("lets a gust be heard before it arrives", () => {
+    const { race, frame } = rig();
+    race.gusts = createRace().gusts;
+    expect(race.gusts).toBeTruthy();
+    while (gustComing(race) < 0.08 && race.tick < 60 * 600) race.tick += 30;
+    expect(gustComing(race)).toBeGreaterThan(0.08);
+    expect(frame().levels.gust).toBeGreaterThan(0.1);
+    race.gusts = null;
+    expect(frame().levels.gust).toBe(0);
   });
   it("uses sheet travel for ratchet clicks, easing for rope run, and load for creak", () => {
     const { b, race, frame } = rig();

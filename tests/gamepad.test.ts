@@ -4,6 +4,7 @@ import {
   promptsFor, rebind, REMAPPABLE, sanitiseSettings, seatFromStick, SteerLoop, steerTarget, STORAGE_KEY, trigger,
   type Box, type PadLike, type PadSettings,
 } from "../src/gamepad";
+import { gustComing } from "../src/audio/mix";
 import type { InputSink } from "../src/input";
 import { applyEvent, createRace, runScript, stepRace, type InputEvent, type Key, type RaceState } from "../src/sim/race";
 
@@ -773,6 +774,37 @@ describe("rumble for real events", () => {
     state.washFeedback = { clean: false, until: 9 };
     expect(h.observe(state, 0)[0]).toMatchObject({ kind: "wash-rough" });
     expect(kinds(h, state)).toEqual([]);
+  });
+
+  it("rumbles for a tack and a rounding by their signal, however they are worded", () => {
+    const { h, state } = warm();
+    advance(state);
+    state.log.push({ tick: state.tick, text: "Over she goes", signal: "tack" }, { tick: state.tick, text: "Well done", signal: "mark" });
+    expect(kinds(h, state)).toEqual(["tack", "mark"]);
+    expect(kinds(h, state)).toEqual([]);
+  });
+
+  it("gets that signal from the sim when the sailor tacks", () => {
+    const state = createRace({ freeWind: 9, assistance: "club", physics: 6 });
+    const step = () => { stepRace(state); };
+    for (let i = 0; i < 60; i++) step();
+    Object.assign(state.boat, { heading: state.boat.from + 55, speed: 2, tack: "port" });
+    const h = new Haptics();
+    h.observe(state, 0);
+    applyEvent(state, { tick: state.tick, type: "down", key: "ArrowLeft" });
+    const felt: string[] = [];
+    for (let i = 0; i < 240 && !felt.includes("tack"); i++) { step(); felt.push(...kinds(h, state, i * 16)); }
+    expect(felt).toContain("tack");
+  });
+
+  it("rumbles once as a gust comes down on her", () => {
+    const { h, state } = warm(createRace({ freeWind: 9, assistance: "expert", physics: 6 }));
+    state.gusts = createRace().gusts;
+    while (gustComing(state) < 0.085 && state.tick < 60 * 3600) state.tick += 30;
+    expect(gustComing(state)).toBeGreaterThan(0.08);
+    expect(kinds(h, state)).toContain("gust");
+    advance(state);
+    expect(kinds(h, state)).not.toContain("gust");
   });
 
   it("flutters while the sail luffs, only while the sim runs, and not too often", () => {

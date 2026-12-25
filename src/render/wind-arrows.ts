@@ -55,6 +55,8 @@ export function createWindArrows(scene: Scene) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
   mesh.name = "wind-arrows";
+  // Its colours exist from the start, or the shader compiled ahead of the race lacks them and fails.
+  mesh.setColorAt(0, new Color());
   mesh.userData.noReflect = true;
   scene.add(mesh);
   // Start on a jittered grid in a unit square, so the arrows neither clump nor march in ranks.

@@ -81,15 +81,22 @@ export function fmtTime(time: number) {
   return Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0");
 }
 
+/** Degrees she swings in about half a second at full rudder. */
+const TURN_AHEAD = 16;
+
 function startTip({ boat, countdown, assistance }: RaceState) {
   const gap = -lineSides(boat).mostForward;
   const { along, across } = coursePosition(velocity(boat));
   const turn = difference(courseHeading, boat.heading);
   if (gap < 0) return "Over the line! Come back before the horn.";
   if (countdown > 14 && turn > 75) return "Stay beside the line. Get ready to turn right at 14 seconds.";
-  // Allow about half a second to react before the bow points down the course.
-  if (Math.abs(turn) > 7)
-    return turn > 0 ? "Hold → to turn towards the yellow line." : "Turn left towards the yellow line.";
+  // Allow about half a second to react: by hand, ask for a turn only while the bow will still be short of the
+  // course then.
+  // A little past it, toward the wind, is left alone, or the sailor would zigzag chasing it.
+  // A settling turn stops itself on the course, so it needs no warning.
+  const soon = boat.settling ? turn : turn - boat.steer * TURN_AHEAD;
+  if (turn > 11 && soon > 7) return "Hold → to turn towards the yellow line.";
+  if (turn < -10 && soon < -10) return "Hold ← to turn towards the yellow line.";
   if (Math.abs(boat.steer) > .08) return assistance ? "Let go to straighten. Aim between the yellow buoys." : "Tap Space to centre the rudder. Aim between the yellow buoys.";
   if (along > .2) {
     const arrival = gap / along;
@@ -349,7 +356,7 @@ export function syncHud(
   };
   let tip = prompt?.line ?? (coached ? coachTip() : challenge ? (state.tick < challenge.lineUntil || challenge.stars === 0 ? challenge.line :
     challenge.stars ? "" : challenge.course.hint(challenge.index)) : coachingTip(state, coachLine));
-  const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && (tip.startsWith("Tap Space") || tip.startsWith("Tap C")) ? "c" : "";
+  const startKey = prestart && tip.startsWith("Hold →") ? "ArrowRight" : prestart && tip.startsWith("Hold ←") ? "ArrowLeft" : prestart && (tip.startsWith("Tap Space") || tip.startsWith("Tap C")) ? "c" : "";
   const key = prompt?.key ?? (coached?.options.guided && coached.stars === null ? coached.stepInfo?.key ?? "" : startKey);
   if (byId("controls").dataset.lit !== key) {
     byId("controls").dataset.lit = key;

@@ -5,6 +5,7 @@
 // width scales with the pull), the right stick picks one of the nine weight seats (WASD), and buttons give centre,
 // board, view, feel mode, pause and restart. Menus, dialogs, the replay and the lessons' prediction card can be driven
 // by the pad alone. Everything is released when the pad drops out, the page loses focus, or the couch game takes over.
+import { gustComing } from "./audio/mix";
 import { TICK, type InputEvent, type Key, type RaceState } from "./sim/race";
 import type { InputSink } from "./input";
 import "./gamepad.css";
@@ -219,6 +220,7 @@ const RUMBLES = {
   signal: { strong: 0, weak: 0.3, ms: 80 }, recall: { strong: 0.8, weak: 0.5, ms: 420 },
   finish: { strong: 0.6, weak: 0.9, ms: 520 }, "wash-clean": { strong: 0.15, weak: 0.45, ms: 110 },
   "wash-rough": { strong: 0.5, weak: 0.25, ms: 130 }, flap: { strong: 0, weak: 0.2, ms: 70 },
+  tack: { strong: 0.2, weak: 0.35, ms: 160 }, mark: { strong: 0.3, weak: 0.7, ms: 240 }, gust: { strong: 0.25, weak: 0.15, ms: 300 },
 } as const;
 const rumble = (kind: keyof typeof RUMBLES, scale = 1): Rumble => {
   const r = RUMBLES[kind];
@@ -235,6 +237,7 @@ export class Haptics {
   private finished = false;
   private wash: unknown = null;
   private flapAt = -Infinity;
+  private gusting = false;
   /** Events since the last call; `now` is milliseconds (paces the luffing sail's flutter). */
   observe(state: RaceState, now: number): Rumble[] {
     const { boat } = state;
@@ -259,6 +262,8 @@ export class Haptics {
       else if (e.signal === "warning" || e.signal === "preparatory" || e.signal === "one-minute") out.push(rumble("signal"));
       else if ((e.signal === "gybe" || e.signal === "crash-gybe") && e.gybeBoat === 0) out.push(rumble(e.signal));
       if (e.protest?.boat === 0) out.push(rumble("protest"));
+      // Only Tom Tom's own tacks and roundings are logged.
+      if (e.signal === "tack" || e.signal === "mark") out.push(rumble(e.signal));
     }
     this.lastEvent = state.log.at(-1);
     const hit = boat.impact;
@@ -273,6 +278,9 @@ export class Haptics {
     this.finished = boat.finished;
     if (state.washFeedback && state.washFeedback !== this.wash) out.push(rumble(state.washFeedback.clean ? "wash-clean" : "wash-rough"));
     this.wash = state.washFeedback;
+    const gusting = gustComing(state) > 0.08;
+    if (moved && gusting && !this.gusting && state.mode === "sailing" && !boat.finished) out.push(rumble("gust"));
+    this.gusting = gusting;
     // A flutter only while the sim is running: a paused game with a luffing sail stays still.
     if (moved && boat.trimState === "flapping" && state.mode === "sailing" && !boat.finished && boat.recover <= 0 &&
         boat.speed > 0.4 && now - this.flapAt >= 320) {
