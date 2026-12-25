@@ -4,6 +4,8 @@ import type { Quality } from "../frame";
 
 export const WAKE_SPAN = 64;
 const WAKE_LIFE = 4;
+/** Seconds the broken water straight astern lasts, between the arms. */
+const CHURN_LIFE = 2.6;
 
 export function createWakeMask(quality: Quality) {
   const canvas = document.createElement("canvas");
@@ -61,7 +63,7 @@ export function createWakeMask(quality: Quality) {
         const heading = Math.atan2(-point.direction.z, point.direction.x);
         // Even a slow boat leaves a trail that shows.
         const energy = Math.min(1, point.power / 2.6) ** 0.7;
-        const fade = (1 - age / WAKE_LIFE) ** 1.25 * energy;
+        const fade = (1 - age / WAKE_LIFE) ** 0.9 * energy;
         // For each shed crest, spread the two arms at about 19° to the track.
         const spread = 0.20 + age * point.power * 0.34;
         const length = 0.26 + point.power * 0.23 + age * 0.06;
@@ -73,14 +75,15 @@ export function createWakeMask(quality: Quality) {
           // An arm narrower than a texel would break up into beads: paint it wider and thinner instead.
           const arm = 0.14 + age * 0.037;
           const width = Math.max(arm, 1.4 / scale);
-          ctx.globalAlpha = 0.82 * fade * Math.sqrt(arm / width);
+          ctx.globalAlpha = Math.min(1, 1.1 * fade * Math.sqrt(arm / width));
           ctx.drawImage(brush, -length / 2, -width / 2, length, width);
         }
-        if (age < 1.5) {
+        if (age < CHURN_LIFE) {
           ctx.setTransform(scale, 0, 0, scale, x, z);
           ctx.rotate(heading);
-          ctx.globalAlpha = 0.34 * fade * (1 - age / 1.5);
-          ctx.drawImage(brush, -length * 0.55, -0.15, length * 1.1, 0.30);
+          ctx.globalAlpha = 0.46 * fade * (1 - age / CHURN_LIFE);
+          // The water her transom drags along, spreading as it settles.
+          ctx.drawImage(brush, -length * 0.55, -0.17 - 0.05 * age, length * 1.1, 0.34 + 0.10 * age);
         }
         painted = true;
       }
