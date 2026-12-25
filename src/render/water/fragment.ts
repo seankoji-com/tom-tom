@@ -1,5 +1,5 @@
 import { washGLSL } from "./wash";
-import { gustGlsl } from "../../sim/gusts";
+import { gustGLSL } from "./gust-map";
 import { hullWaveGLSL, HULLS } from "./hull-wave";
 import { SLAP_PATCHES } from "./slap";
 import { WAKE_SPAN } from "./wake";
@@ -10,7 +10,7 @@ export const FLOATS = 6;
 export const waterFragment = /* glsl */ `
   #include <common>
   #include <packing>
-  ${gustGlsl}
+  ${gustGLSL}
   #include <shadowmap_pars_fragment>
   #ifdef HAS_SKY
     // The sky as it is drawn behind the scenery, clouds and all.

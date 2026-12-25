@@ -61,7 +61,7 @@ import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
 
 /** Share of the screen's width and height the scene is drawn at on high quality, before it is sharpened up to size. */
-const DRAWN = 0.8;
+const DRAWN = 0.74;
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -1086,7 +1086,8 @@ function frame(now: number) {
   }
   world.environment.update(sceneTime, shown.boat.from, chase.camera);
   const envMs = telemetry ? envMs1 + (performance.now() - envFrom2) : 0;
-  const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 3 === 0;
+  // On the frames between those the mirror is drawn on (see water.reflect), so no one frame does both.
+  const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 4 === 1;
   if (shadowUpdated) renderer.shadowMap.needsUpdate = true;
   else if (riverStudy) world.carryShadow();
   const renderFrom = performance.now();

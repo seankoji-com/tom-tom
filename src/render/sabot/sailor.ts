@@ -270,6 +270,11 @@ export class Sailor {
     return this.rigged !== null;
   }
 
+  /** Draws the rigged model in fewer triangles while it is far off. */
+  setFar(far: boolean) {
+    this.rigged?.setFar(far);
+  }
+
   /** The rigged model's mesh, once it is the one being drawn. */
   get mesh(): Mesh | null {
     return this.rigged?.mesh ?? null;

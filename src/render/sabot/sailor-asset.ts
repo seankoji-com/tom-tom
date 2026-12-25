@@ -1,13 +1,13 @@
 // Loads the rigged sailor (public/sailor.glb, built by art/sailor/run.py) once, and makes one
 // posed copy per boat. Copies share the geometry; each has its own skeleton and kit texture.
 import {
-  CanvasTexture, MeshStandardMaterial, SRGBColorSpace, type Group, type Object3D, type SkinnedMesh, type Texture,
+  CanvasTexture, MeshStandardMaterial, Sphere, SRGBColorSpace, Vector3, type BufferGeometry, type Group, type Object3D, type SkinnedMesh, type Texture,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { Boat } from "../../sim/boat";
-import type { Vector3 } from "three";
 import { fetchBinaryAsset } from "../gzip";
+import { farShape } from "./far-shape";
 import type { Cockpit } from "./sailor-pose";
 import { SharedCache } from "./shared-cache";
 import { dressSailor } from "./sailor-material";
@@ -36,6 +36,8 @@ export interface SailorAsset {
   material: MeshStandardMaterial;
   map: Texture;
   triangles: number;
+  /** The model in about a quarter of the triangles, for a sailor too far off to tell. */
+  far: BufferGeometry;
 }
 
 declare const __SAILOR_ASSET_HASH__: string | undefined;
@@ -69,7 +71,7 @@ export function loadSailorAsset(url: string): Promise<SailorAsset> {
       const glb = declared === buffer.byteLength ? buffer : buffer.slice(0, declared);
       return new GLTFLoader().parseAsync(glb, "");
     })
-    .then((gltf) => {
+    .then(async (gltf) => {
       let mesh: SkinnedMesh | null = null;
       gltf.scene.traverse((child) => {
         if ((child as SkinnedMesh).isSkinnedMesh) mesh = child as SkinnedMesh;
@@ -86,6 +88,7 @@ export function loadSailorAsset(url: string): Promise<SailorAsset> {
         material,
         map: material.map,
         triangles: (skinned.geometry.index?.count ?? 0) / 3,
+        far: await farShape(skinned.geometry, 0.25),
       };
     })
     .catch((error) => {
@@ -171,6 +174,9 @@ class SharedKit {
  */
 export const kitTextures = new SharedCache<SharedKit>(9);
 
+/** Room for a sailor in any pose, in the boat's frame: seated, hiked out over the side or crossing under the boom. */
+const ROOM = new Sphere(new Vector3(0, 0.7, -0.3), 2.3);
+
 /** One rigged sailor in a boat: a copy of the shared model wearing its own kit. */
 export class RiggedSailor {
   readonly group: Group;
@@ -180,6 +186,8 @@ export class RiggedSailor {
   private readonly ownTexture: Texture | null;
   private readonly kitKey: string | undefined;
   private readonly hands: RigMeasures["hands"];
+  private readonly near: BufferGeometry;
+  private readonly far: BufferGeometry;
 
   /**
    * @param options.opaque give this sailor a texture with an opaque alpha channel, as a see-through material needs
@@ -205,10 +213,18 @@ export class RiggedSailor {
     if (options.detail) dressSailor(this.material, asset.map, kit.jacket, kit.sleeves);
     this.mesh.material = this.material;
     this.mesh.castShadow = true;
-    // The pose is set in the boat's frame, far from the bind pose the bounds were measured in.
-    this.mesh.frustumCulled = false;
+    this.near = this.mesh.geometry;
+    this.far = asset.far;
+    // The pose is set in the boat's frame, far from the bind pose three would measure. With room for any pose, a sailor
+    // out of the picture, or out of reach of the shadows, is not drawn.
+    this.mesh.boundingSphere = ROOM.clone();
     this.rig = new SailorRig(this.group, asset.measures, cockpitAt, phase, options.crew);
     this.hands = asset.measures.hands;
+  }
+
+  /** Draws the lighter shape while the sailor is far off. */
+  setFar(far: boolean) {
+    this.mesh.geometry = far ? this.far : this.near;
   }
 
   /** Poses the sailor for a sim tick (see SailorRig.step). */

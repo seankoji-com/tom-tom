@@ -128,6 +128,8 @@ let tomtomAtlas: Texture | null = null;
 let studyAtlas: Texture | null = null;
 let sheetRope: Texture | null = null;
 let built = 0;
+/** Metres from the camera past which a rival's sailor is drawn in fewer triangles. */
+const FAR_SAILOR = 13;
 
 /** Coloured sailcloth is toned down a little: lit from both sides it otherwise reads paler than the roster's colour. */
 const CLOTH_IN_SUN = 0.8;
@@ -273,6 +275,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       hullPaint = painted.clone();
       gelcoat(hullPaint as MeshPhysicalMaterial, { time: lightTime, detail: true, contacts });
       owned.push(hullPaint);
+      // The plain copy goes without the gelcoat's second layer of gloss, which is worked out for every pixel of a fleet.
+      if (!options.player) Object.assign(painted, { clearcoat: 0, roughness: .3 });
     }
   }
   const soft = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
@@ -433,7 +437,7 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
     ...(ribbon ? [ribbon.mesh] : []),
   ];
   for (const obj of noReflect) obj.userData.noReflect = true;
-  if (!options.player) group.userData.rivalReflectDist = 90;
+  if (!options.player) group.userData.rivalReflectDist = 60;
 
   // Run down by a powerboat (./wreck.ts): what is thrown off, from where it belongs, and the splinters and splashes.
   const plans: { object: Object3D; plan: Throw }[] = [
@@ -708,6 +712,8 @@ export function createBoatModel(livery: Livery, quality: Quality, options: BoatO
       hullSoft.visible = showMid;
       // A rival far off goes without the cockpit's shadows and non-skid: none of that shows at a few dozen pixels.
       hullShell.material = dist > 11 ? painted : hullPaint;
+      sailor.setFar(dist > FAR_SAILOR);
+      crew?.setFar(dist > FAR_SAILOR);
       hullMetal.visible = showMid;
 
       if (showFine) {

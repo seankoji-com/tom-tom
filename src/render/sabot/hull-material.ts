@@ -127,8 +127,10 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
         ${hull ? floor_ : ""}
       `).replace("#include <lights_physical_fragment>", `
         #include <lights_physical_fragment>
-        material.clearcoat *= mix(.14, 1., panel);
-        material.clearcoatRoughness = mix(material.clearcoatRoughness, .085, wet);
+        #ifdef USE_CLEARCOAT
+          material.clearcoat *= mix(.14, 1., panel);
+          material.clearcoatRoughness = mix(material.clearcoatRoughness, .085, wet);
+        #endif
         material.roughness *= 1. - panel * (.25 + .28 * wet);
         ${detail ? `
         material.clearcoat = mix(material.clearcoat, 1.0, max(timber, wetLine));
@@ -142,7 +144,9 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
         #ifdef USE_ENVMAP
           iblIrradiance *= .65;
           radiance *= .42;
-          clearcoatRadiance *= ${detail ? "mix(.24, .75, max(outside, timber))" : ".24"};
+          #ifdef USE_CLEARCOAT
+            clearcoatRadiance *= ${detail ? "mix(.24, .75, max(outside, timber))" : ".24"};
+          #endif
           ${hull ? "radiance *= held;" : ""}
         #endif
       `);
