@@ -126,8 +126,11 @@ const DETAIL = /* glsl */ `
     // height, their slope beats against the pixels and rings the cloth with contours.
     float fold = texture2D(kitDetail, vec2(across.x, p.y * 3.25 + 0.16 * mottle)).b;
     float bunch = bunching(p);
-    kitHeight += cloth * (fold * (0.0016 + 0.0055 * bunch) + 0.0002 * grain * near);
-    c *= 1.0 - cloth * (0.3 * (1.0 - fold) * bunch - 0.1 * fold * bunch) + cloth * 0.16 * grain;
+    // Broad pulls run slantwise from where it bunches, as a wet rash top's do.
+    float pull = texture2D(kitDetail, vec2(across.x * 1.7 + 0.8 * p.y, p.y * 0.9 - 0.5 * across.x) + 0.05 * mottle).b;
+    kitHeight += cloth * (fold * (0.0026 + 0.0085 * bunch) + pull * (0.0024 + 0.003 * bunch) + 0.0002 * grain * near);
+    float hollowed = (1.0 - fold) * (0.10 + 0.42 * bunch) + (1.0 - pull) * 0.12;
+    c *= 1.0 - cloth * (hollowed - 0.14 * fold * bunch) + cloth * 0.16 * grain;
     // Seams: round the shoulder, down the sides and the inside of the leg.
     float seam = cloth * max(seamLine(ax - 0.128, 0.0012) * step(0.95, p.y), seamLine(p.z - 0.012, 0.0011) * (1.0 - step(0.13, ax)));
     c *= 1.0 - 0.3 * seam;
@@ -138,8 +141,8 @@ const DETAIL = /* glsl */ `
     float edge = min(min(frontSeam, abs(p.y - 0.80)), max(inset, 0.0));
     float puff = sqrt(clamp(edge / 0.022, 0.0, 1.0));
     float ripstop = max(seamLine(mod(p.x + p.z, 0.008) - 0.004, 0.0004), seamLine(mod(p.y, 0.008) - 0.004, 0.0004)) * near;
-    kitHeight += jacket * (0.0085 * puff + 0.0016 * texture2D(kitDetail, across * vec2(0.7, 2.3)).b * (1.0 - puff * 0.5));
-    c *= 1.0 - jacket * (0.22 * (1.0 - smoothstep(0.0, 0.012, edge)) - 0.06 * ripstop);
+    kitHeight += jacket * (0.0110 * puff + 0.0016 * texture2D(kitDetail, across * vec2(0.7, 2.3)).b * (1.0 - puff * 0.5));
+    c *= 1.0 - jacket * (0.34 * (1.0 - smoothstep(0.0, 0.012, edge)) - 0.06 * ripstop);
     float stitch = seamLine(edge - 0.0062, 0.0007) * step(0.45, fract((p.x + p.y + p.z) * 165.0)) * near;
     c = mix(c, vec3(0.34, 0.31, 0.27), jacket * stitch * 0.55);
     // A band of reflective tape across each shoulder of the vest.

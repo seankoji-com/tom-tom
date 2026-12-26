@@ -137,6 +137,9 @@ export class Sail {
   // Per-column and per-row shape tables.
   private readonly us: Float32Array;
   private readonly camber: Float32Array;
+  /** The breeze the cloth has taken up, 1 for a steady 9 knots, and how suddenly more of it has arrived. */
+  private pressed = 1;
+  private struck = 0;
   private readonly luffEnvelope: Float32Array;
   private readonly flogEnvelope: Float32Array;
   private readonly chords: Float32Array;
@@ -277,15 +280,20 @@ export class Sail {
     this.snap *= Math.exp(-3.2 * dt);
     this.load.value = Math.min(1, Math.max(this.flat, this.fill * 0.6 + boat.sheetLoad * 0.6));
     const breeze = boat.wind / 9;
-    const depthScale = (0.032 + 0.151 * this.fill) * (1 - 0.5 * this.flat);
+    // The breeze here and now, a gust, a lull or another sail's lee: the cloth is slower to answer than the air, and
+    // overshoots a little as a gust strikes.
+    this.pressed = ease(this.pressed, breeze, 3.2, dt);
+    this.struck = ease(this.struck, Math.max(0, breeze - this.pressed), 9, dt);
+    const press = Math.min(0.5, Math.max(-0.5, this.pressed - 1 + 1.6 * this.struck));
+    const depthScale = (0.032 + 0.151 * this.fill) * (1 - 0.5 * this.flat) * (1 + 0.42 * press);
     // The leech opens (twists off) as the sheet is eased, and stands up straight when overtrimmed.
-    const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat));
+    const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat) + 0.34 * press * this.fill);
     const luffAmp = (this.luffing * 0.12 + this.flogging * 0.065) * breeze;
     const flogAmp = (this.flogging * 0.15 + this.luffing * 0.095) * breeze;
     // A moving pocket of pressure, not a rigid scaling of the whole rig.
     // The phases depend on position so a fleet doesn't breathe in unison.
     const puff = time * 2.15 + 0.13 * boat.x + 0.18 * boat.z;
-    const load = this.fill * (1 - 0.76 * this.flat) * Math.min(1, breeze);
+    const load = this.fill * (1 - 0.76 * this.flat) * Math.min(1.3, breeze);
     const ripple = load * (0.005 + boat.sheet * 0.012);
     const t1 = time * 15;
     const t2 = time * 4.3;
