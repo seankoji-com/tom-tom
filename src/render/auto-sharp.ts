@@ -85,10 +85,12 @@ export class AutoSharp {
     this.clear();
 
     if (this.on) {
-      // Nothing measures the screen's own pace while the picture is Sharp, and a slow screen's even frames are not late.
-      const late = average > targetMs * LATE && p90 > targetMs * LATE && !screenPaced(p50, p90);
+      // Nothing else finds out the screen's own pace while the picture is Sharp. A slow screen's even frames are not late,
+      // but stalls among them are.
+      const pace = screenPaced(p50, p90) ? Math.max(targetMs, p50) : targetMs;
+      const late = average > pace * LATE && p90 > targetMs * LATE;
       this.streak = late ? this.streak + 1 : 0;
-      return this.streak >= LATE_WINDOWS || late && average > targetMs * VERY_LATE ? this.turn(false) : null;
+      return this.streak >= LATE_WINDOWS || late && average > pace * VERY_LATE ? this.turn(false) : null;
     }
     const clean = !eased && average <= targetMs * CLEAN_AVERAGE && p90 <= targetMs * CLEAN_P90;
     const spare = this.timed ? card !== null && card <= targetMs * SPARE : true;

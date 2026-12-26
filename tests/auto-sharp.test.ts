@@ -66,6 +66,19 @@ describe("the picture the game picks for itself", () => {
     }
   });
 
+  it("goes back to Smooth where even frames are broken by stall after stall, but not for one now and then", () => {
+    /** Frames of 20 ms with one of `stallMs` in every `every`, until the picture changes; how many that took. */
+    const stalling = (every: number, stallMs: number) => {
+      const auto = new AutoSharp("1", false);
+      for (let i = 1; i <= 3000; i++) if (auto.sample(i % every ? 20 : stallMs, FRAME, false, null) === false) return i;
+      return null;
+    };
+    expect(stalling(12, 200)).toBeLessThan(60);
+    expect(stalling(12, 90)).toBeLessThan(100);
+    expect(stalling(150, 200)).toBeNull();
+    expect(stalling(12, 24)).toBeNull();
+  });
+
   it("goes back to Smooth where every frame takes an age, but not for the page being put aside", () => {
     const auto = new AutoSharp("1", false);
     for (let i = 0; i < 20; i++) {
