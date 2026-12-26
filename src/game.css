@@ -219,7 +219,7 @@ dialog h3{margin:18px 0 8px;font:400 var(--heading)/1.15 var(--display)}
 #sound-card,.actions{display:flex;flex-wrap:wrap;gap:10px}
 #sound-card label{width:100%;display:flex;gap:15px;align-items:center}
 #volume{flex:1;accent-color:var(--gold)}
-#options[open]{display:flex;flex-direction:column;padding:0;width:min(600px,95vw);overflow:hidden;font-size:16px}
+#options[open]{display:flex;flex-direction:column;padding:0;width:min(720px,95vw);overflow:hidden;font-size:16px}
 #options h2{flex:none;margin:0;padding:18px 22px 10px}
 .options-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;
   padding:4px 22px 0;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent}

@@ -1025,7 +1025,9 @@ function frame(now: number) {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass,
-    floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored()],
+    floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored(),
+      // A capsized or wrecked hull lies in the water as a buoy does, and the ripples lap round it.
+      ...boats.filter(boat => boat.wreck || boat.recover > 0).map(({ x, z, heading }) => ({ x, z, heading, length: 1.25, beam: 0.7 }))],
     gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK, lees: !preview && !ladder.run && castsShadows(shown),
   };
   chase.camera.updateMatrixWorld();

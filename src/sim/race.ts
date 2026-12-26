@@ -22,7 +22,7 @@ import {
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { driftWreck, normaliseTrafficRoll, stepTraffic, trafficPlan, wreckDuration, type Pass, type PlannedPass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
-import { gustFactor, gustField, puff, type GustField } from "./gusts";
+import { gustFactor, gustField, KEEN, puff, type GustField } from "./gusts";
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -404,7 +404,7 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   // The breeze where this boat is: a gust or lull patch, then the shadow of a sail upwind. A steady race wind
   // with no patch and no shadow is passed unchanged, so a steady race replays exactly as before.
   const patch = gustFactor(state.gusts, boat.x, boat.z, state.tick * TICK);
-  const gust = state.gusts && (state.physics ?? 0) >= 7 ? patch * puff(state.tick * TICK, boat.x, boat.z) : patch;
+  const gust = state.gusts && (state.physics ?? 0) >= 7 ? (1 + KEEN * (patch - 1)) * puff(state.tick * TICK, boat.x, boat.z) : patch;
   const local = gust * (1 - 0.55 * shadow);
   const wind = local !== 1 ? { ...state.wind, speed: state.wind.speed * local } : state.wind;
   if (state.countdown > 0 && Math.abs(difference(boat.heading, wind.from)) < 40) input.neutral = true;

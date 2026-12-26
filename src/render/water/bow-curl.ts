@@ -162,7 +162,8 @@ export function createBowCurls(
           }
         }
       }
-      mesh.visible = any;
+      // Never hidden, only empty: put on the graphics card the first time a boat gathers way, it would cost that frame.
+      geometry.setDrawRange(0, any ? Infinity : 0);
       if (any) position.needsUpdate = crest.needsUpdate = true;
     },
     dispose() {

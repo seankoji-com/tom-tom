@@ -206,7 +206,7 @@ export function coachingTip(state: RaceState, coachLine = "") {
 /** Share of the breeze a sail upwind has to take before the sailor is told. */
 const DIRTY_AIR = 0.12;
 /** And how far from the steady breeze a patch has to be. */
-const GUSTY = 0.1;
+const GUSTY = 0.12;
 /**
  * What the breeze at the boat is doing, for the note under the wind clock: another boat's lee before a gust or a lull,
  * as that is the one the sailor can sail out of. Null in a steady breeze and where there is nothing to be done.

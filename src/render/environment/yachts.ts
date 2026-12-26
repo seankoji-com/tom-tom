@@ -138,9 +138,15 @@ function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number)
       if (k > 0) b.quad(pane(a-.056/spans,0),pane(a,0),pane(a,1),pane(a-.056/spans,1),CABIN,out);
     }
   });
-  const lip = loop(roof+.003,w-.003,front+rake-.015,aft+.009);
-  const rim = loop(roof+.009,w-.004,front+rake-.014,aft+.008);
-  const crown = loop(roof+.015,w-.017,front+rake-.002,aft-.008);
+  const round = (ring: Vector3[], lift: number) => {
+    // Each corner looks out from the middle of the cabin and up by `lift`, so the brow shades as one soft curve.
+    const middle = (front + rake + aft) / 2;
+    for (const p of ring) b.cornerNormals.set(p, new Vector3(p.x / w, lift, (p.z - middle) / (aft - front) * 1.2).normalize());
+    return ring;
+  };
+  const lip = round(loop(roof+.003,w-.003,front+rake-.015,aft+.009), -.25);
+  const rim = round(loop(roof+.009,w-.004,front+rake-.014,aft+.008), .55);
+  const crown = round(loop(roof+.015,w-.017,front+rake-.002,aft-.008), 2.4);
   wrap(upper,lip,0x838b8a);
   wrap(lip,rim,CABIN);
   wrap(rim,crown,0xe4e5df);
@@ -232,6 +238,26 @@ function raked(b: MeshBuilder, low: number, high: number, width: number, front: 
   b.quad(head[0], head[1], head[2], head[3], colour, new Vector3(0, 1, 0));
 }
 
+/** A round bar from one place to another, shaded as round. */
+function tube(b: MeshBuilder, from: Vector3, to: Vector3, radius: number, colour: number, sides = 6) {
+  const along = to.clone().sub(from).normalize();
+  const across = new Vector3(0, 1, 0).cross(along);
+  if (across.lengthSq() < 1e-6) across.set(1, 0, 0);
+  across.normalize();
+  const up = along.clone().cross(across);
+  const ring = (at: Vector3) => Array.from({ length: sides }, (_, i) => {
+    const angle = (i / sides) * Math.PI * 2, out = across.clone().multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle));
+    const p = at.clone().addScaledVector(out, radius);
+    b.cornerNormals.set(p, out);
+    return p;
+  });
+  const a = ring(from), c = ring(to);
+  a.forEach((p, i) => {
+    const j = (i + 1) % sides;
+    b.quad(p, a[j], c[j], c[i], colour, b.cornerNormals.get(p)!.clone().add(b.cornerNormals.get(a[j])!));
+  });
+}
+
 /**
  * What breaks up a motor cruiser's high white sides: a boot top, a sheer stripe and a rubbing strake, portlights, fenders
  * and cleats, a railed swim platform, and the struts and arched canvas over the flybridge.
@@ -268,14 +294,28 @@ function cruiserDetail(b: MeshBuilder, sheer: (z: number) => number) {
       b.cylinder(new Vector3(head.x, head.y - .032, head.z), .012, .012, COVER, 10, .004);
       b.box(new Vector3(head.x, head.y - .012, head.z), new Vector3(.003, .03, .003), 0, 0x8c9499);
     }
-    // Raked struts to the canopy, and the rail round the swim platform.
-    for (const [from, to] of [[.17, .085], [-.02, .03]]) {
-      const foot = new Vector3(side * .094, .3, from), head = new Vector3(side * .092, .383, to), wide = new Vector3(0, 0, .0055);
-      b.quad(foot, head, head.clone().add(wide), foot.clone().add(wide), SPAR, out);
+    // Bright tubes raked up to the canopy, and the rail round the swim platform.
+    for (const [from, to] of [[.17, .085], [-.02, .03], [.17, .125]]) {
+      tube(b, new Vector3(side * .094, .298, from), new Vector3(side * .092, .386, to), .0026, 0xd3dadf);
     }
+    // The coaming of the cockpit is rolled over its edge, and a rubbing strake runs aft along the topsides.
+    tube(b, new Vector3(side * .104, .177, .205), new Vector3(side * .104, .177, .437), .0085, 0xf6f3e6, 8);
+    for (let k = 1; k < curve.length; k++) tube(b, on(side, k - 1, .97, .006), on(side, k, .97, .006), .0042, 0x2f3840, 6);
     b.box(new Vector3(side * .137, .095, .555), new Vector3(.005, .065, .005), 0, SPAR);
   }
   b.box(new Vector3(0, .127, .562), new Vector3(.28, .005, .005), 0, SPAR);
+  tube(b, new Vector3(-.104, .177, .437), new Vector3(.104, .177, .437), .0085, 0xf6f3e6, 8);
+  // On the flybridge: the helm seat's back, the console and its wheel behind the screen, and a radar dome on the arch.
+  b.box(new Vector3(-.036, .318, .098), new Vector3(.046, .05, .012), 0, 0xf1efe4);
+  b.box(new Vector3(-.036, .3, .082), new Vector3(.046, .012, .04), 0, 0xdedbce);
+  b.box(new Vector3(-.036, .306, .012), new Vector3(.062, .038, .022), 0, 0xe6e4da);
+  b.cylinder(new Vector3(-.036, .316, .027), .015, .003, 0x20262a, 12);
+  b.cylinder(new Vector3(0, .397, .05), .026, .012, 0xf7f7f3, 14, .022);
+  b.cylinder(new Vector3(0, .409, .05), .022, .006, 0xffffff, 14, .008);
+  // The anchor in its roller, and its chain down to the locker.
+  tube(b, new Vector3(0, sheer(-.48) + .012, -.468), new Vector3(0, sheer(-.48) + .004, -.53), .0032, 0xaab4ba, 6);
+  for (const side of [-1, 1]) tube(b, new Vector3(0, sheer(-.48) + .003, -.53), new Vector3(side * .016, sheer(-.48) - .014, -.512), .003, 0xaab4ba, 5);
+  tube(b, new Vector3(0, sheer(-.44) + .004, -.44), new Vector3(0, sheer(-.48) + .012, -.47), .0018, 0x8a959b, 5);
   const arch = (x: number, z: number) => new Vector3(x, .398 - 1.5 * x * x, z);
   for (let i = -3; i < 3; i++) {
     const x = i * .034, next = x + .034;

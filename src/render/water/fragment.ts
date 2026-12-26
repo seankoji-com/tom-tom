@@ -440,12 +440,18 @@ export const waterFragment = /* glsl */ `
         burst = max(burst, slap.z * (1.0 - smoothstep(0.35 * slap.w, slap.w, distance(p, slap.xy))));
       }
     }
-    // Gentle animated water-edge foam lapping along the sandstone banks and jetties.
+    // Where the river laps the bank: the water darkens at the foot of the stone, and a broken line of foam stands off it,
+    // wandering along the shore and drawn out and back by each surge, with scraps left floating between.
     float shoreLap = 0.0;
-    if (offshore < 2.6 + edge && distanceToEye < 340.0) {
-      float waveLap = 0.5 + 0.5 * sin(offshore * 4.5 - time * 2.2 + detail.b * 4.0);
-      shoreLap = (1.0 - smoothstep(0.25, 2.3 + edge, offshore)) * smoothstep(0.0, 0.3 + 0.35 * edge, offshore) * (0.35 + 0.65 * waveLap) * (0.45 + 0.55 * detail.b)
-        * (1.0 - smoothstep(150.0, 340.0, distanceToEye)) * 0.9;
+    if (offshore < 3.4 + edge && distanceToEye < 340.0) {
+      float reachField = textureLod(rippleMap, p * 0.061, 0.0).b, gaps = textureLod(rippleMap, p.yx * 0.137 + 0.31, 0.0).a;
+      float surge = 0.17 * sin(time * 0.85 + 7.0 * reachField) + 0.07 * sin(time * 1.9 - 11.0 * gaps);
+      float standoff = offshore - (0.30 + 0.95 * smoothstep(0.25, 0.8, reachField) + surge);
+      float scraps = textureGrad(foamMap, foamUv * 0.74, foamDx * 0.74, foamDy * 0.74).r;
+      float line = (1.0 - smoothstep(0.04, 0.30 + 0.55 * edge, abs(standoff))) * smoothstep(0.36, 0.70, scraps + 0.55 * (gaps - 0.42));
+      float left = (1.0 - smoothstep(-0.3, 0.35 + edge, standoff)) * smoothstep(0.60, 0.88, scraps + 0.25 * (gaps - 0.5));
+      shoreLap = (0.80 * line + 0.34 * left) * (1.0 - smoothstep(90.0, 300.0, distanceToEye));
+      colour *= mix(0.46, 1.0, smoothstep(0.0, 0.55 + 0.7 * edge + 0.5 * surge, offshore));
     }
     #ifdef MOTOR
     {

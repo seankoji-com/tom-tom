@@ -25,6 +25,8 @@ export class MeshBuilder {
   private readonly tints: number[] = [];
   /** 1 lets an InstancedMesh's instance colour tint what is added next; 0 keeps the vertex colour. */
   tint = 0;
+  /** Piles built that stand in the river, for the rings of foam round them (./piling-rings.ts). */
+  readonly piles: { x: number; z: number; radius: number }[] = [];
 
   get triangles() {
     return this.positions.length / 9;

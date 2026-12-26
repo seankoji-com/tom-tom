@@ -282,7 +282,9 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       vec2 texels = fwidth(vMapUv * vec2(textureSize(map, 0)));
       diffuseColor.a *= 1.0 + .1 * clamp(log2(max(texels.x, texels.y)), 0.0, 4.0);
       diffuseColor.a *= smoothstep(.25, .5, cardAt.y);
-      diffuseColor.a *= mix(1.0, smoothstep(.02, .2, cardAt.x + (diffuseColor.g - .12) * .7 + .05 * sin(cardAt.z * 37.0)), crownAt.z);
+      // A shrub is the top of a tree's picture: its foot is broken into leaf tips, bright limbs too, or it would end in a line.
+      diffuseColor.a *= mix(1.0, smoothstep(.10, .19, cardAt.x + min((diffuseColor.g - .12) * .5, .05)
+        + .055 * sin(cardAt.z * 29.0 + 1.3) + .04 * sin(cardAt.z * 67.0) + .02 * sin(cardAt.z * 151.0)), crownAt.z);
       float trunk = smoothstep(.0, .05, diffuseColor.r - diffuseColor.g) * step(diffuseColor.b, diffuseColor.r);
       #ifndef CLUMPS
         // Where a tree's lowest boughs meet the ground they break up into tips and shade: only its trunk goes into it.
@@ -366,6 +368,9 @@ export function waterside(data: EnvironmentData) {
   return (x: number, z: number) => cells.has(key(Math.floor(x / 20), Math.floor(z / 20)));
 }
 
+/** Height of the ground at a place, sim metres. */
+type Ground = (x: number, z: number) => number;
+
 /** A card to stand somewhere: `gain` and `warm` tint it, and a negative width mirrors its picture. */
 interface Stand { x: number; y: number; z: number; width: number; height: number; yaw: number; gain: number; warm: number }
 
@@ -386,14 +391,14 @@ function standCards(mesh: InstancedMesh, stands: readonly Stand[]) {
  * Shrubs and low boughs that make the bank: thickets under the gums, boughs hanging out over the water along the rock
  * and mud shores, and garden shrubs and hedges on the river side of the near houses.
  */
-function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Quality) {
+function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Quality, ground: Ground, nearWater?: (x: number, z: number) => boolean) {
   const { stride } = data.manifest.sections.trees;
   const stands: Stand[][] = [[], []];
   // Each turns more or less to the course, where it is seen from, so none is wasted edge-on.
   const bush = (x: number, z: number, height: number, sink: number, seed: number, gain: number, warm: number) => {
     const tile = hash(seed, 41) < .55 ? 1 : 0;
     stands[tile].push({
-      x, z, y: Math.max(.12, data.ground(x, z)) - sink * height, height, width: height * BUSH_ASPECT * (hash(seed, 42) < .5 ? -1 : 1),
+      x, z, y: Math.max(.12, ground(x, z)) - sink * height, height, width: height * BUSH_ASPECT * (hash(seed, 42) < .5 ? -1 : 1),
       yaw: Math.atan2(-x, z) + (hash(seed, 43) - .5) * 1.3, gain: gain * (.85 + .3 * hash(seed, 44)), warm,
     });
   };
@@ -407,6 +412,22 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
     }
   }
   if (quality !== "high") return stands;
+  // Seedlings, bracken and fallen boughs round the foot of every tree near the river, in front of where its picture meets
+  // the ground: no trunk is seen to end at a line.
+  const { count: trees } = data.manifest.sections.trees;
+  for (let k = 0; k < trees; k++) {
+    const o = k * stride, x = data.trees.getInt16(o, true) * .1, z = data.trees.getInt16(o + 2, true) * .1, away = Math.hypot(x, z);
+    if (away > 200 && !(away < 300 && nearWater?.(x, z))) continue;
+    const kind = KINDS[data.trees.getUint8(o + 6)]?.shape;
+    if (kind === "tier" || kind === "palm") continue;
+    const tall = data.trees.getUint8(o + 4) * .2, reach = Math.min(1.5, .45 + tall * .05);
+    // Toward the course, where it is seen from, and to either side.
+    const facing = Math.atan2(-z, -x);
+    for (let j = 0; j < 3; j++) {
+      const a = facing + (j - 1) * 1.15 + (hash(k, 90 + j) - .5) * .5, r = reach * (.7 + .6 * hash(k, 93 + j));
+      bush(x + r * Math.cos(a), z + r * Math.sin(a), (.55 + .75 * hash(k, 96 + j)) * Math.min(1.25, .6 + tall * .06), .2, k * 13 + j, .5, .45);
+    }
+  }
   const view = data.shoreline;
   let offset = 0;
   for (let chain = 0; chain < data.manifest.sections.shoreline.chains; chain++) {
@@ -424,7 +445,9 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
       for (let j = 0; j < clump; j++) {
         const out = -.2 + 2.6 * hash(seed + j * 131, 53), along = 3 * (hash(seed + j * 131, 54) - .5);
         const height = (kind === 3 ? 1.5 : 1.8) + 2.6 * hash(seed + j * 131, 55) ** 2;
-        bush(x + nx * out - nz * along, z + nz * out + nx * along, height, .06, seed + j * 131, kind === 3 ? .72 : .6, kind === 3 ? .6 : .3);
+        bush(x + nx * out - nz * along, z + nz * out + nx * along, height, .12, seed + j * 131, kind === 3 ? .72 : .6, kind === 3 ? .6 : .3);
+        // And a lower one in front of each tall one, over its foot.
+        if (height > 2.3) bush(x + nx * (out - .7) - nz * (along + .5), z + nz * (out - .7) + nx * (along + .5), .9 + .6 * hash(seed + j, 57), .16, seed + j * 131 + 7, .52, .4);
       }
     }
     offset += count * 8;
@@ -455,7 +478,7 @@ function undergrowth(data: EnvironmentData, gums: readonly number[], quality: Qu
   return stands;
 }
 
-export function createTrees(data: EnvironmentData, quality: Quality, riverStudy = false, atlas?: Texture, spires?: Texture) {
+export function createTrees(data: EnvironmentData, quality: Quality, riverStudy = false, atlas?: Texture, spires?: Texture, ground: Ground = data.ground) {
   const group = new Group();
   group.name = "trees";
   const { count, stride } = data.manifest.sections.trees;
@@ -566,7 +589,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
   const colour = new Color();
   let brushTriangles = 0;
   if (foliage) {
-    undergrowth(data, scrub, quality).forEach((all, tile) => {
+    undergrowth(data, scrub, quality, ground, onWater).forEach((all, tile) => {
       const halves = quality === "high" ? [all.filter(s => s.x < 0), all.filter(s => s.x >= 0)] : [all];
       halves.forEach((stands, half) => {
         if (!stands.length) return;
@@ -635,7 +658,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
         const width = height * kind.aspect * spread * (0.85 + 0.3 * ((tone * 7) % 1));
         turn.setFromAxisAngle(up, tone * Math.PI * 2);
         // Sunk a little so trunks on slopes do not float.
-        matrix.compose(position.set(x, data.ground(x, z) - 0.5, -z), turn, scale.set(width, height, width));
+        matrix.compose(position.set(x, ground(x, z) - 0.5, -z), turn, scale.set(width, height, width));
         if (cards) {
           // Each picture keeps its own proportions; size, mirroring, depth in the ground and tint set trees apart.
           const size = height * (thinned ? 1.04 : 1) * (low.has(k) ? .5 : 1) * (tile === 5 && kind.shape !== "spire" ? .72 : 1)
@@ -655,7 +678,7 @@ export function createTrees(data: EnvironmentData, quality: Quality, riverStudy 
           // Stand it on the lowest ground close round the trunk, so no side of it hangs over a slope. Sunk further than
           // that, the ground slices a straight line through the leaves.
           const reach = Math.abs(wide) * .18, ex = Math.cos(first) * reach, ez = Math.sin(first) * reach;
-          const footing = Math.min(data.ground(x, z), data.ground(x + ex, z + ez), data.ground(x - ex, z - ez));
+          const footing = Math.min(ground(x, z), ground(x + ex, z + ez), ground(x - ex, z - ez));
           position.y = footing - .15 - size * (SINK[tile] + .03 * hash(k, 36));
           if (inCrown) {
             turn.setFromAxisAngle(up, tone * Math.PI * 2);

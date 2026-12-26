@@ -102,6 +102,8 @@ export function patchSum(states: readonly PatchState[], x: number, z: number) {
  * little way apart feel it at different moments. From physics 7.
  */
 export const PUFF = 0.08;
+/** How much deeper the patches are felt from physics 7: at the heart of a gust, and in the hole of a lull. */
+export const KEEN = 1.4;
 export function puff(seconds: number, x: number, z: number) {
   const along = 0.11 * x + 0.07 * z;
   return 1 + PUFF * (0.62 * Math.sin(seconds * 1.9 + along) + 0.38 * Math.sin(seconds * 3.1 - 1.7 * along + 1.3));

@@ -191,8 +191,9 @@ const LIBRARY = /* glsl */ `
   vec3 tideline(vec3 col, vec3 w) {
     // Sampled across the ground both ways, so the patches stay short whichever way the shore runs.
     vec4 n = texture2D(detail, vec2(w.x, w.z + w.y * 3.0) / 2.3);
-    float wet = 1.0 - smoothstep(.26, .50, w.y + (n.r - .5) * .34);
-    col *= mix(vec3(1.0), vec3(.28, .30, .26), wet);
+    float wet = 1.0 - smoothstep(.30, .52, w.y + (n.r - .5) * .30);
+    // Just out of the water it is darkest and greenest; above, it has begun to dry.
+    col *= mix(vec3(1.0), mix(vec3(.13, .15, .11), vec3(.34, .34, .30), smoothstep(.10, .42, w.y)), wet);
     float oyster = smoothstep(.06, .15, w.y) * (1.0 - smoothstep(.22, .36, w.y + (n.g - .5) * .3));
     col = mix(col, vec3(.40, .38, .31), oyster * smoothstep(.55, .68, n.r) * smoothstep(.42, .62, n.a));
     return mix(col, vec3(.030, .045, .022), 1.0 - smoothstep(.0, .09, w.y + (n.b - .5) * .12));
@@ -213,6 +214,13 @@ const LAND = /* glsl */ `
     float near = 1.0 - smoothstep(.12, .24, max(fwidth(w.x), fwidth(w.z)));
     vec4 fine = vec4(.5);
     if (near > 0.0) fine = mix(fine, texture2D(detail, w.xz / 4.3), near);
+    // Closer still, the turf itself: blades in tussocks, with the soil dark between them.
+    float close = 1.0 - smoothstep(.06, .15, max(fwidth(w.x), fwidth(w.z)));
+    if (close > 0.0) {
+      vec4 turf = texture2D(detail, w.xz * vec2(1.05, .82) + .3 * mid.rg);
+      col *= mix(1.0, (.34 + .78 * turf.b + .56 * turf.a) * (.72 + .56 * smoothstep(.35, .65, turf.g)), close);
+      col = mix(col, vec3(.15, .115, .06), .30 * close * smoothstep(.60, .78, turf.r * .5 + fine.a * .5));
+    }
     float green = smoothstep(.0, .035, col.g - max(col.r, col.b));
     col = mix(col, col * vec3(1.95, 1.34, .9), green * smoothstep(.40, .74, big.r * .45 + mid.g * .55));
     col *= mix(vec3(1.0), vec3(.76, .85, .78), green * smoothstep(.50, .82, mid.r));
@@ -289,8 +297,11 @@ const PAINT: Record<Kind, string> = {
   timber: /* glsl */ `
     vec4 grain = texture2D(detail, vec2(vWorld.x + vWorld.z, vWorld.y * 3.0 + (vWorld.x - vWorld.z) * .1) / 2.1);
     diffuseColor.rgb *= .80 + .40 * grain.b;
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(.34, .36, .30), 1.0 - smoothstep(.18, .46, vWorld.y + (grain.r - .5) * .2));
-    diffuseColor.rgb *= 1.0 - .55 * (1.0 - smoothstep(.0, .14, vWorld.y));
+    // Posts and the edges of decks, not the boards people walk on.
+    float upright = 1.0 - smoothstep(.45, .8, abs(vFlat));
+    float wet = upright * (1.0 - smoothstep(.30, .72, vWorld.y + (grain.r - .5) * .34));
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(.36, .39, .30), wet);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.030, .050, .020) * (.6 + .8 * grain.g), .8 * upright * (1.0 - smoothstep(.04, .26, vWorld.y + (grain.b - .5) * .2)));
   `,
 };
 

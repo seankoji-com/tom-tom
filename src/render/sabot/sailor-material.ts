@@ -128,7 +128,7 @@ const DETAIL = /* glsl */ `
     float bunch = bunching(p);
     // Broad pulls run slantwise from where it bunches, as a wet rash top's do.
     float pull = texture2D(kitDetail, vec2(across.x * 1.7 + 0.8 * p.y, p.y * 0.9 - 0.5 * across.x) + 0.05 * mottle).b;
-    kitHeight += cloth * (fold * (0.0026 + 0.0085 * bunch) + pull * (0.0024 + 0.003 * bunch) + 0.0002 * grain * near);
+    kitHeight += cloth * (fold * (0.0014 + 0.0050 * bunch) + pull * (0.0011 + 0.0014 * bunch));
     float hollowed = (1.0 - fold) * (0.10 + 0.42 * bunch) + (1.0 - pull) * 0.12;
     c *= 1.0 - cloth * (hollowed - 0.14 * fold * bunch) + cloth * 0.16 * grain;
     // Seams: round the shoulder, down the sides and the inside of the leg.
@@ -182,6 +182,16 @@ const DETAIL = /* glsl */ `
     c *= mix(vec3(1.0), vec3(1.04, 0.80, 0.76), clamp(flush, 0.0, 1.0) * 0.7);
     float freckle = face * smoothstep(0.66, 0.8, texture2D(kitDetail, across * 9.7).r) * blob(p, vec3(0.028, 1.288, 0.135), 0.026) * near;
     c *= 1.0 - 0.14 * freckle;
+    // Hands: four fingers with a line between each, creased at the knuckles, and rounded so each catches its own light.
+    vec3 hq = vec3(ax, p.y, p.z) - vec3(0.375, 0.852, 0.156);
+    float along = dot(hq, vec3(0.4555, -0.5223, 0.7209)), athwart = dot(hq, vec3(-0.3856, 0.4441, 0.8088));
+    float fingers = skin * step(0.33, ax) * smoothstep(0.060, 0.072, along) * (1.0 - step(0.0555, athwart));
+    float finger = abs(fract((athwart + 0.0205) / 0.0190) - 0.5) * 0.0190;
+    float gap = smoothstep(0.0070, 0.0093, finger) * step(-0.0200, athwart);
+    float knuckle = seamLine(along - 0.082, 0.0009) + 0.7 * seamLine(along - 0.106, 0.0008);
+    c *= 1.0 - fingers * (0.46 * gap + 0.16 * knuckle);
+    c *= mix(vec3(1.0), vec3(1.05, 0.90, 0.87), skin * step(0.33, ax) * smoothstep(0.066, 0.080, along) * (1.0 - smoothstep(0.086, 0.098, along)));
+    kitHeight += fingers * (0.0026 * sqrt(max(0.0, 1.0 - pow(finger / 0.0095, 2.0))) - 0.0005 * knuckle);
     // Hair in strands, kept low: a bright strand on black hair reads as grey.
     vec2 strand = texture2D(kitDetail, vec2(around * 1.4, p.y * 2.0)).ra;
     c *= 1.0 + hair * 0.5 * (strand.x - 0.55);
@@ -229,7 +239,7 @@ const DETAIL = /* glsl */ `
 
     kitSkin = skin;
     kitSheen = 0.55 * cloth + 0.3 * jacket + 0.35 * cap;
-    kitRough = 0.9 * cloth + 0.56 * jacket + 0.72 * straps + 0.85 * cap + 0.62 * boot + 0.55 * skin + 0.8 * hair + 0.2 * eye;
+    kitRough = 0.97 * cloth + 0.72 * jacket + 0.80 * straps + 0.92 * cap + 0.70 * boot + (0.66 + 0.10 * mottle) * skin + 0.8 * hair + 0.2 * eye;
     kitRough = mix(mix(kitRough, 0.9, hem), 0.32, max(buckle, tape));
     kitRough = mix(clamp(kitRough, 0.2, 0.95), 0.12, glasses);
     kitSkin *= 1.0 - glasses;

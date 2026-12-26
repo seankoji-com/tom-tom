@@ -301,6 +301,7 @@ export function concrete(paint: Paint, floor: Floor, cells: number, seed: number
 
 /** A round pile, dark and weedy where the river reaches it. */
 export function roundPile(builder: MeshBuilder, at: Vector3, radius: number, top: number, hex: number) {
+  builder.piles.push({ x: at.x, z: at.z, radius });
   builder.cylinder(at.clone().setY(-1.2), radius * 1.04, 1.42, 0x27301d, 7, radius * 1.04, null);
   builder.cylinder(at.clone().setY(0.22), radius, top - 0.22, hex, 7);
   builder.cylinder(at.clone().setY(0.2), radius * 1.07, 0.07, 0x55584a, 7, radius * 1.02, null);

@@ -35,6 +35,7 @@ function deckPolygon(builder: MeshBuilder, ring: Vector2[], top: number, thickne
 /** A timber pile from the river bed to above the deck. */
 function pile(builder: MeshBuilder, x: number, z: number, top: number, floating: boolean) {
   const base = new Vector3(x, -1.2, -z);
+  builder.piles.push({ x, z: -z, radius: floating ? 0.16 : 0.14 });
   if (floating) {
     builder.cylinder(base, 0.16, top + 1.2, BLACK_PILE, 6);
     builder.cylinder(new Vector3(x, top, -z), 0.19, 0.3, CAP, 6, 0.02);
@@ -114,6 +115,7 @@ export function addJetties(builder: MeshBuilder | ((x: number, z: number) => Mes
   for (let k = 0; k < piles.length; k += 2) {
     if (Math.hypot(piles[k], piles[k + 1]) > reach) continue;
     const b = pick(piles[k], piles[k + 1]);
+    b.piles.push({ x: piles[k], z: -piles[k + 1], radius: 0.17 });
     b.cylinder(new Vector3(piles[k], -1.2, -piles[k + 1]), 0.17, 3.3, TIMBER_PILE, 6);
     b.cylinder(new Vector3(piles[k], 2.1, -piles[k + 1]), 0.19, 0.22, CAP, 6, 0.03);
   }

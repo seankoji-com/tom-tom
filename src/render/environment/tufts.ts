@@ -54,7 +54,7 @@ function clump() {
 }
 
 /** Where clumps stand: on dry ground within reach of the river, gathered in drifts, and clear of the houses. */
-export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: number) => boolean) {
+export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: number) => boolean, ground: (x: number, z: number) => number = data.ground) {
   const { count, stride } = data.manifest.sections.buildings;
   const houses: [x: number, z: number, clear: number][] = [];
   for (let k = 0; k < count; k++) {
@@ -70,9 +70,9 @@ export function tuftPlaces(data: EnvironmentData, nearWater: (x: number, z: numb
     const x = (i + hash(seed, 2) - 0.5) * SPACING, z = (j + hash(seed, 3) - 0.5) * SPACING;
     // Drifts a dozen metres across that run together, with mown ground between them.
     const drift = Math.sin(x * 0.21 + 1.7 * Math.sin(z * 0.13)) + Math.sin(z * 0.24 + 1.4 * Math.sin(x * 0.11));
-    if (hash(seed, 1) > (drift - 0.35) * 0.9 + 0.015) continue;
+    if (hash(seed, 1) > Math.max(0.05, (drift - 0.1) * 0.8)) continue;
     if (Math.hypot(x, z) > REACH || !nearWater(x, z)) continue;
-    const y = data.ground(x, z);
+    const y = ground(x, z);
     if (y < 1.1 || houses.some(([hx, hz, clear]) => Math.hypot(x - hx, z - hz) < clear)) continue;
     places.push({ x, z, y, seed });
   }
@@ -101,10 +101,10 @@ function jettyShade(data: EnvironmentData, lighting: Lighting) {
   return mesh;
 }
 
-export function createTufts(data: EnvironmentData, lighting: Lighting, nearWater: (x: number, z: number) => boolean) {
+export function createTufts(data: EnvironmentData, lighting: Lighting, nearWater: (x: number, z: number) => boolean, ground?: (x: number, z: number) => number) {
   const group = new Group();
   group.name = "ground-cover";
-  const places = tuftPlaces(data, nearWater);
+  const places = tuftPlaces(data, nearWater, ground);
   const material = sceneryShader(new MeshLambertMaterial({ map: blades(), side: DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), "tufts", (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
       #include <map_fragment>
