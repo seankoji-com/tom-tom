@@ -3,8 +3,8 @@
 import { CustomBlending, Mesh, MeshBasicMaterial, Vector3, type Material, type Object3D } from "three";
 
 /** Metres from the lens to the middle of the boat where she is gone, and where she is whole. */
-export const SOLID_NEAR = 2.8;
-export const SOLID_FAR = 5;
+export const SOLID_NEAR = 3.3;
+export const SOLID_FAR = 5.9;
 /** How much of her is left when she stands right between the lens and the player's boat. */
 const BETWEEN = 0.22;
 

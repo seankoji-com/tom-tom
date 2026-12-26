@@ -297,7 +297,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   };
   const slaps = createSlaps(heightAt);
   uniforms.slaps.value = slaps.patches;
-  const hulls = createHullWater(heightAt);
+  const hulls = createHullWater(heightAt, quality === "high");
   uniforms.hulls.value = hulls.places;
   uniforms.hullSpan.value = hulls.span;
   uniforms.hullRun.value = hulls.runs;

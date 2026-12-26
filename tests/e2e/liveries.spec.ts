@@ -320,7 +320,17 @@ test.describe("club liveries", () => {
     expect(again.textures.made).toBe(first.textures.made);
     expect(again.kits.made).toBe(first.kits.made);
     expect(again.gpu.textures).toBe(first.gpu.textures);
-    expect(later.gpu).toEqual(settled.gpu);
+    expect(later.gpu.textures).toBe(settled.gpu.textures);
+    // Which of the four sailors have a ponytail is drawn afresh for each race, so the shapes held differ by up to those.
+    // Over several more races anything kept from each would show past that.
+    const shapes = [settled.gpu.geometries, later.gpu.geometries];
+    for (let race = 0; race < 5; race++) {
+      await club(1);
+      await sample(5);
+      await learn();
+      shapes.push((await sample(3)).gpu.geometries);
+    }
+    expect(Math.max(...shapes) - Math.min(...shapes), shapes.join(" ")).toBeLessThanOrEqual(4);
     expect(later.textures).toEqual(settled.textures);
 
     // New line-ups each series: boats that have left are freed, so the cache and the GPU stay bounded.

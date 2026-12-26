@@ -461,7 +461,11 @@ export const waterFragment = /* glsl */ `
       // Torn by the churning under it into patches a metre or two across, with dark water between.
       vec4 torn = textureLod(rippleMap, vec2(dot(delta, motor.zw) * 0.05 + time * 0.012, dot(delta, vec2(-motor.w, motor.z)) * 0.13), 0.0);
       float patches = smoothstep(0.30, 0.62, 0.6 * torn.b + 0.4 * torn.a);
-      wake += (0.25 + 1.5 * exp(-length(delta) / 18.0)) * smoothstep(0.42, 1.0, wash.x) * (0.35 + 0.9 * patches);
+      // The crest spills in one place and not the next, a few metres at a time, and what has spilled lies behind it in rags.
+      float from = length(delta);
+      vec4 spills = textureLod(rippleMap, p * vec2(0.043, 0.057) + 0.17, 0.0);
+      float spilling = mix(1.0, smoothstep(0.40, 0.66, 0.7 * spills.b + 0.3 * torn.b), smoothstep(5.0, 16.0, from));
+      wake += (0.30 + 1.5 * exp(-from / 18.0)) * smoothstep(mix(0.72, 0.36, spilling), 1.0, wash.x) * spilling * (0.30 + 1.0 * patches);
       wake += wash.y * mix(1.9, 0.35 + 1.5 * patches, smoothstep(2.0, 12.0, length(delta)));
       }
       // White water thrown off her bow and along her sides.

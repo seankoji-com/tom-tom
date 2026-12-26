@@ -43,11 +43,11 @@ const COCKPIT = /* glsl */ `
       vec4 hips = contacts[i];
       // Most boats have one sailor.
       if (hips.w < .001) continue;
-      open_ *= under(p, vec4(hips.xyz, hips.w * .95), .6);
+      open_ *= under(p, vec4(hips.xyz, hips.w * .95), .74);
       for (int k = 1; k < 3; k++) {
         vec4 foot = contacts[i + k];
-        open_ *= under(p, vec4(mix(hips.xyz, foot.xyz, .45), hips.w * .6), .46);
-        open_ *= under(p, vec4(foot.xyz, foot.w * .9), .55);
+        open_ *= under(p, vec4(mix(hips.xyz, foot.xyz, .45), hips.w * .6), .58);
+        open_ *= under(p, vec4(foot.xyz, foot.w * .9), .74);
       }
     }
     // And the soft line of shade under the boom.
@@ -130,7 +130,7 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
         ${rival ? "" : "pressed = overhead(hullLocal);"}
         for (int i = 0; i < 6; i++) {
           vec3 d = (hullLocal - contacts[i].xyz) * vec3(1.0, 1.4, 1.0);
-          pressed *= 1.0 - .44 * step(.001, contacts[i].w) * exp(-dot(d, d) / max(contacts[i].w * contacts[i].w, 1e-6));
+          pressed *= 1.0 - .62 * step(.001, contacts[i].w) * exp(-dot(d, d) / max(contacts[i].w * contacts[i].w, 1e-6));
         }
       }
       float held = mix(1.0, max(well.y, .45), inside) * pressed;

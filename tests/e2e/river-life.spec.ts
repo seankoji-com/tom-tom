@@ -115,16 +115,20 @@ test("a powerboat that runs the Sabot down wrecks her and ends the race", async 
   await page.waitForFunction(() => window.__tomtom.state().boat.wreck !== undefined, undefined, { timeout: 10_000 });
   await expect(page.locator("#countdown")).toHaveText("CRASH!");
   await expect(page.locator("#message")).toContainText("CRASH!");
+  // Where the helm and the boat are is taken in the frame that time comes: a picture first can take half a second on a
+  // busy machine, by when she has swum most of the way back.
+  let landed: { helm: ReturnType<Window["__tomtom"]["thrown"]>[number]; boat: { x: number; z: number } } | undefined;
   for (const [name, seconds] of [["wreck-flying", 0.5], ["wreck-landed", 2.2]] as const) {
-    await page.waitForFunction(at => {
+    const seen = await page.waitForFunction(at => {
       const state = window.__tomtom.state();
-      return (state.tick - state.boat.wreck!.tick) / 60 >= at;
+      if ((state.tick - state.boat.wreck!.tick) / 60 < at) return null;
+      return { helm: { ...window.__tomtom.thrown()[0] }, boat: { x: state.boat.x, z: state.boat.z } };
     }, seconds, { timeout: 30_000 });
+    landed = (await seen.jsonValue())!;
     await page.screenshot({ path: shot(name, info.project.name) });
   }
   // Thrown clear of the boat, the helm treads water chest-deep in her life jacket, head and shoulders out.
-  const helm = (await page.evaluate(() => window.__tomtom.thrown()))[0];
-  const boat = await page.evaluate(() => window.__tomtom.state().boat);
+  const { helm, boat } = landed!;
   expect(helm.thrownOut).toBe(true);
   expect(helm.headY).toBeGreaterThan(0.4);
   expect(helm.y).toBeLessThan(0.1);

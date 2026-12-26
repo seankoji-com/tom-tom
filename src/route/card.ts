@@ -78,7 +78,8 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
     const { from, to } = span(scene.log);
     const progress = playing ? Math.min(1, (now - started) / (ROUTE_REPLAY_SECONDS * 1000)) : 1;
     const tick = from + (to - from) * progress;
-    map.draw(scene, tick, insets(), { heads: true, compass: { x: canvas.clientWidth - 34, z: 34 } });
+    map.draw(scene, tick, insets(), { heads: true, ghost: playing, compass: { x: canvas.clientWidth - 34, z: 34 } });
+    play.style.setProperty("--done", (100 * progress).toFixed(1) + "%");
     if (playing && progress >= 1) {
       playing = false;
       syncPlay();
@@ -107,6 +108,9 @@ export function bindRouteCard(ground: () => RouteScene["ground"]) {
     playing = !reduced.matches;
     started = performance.now();
     syncPlay();
+    // The result has the first word: it stands large for a moment, then draws back to its corner.
+    ribbon.classList.toggle("fresh", playing);
+    if (playing) setTimeout(() => ribbon.classList.remove("fresh"), 2600);
     request = requestAnimationFrame(loop);
   }
   play.addEventListener("click", () => {

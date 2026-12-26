@@ -3,11 +3,12 @@
 // it, the fragment shader takes its slope and breaks foam along it, and ../spray.ts throws drops from its crest.
 //
 // Places are metres ahead of the middle of the boat and to starboard of her centreline.
-import { Vector2, Vector4, type Camera } from "three";
+import { Vector2, Vector3, Vector4, type Camera } from "three";
 import type { Boat } from "../../sim/boat";
 import { radians, unit } from "../../sim/math";
 import { section, stationAt } from "../sabot/hull";
 import { smoothstep } from "../sabot/dims";
+import { rivalShare } from "../sabot/lens-fade";
 
 /** Hulls the shader moves water round at once: the player's and the nearest of the others. */
 export const HULLS = 4;
@@ -82,14 +83,18 @@ export function bowWave(speed: number, heel = 0) {
  * Keeps the shader's hulls: `places` are x, z and the way she points (scene axes); `states` are the level of the water
  * she floats on, speed 0–1, heel −1 (port side low) to 1, and how much she shows; `port` and `starboard` her waterline.
  */
-export function createHullWater(heightAt: (x: number, z: number, time: number) => number) {
+export function createHullWater(heightAt: (x: number, z: number, time: number) => number, fades = false) {
   const slots = (x: number, y: number, z: number, w: number) => Array.from({ length: HULLS }, () => new Vector4(x, y, z, w));
   const places = slots(0, 0, 0, -1), states = slots(0, 0, 0, 0), port = slots(0, 0, 0, 0), starboard = slots(0, 0, 0, 0);
   const near: { boat: Boat; away: number }[] = [];
+  const at = new Vector3(), player = new Vector3();
   const span = new Vector2();
   /** Metres each hull has sailed, over which its foam streams aft; and the race time that was worked out at. */
   const sailed = new WeakMap<Boat, { run: number; time: number }>();
   const runs = Array.from({ length: HULLS }, () => 0);
+  /** `fades`: a rival thins out near the lens (../sabot/lens-fade.ts), and the water she stirs has to go with her. */
+  const shown = (boat: Boat, own: Boat, camera: Camera) => fades
+    ? rivalShare(camera.position, at.set(boat.x, 0.6, -boat.z), player.set(own.x, 0.6, -own.z)) : 1;
   return {
     /** How near the eye the water any hull stirs begins, and how far off it ends: outside that no pixel need ask. */
     span,
@@ -117,7 +122,7 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
         const ahead = unit(boat.heading);
         places[i].set(boat.x, -boat.z, ahead.x, -ahead.z);
         states[i].set(heightAt(boat.x, boat.z, time), Math.min(1, Math.max(0, boat.speed / FULL_SPEED)),
-          Math.min(1, Math.max(-1, boat.heel / FULL_HEEL)), i === 0 ? 1 : 1 - smoothstep(FADE.start, FADE.end, near[i - 1].away));
+          Math.min(1, Math.max(-1, boat.heel / FULL_HEEL)), i === 0 ? 1 : (1 - smoothstep(FADE.start, FADE.end, near[i - 1].away)) * shown(boat, boats[0], camera));
         waterline(boat.heel, port[i], starboard[i]);
         let track = sailed.get(boat);
         if (!track) sailed.set(boat, track = { run: 0, time: boat.time });

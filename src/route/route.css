@@ -35,6 +35,13 @@
 #result #route-play { position: absolute; right: 66px; top: 18px; z-index: 1; margin: 0; min-height: 32px; padding: 4px 10px;
   font-size: 15px; font-variant-numeric: tabular-nums; }
 #result #route-play.primary, #result #route-play { background: #0b1f39e6; }
+#result #route-play { background-image: linear-gradient(#ffc94a, #ffc94a); background-repeat: no-repeat; background-position: left bottom;
+  background-size: var(--done, 0%) 3px; }
+#route-ribbon { transform-origin: left top; }
+@media (prefers-reduced-motion: no-preference) and (min-width: 641px) and (min-height: 501px) {
+  #route-ribbon { transition: transform .6s cubic-bezier(.3, .9, .3, 1); }
+  #route-ribbon.fresh { transform: scale(1.28); }
+}
 #route-play .clock { color: var(--gold); }
 #result:not([data-tab=route]) #route-play { display: none; }
 
