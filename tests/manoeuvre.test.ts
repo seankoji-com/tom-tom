@@ -1,0 +1,84 @@
+// One order at a time: while a sailor carries out a tack or a gybe, nothing on the screen asks for the opposite.
+import { describe, expect, it } from "vitest";
+import { gybing, wayOut } from "../src/coach/manoeuvre";
+import { CoachMemory, updateCoach } from "../src/coach/rules";
+import { GYBE_SHEET } from "../src/sim/gybe";
+import { difference } from "../src/sim/math";
+import { applyEvent, createRace, LIVE_PHYSICS, stepRace, type Assistance, type Key, type RaceState } from "../src/sim/race";
+
+const sailing = (off: number, assistance: Assistance = "club", sheet?: number) => {
+  const state = createRace({ freeWind: 9, assistance, physics: LIVE_PHYSICS });
+  for (let i = 0; i < 180; i++) stepRace(state);
+  const { boat } = state, side = Math.sign(off);
+  Object.assign(boat, { heading: boat.from + off, speed: 2, tack: side > 0 ? "port" : "starboard", steer: 0, ...sheet !== undefined && { sheet } });
+  boat.boom = side * Math.abs(boat.boom);
+  return state;
+};
+const press = (state: RaceState, type: "down" | "up", key: Key) => applyEvent(state, { tick: state.tick, type, key });
+
+describe("the way out from head to wind", () => {
+  it.each([["port", 60, "ArrowLeft", -1], ["starboard", -60, "ArrowRight", 1]] as const)(
+    "is the way she is already turning, all through a tack from %s", (_, off, key, way) => {
+      const state = sailing(off);
+      press(state, "down", key);
+      let seen = 0;
+      for (let i = 0; i < 600; i++) {
+        stepRace(state);
+        const { boat } = state, now = difference(boat.heading, boat.from);
+        const out = wayOut(boat);
+        if (Math.abs(now) >= 43) {
+          expect(out).toBeNull();
+          if (now * way > 0) break;
+          continue;
+        }
+        expect(Math.sign(difference(out!, boat.heading)), `${now.toFixed(0)} degrees off the wind`).toBe(way);
+        seen++;
+      }
+      expect(seen).toBeGreaterThan(30);
+    });
+
+  it("is the short one with the rudder let go", () => {
+    expect(difference(wayOut({ heading: 40, from: 30, steer: 0 })!, 40)).toBeGreaterThan(0);
+    expect(difference(wayOut({ heading: 20, from: 30, steer: 0.05 })!, 20)).toBeLessThan(0);
+    expect(wayOut({ heading: 90, from: 30, steer: -1 })).toBeNull();
+  });
+});
+
+describe("a gybe", () => {
+  /** What the sailor is told on every tick of a gybe from port with the sheet at `sheet`, until the boom is well over. */
+  function through(sheet: number, assistance: Assistance = "club") {
+    const state = sailing(150, assistance, sheet), memory = new CoachMemory();
+    press(state, "down", "ArrowRight");
+    const said: { before: boolean; gybe: ReturnType<typeof gybing>; coach?: string }[] = [];
+    for (let i = 0; i < 400; i++) {
+      stepRace(state);
+      const now = difference(state.boat.heading, state.boat.from);
+      said.push({ before: now > 0, gybe: gybing(state), coach: updateCoach(state, memory)?.id });
+      if (now < 0 && now > -140) break;
+    }
+    return said;
+  }
+
+  it("asks for the sheet to be held in, and never eased, until the stern is through the wind", () => {
+    const said = through(0.3), before = said.filter(s => s.before).slice(20);
+    expect(before.length).toBeGreaterThan(20);
+    expect(new Set(before.map(s => s.gybe))).toEqual(new Set(["hold"]));
+    expect(before.some(s => s.coach === "ease")).toBe(false);
+    expect(said.at(-1)!.gybe).toBeNull();
+  });
+
+  it("asks for it to come in first when it is out", () => {
+    expect(through(1).slice(20, 30).every(s => s.gybe === "sheet in")).toBe(true);
+    expect(GYBE_SHEET.sheet).toBeLessThan(1);
+  });
+
+  it("says nothing on Easy, on a steady run, or coming up from one", () => {
+    expect(through(1, "fun").every(s => s.gybe === null)).toBe(true);
+    const steady = sailing(165);
+    expect(gybing(steady)).toBeNull();
+    steady.boat.steer = -0.8;
+    expect(gybing(steady)).toBeNull();
+    steady.boat.steer = 0.8;
+    expect(gybing(steady)).not.toBeNull();
+  });
+});

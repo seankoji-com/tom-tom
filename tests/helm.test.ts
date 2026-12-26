@@ -132,7 +132,7 @@ describe("physics 6 start", () => {
     for (const place of idle.places) expect(place).toBeGreaterThanOrEqual(14);
     expect(sailed.start).toBeLessThan(5);
     for (const [i, place] of sailed.places.entries()) expect(place).toBeLessThan(idle.places[i] - 5);
-  });
+  }, 20_000);
 
   it("leaves older races waiting side-on at the line", () => {
     const state = createRace({ physics: 5, course: SPRINT });

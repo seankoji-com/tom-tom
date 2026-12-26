@@ -419,6 +419,10 @@ body:not(.touch) #options .pad-help,.touch #options .keys-help{display:none}
   #skills svg{width:20px;height:20px}
   #bearing{top:59px;font-size:15px;padding:5px 11px}
   /* The big numerals stand where the cue does, so the cue waits for them. */
+  @media(min-width:760px){
+    /* Before the start it would lie over the line she is steering for: it goes beside the race strip instead. */
+    .prestart:not(.coached) #bearing{left:312px;top:20px;transform:none}
+  }
   body:has(#countdown:not([hidden])) #bearing{visibility:hidden}
   .pads,.touch{--pad:44px}
   .touch{--tiller-h:72px;--rope-h:clamp(110px,calc(100vh - var(--edge) - var(--dial) - 106px),330px)}

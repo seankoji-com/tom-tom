@@ -344,7 +344,7 @@ export function createWindClock(host: HTMLElement) {
     }
     return pose;
   };
-  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance, wanted?: number, lively = false) => {
+  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance, wanted?: number, lively = false, gybe: "sheet in" | "hold" | null = null) => {
     const knots = Math.round(boat.wind * 10) / 10;
     const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
     const fore = Math.round(boat.fore * 50) / 50;
@@ -439,6 +439,7 @@ export function createWindClock(host: HTMLElement) {
         ? ""
         : Math.abs(off) <= 43
           ? "Bear away"
+          : gybe ? (gybe === "hold" ? "Hold the sheet" : "↑ Sheet in")
           : assistance === "fun" ? "Crew trimming" : Math.abs(pose.boomDeg) > Math.abs(pose.idealBoomDeg)
             ? "↑ Sheet in"
             : "↓ Ease",

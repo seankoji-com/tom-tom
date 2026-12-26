@@ -1,4 +1,5 @@
 import { windwardSide } from "../sim/boat";
+import { gybing } from "./manoeuvre";
 import type { GybeSignal } from "../sim/gybe";
 import { difference } from "../sim/math";
 import { boatName, TICK_RATE, type RaceState } from "../sim/race";
@@ -45,7 +46,7 @@ export const coachRules: CoachRule[] = [
   { id: "move-in", priority: 100, cooldownS: 12, when: ({ boat }) => boat.heel * windwardSide(boat) > 23,
     say: "Move in a little. Your boat is heeling towards you." },
   { id: "bear-away", priority: 90, cooldownS: 12, when: ({ boat }) => boat.trimState === "into wind",
-    say: "Turn your bow away from the wind until the sail fills." },
+    say: ({ boat }) => Math.abs(boat.steer) > 0.15 ? "Keep turning until the sail fills." : "Turn your bow away from the wind until the sail fills." },
   { id: "round", priority: 80, cooldownS: 30, when: ({ boat }) =>
     boat.phase === 1 && markDistance(boat) < 10,
     say: "Round the mark to starboard. Keep it on your right." },
@@ -54,7 +55,7 @@ export const coachRules: CoachRule[] = [
     say: dirtyAirLine },
   { id: "sheet-in", priority: 70, cooldownS: 12, when: ({ boat }) => boat.trimState === "flapping",
     say: "Telltale flicking up? Sheet on a touch." },
-  { id: "ease", priority: 70, cooldownS: 12, when: ({ boat }) => boat.trimState === "tight",
+  { id: "ease", priority: 70, cooldownS: 12, when: s => s.boat.trimState === "tight" && !gybing(s),
     say: "One telltale has dropped. Ease the sheet a touch." },
   { id: "after-tack", priority: 75, cooldownS: 10, when: (s, m) => s.tick - m.tackedAt < 5 * TICK_RATE,
     say: "Across on the new tack! Centre the rudder and settle on the windward side." },

@@ -1,6 +1,7 @@
 import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
+import { gybing, wayOut } from "./coach/manoeuvre";
 import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
@@ -329,15 +330,17 @@ export function syncHud(
   document.body.classList.toggle("crew-trim", state.assistance === "fun");
   // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
   const ideal = sheetForWind(Math.abs(difference(boat.heading, boat.from)));
-  const start = Math.max(0, ideal - 0.08 - 0.24 * 0.33);
-  const end = Math.min(1, ideal + 0.035 + 0.28 * 0.34);
+  // Through a gybe the sheet is held in for the boom, not trimmed for speed: the gold band and the words say so.
+  const gybe = gybing(state);
+  const start = gybe ? 0 : Math.max(0, ideal - 0.08 - 0.24 * 0.33);
+  const end = gybe ? gybeSheetLimit(gybeRuleFor(state.physics, state.assistance, false)) : Math.min(1, ideal + 0.035 + 0.28 * 0.34);
   const band = byId("good-trim");
   band.style.top = start * 100 + "%";
   band.style.height = (end - start) * 100 + "%";
   band.parentElement!.classList.toggle("into-wind", boat.trimState === "into wind");
   byId("sheet-mark").style.top = boat.sheet * 100 + "%";
   // Coached steps give their own instructions (a tack sails into the wind on purpose), so say only what the sail is doing.
-  const feel = (coached || prestart || state.assistance === "fun"
+  const feel = gybe ? (gybe === "hold" ? "Gybing · Hold it in" : "Gybing · Sheet in ↑") : (coached || prestart || state.assistance === "fun"
     ? { drawing: "Drawing", tight: "Sail too tight", flapping: "Sail flapping", "into wind": "Sail luffing · no drive" }
     : { drawing: "Drawing", tight: "Too tight · Ease ↓", flapping: "Luffing · Sheet in ↑", "into wind": "No drive" })[boat.trimState];
   setText(byId("sheet-feel"), feel);
@@ -352,7 +355,8 @@ export function syncHud(
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
   const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance,
-    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : undefined, !!state.gusts || boat.windShadow > 0.05);
+    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : wayOut(boat) ?? undefined,
+    !!state.gusts || boat.windShadow > 0.05, gybe);
   const air = windNote(state, gust);
   const note = byId("wind-note");
   if (note.dataset.air !== (air?.kind ?? "")) note.dataset.air = air?.kind ?? "";
@@ -362,6 +366,7 @@ export function syncHud(
   windSector ??= bindWindSector(byId("windclock"));
   windSector(boat, true);
   const bearing = byId("bearing");
+  document.body.classList.toggle("prestart", prestart);
   if (lesson || (coached && !coached.goal)) setText(bearing, "");
   else if (boat.wreck && state.mode === "sailing" && (state.tick - boat.wreck.tick) / 60 < wreckDuration(boat)) setText(bearing, "Race over");
   else if (boat.finished) setText(bearing, state.mode === "sailing" ? "Fast-forwarding the fleet" : "Race complete");
@@ -375,13 +380,16 @@ export function syncHud(
   else {
     const point = challenge?.goal ?? raceGuide(state).target;
     const target = bearingTo(boat.x, boat.z, point);
-    const aim = challenge || club || boat.phase === 0 ? target : sailingHeading(boat, point);
+    // Head to wind the way out comes first, the same way the wind clock says; the course again once the sail fills.
+    const out = challenge ? null : wayOut(boat);
+    const aim = out ?? (challenge || club || boat.phase === 0 ? target : sailingHeading(boat, point));
     const delta = difference(aim, boat.heading);
     const turn = Math.abs(delta) <= 5 ? Math.abs(boat.steer) > 0.08 ? "Centre the rudder" : "Straight ahead"
       : delta < 0 ? "← Left · port" : "Right · starboard →";
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
-    setText(bearing, [turn, aim !== target ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
+    setText(bearing, [out !== null && Math.abs(delta) > 5 && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
+      out !== null ? "Fill the sail" : aim !== target ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
       .filter(Boolean).join(" · "));
   }
   const prompt = lesson ? lessonPrompt(challenge.index, boat) : undefined;
