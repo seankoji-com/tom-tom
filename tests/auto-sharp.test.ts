@@ -67,16 +67,27 @@ describe("the picture the game picks for itself", () => {
   });
 
   it("goes back to Smooth where even frames are broken by stall after stall, but not for one now and then", () => {
-    /** Frames of 20 ms with one of `stallMs` in every `every`, until the picture changes; how many that took. */
-    const stalling = (every: number, stallMs: number) => {
-      const auto = new AutoSharp("1", false);
-      for (let i = 1; i <= 3000; i++) if (auto.sample(i % every ? 20 : stallMs, FRAME, false, null) === false) return i;
-      return null;
-    };
-    expect(stalling(12, 200)).toBeLessThan(60);
-    expect(stalling(12, 90)).toBeLessThan(100);
-    expect(stalling(150, 200)).toBeNull();
-    expect(stalling(12, 24)).toBeNull();
+    // On a 60 Hz screen, on a 50 Hz one whose pace is not yet known, and on one whose pace the Smooth picture found out.
+    for (const [even, target] of [[FRAME, FRAME], [20, FRAME], [20, 20]]) {
+      /** Even frames with one of `stallMs` in every `every`, until the picture changes; how many that took. */
+      const stalling = (every: number, stallMs: number) => {
+        const auto = new AutoSharp("1", false);
+        for (let i = 1; i <= 3000; i++) if (auto.sample(i % every ? even : stallMs, target, false, null) === false) return i;
+        return null;
+      };
+      const screen = `${even.toFixed(1)} ms frames, ${target.toFixed(1)} ms known`;
+      expect(stalling(12, 200), screen).toBeLessThan(80);
+      expect(stalling(12, 90), screen).toBeLessThan(110);
+      expect(stalling(150, 200), screen).toBeNull();
+      expect(stalling(12, 24), screen).toBeNull();
+    }
+  });
+
+  it("is not put off by two hitches close together, as a race may start with", () => {
+    const auto = new AutoSharp("1", false);
+    expect(sail(auto, 0.3, FRAME)).toBeNull();
+    for (const ms of [240, FRAME, 240]) expect(auto.sample(ms, FRAME, false, null)).toBeNull();
+    expect(sail(auto, 10, FRAME)).toBeNull();
   });
 
   it("goes back to Smooth where every frame takes an age, but not for the page being put aside", () => {

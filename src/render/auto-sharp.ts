@@ -88,9 +88,10 @@ export class AutoSharp {
       // Nothing else finds out the screen's own pace while the picture is Sharp. A slow screen's even frames are not late,
       // but stalls among them are.
       const pace = screenPaced(p50, p90) ? Math.max(targetMs, p50) : targetMs;
-      const late = average > pace * LATE && p90 > targetMs * LATE;
-      this.streak = late ? this.streak + 1 : 0;
-      return this.streak >= LATE_WINDOWS || late && average > pace * VERY_LATE ? this.turn(false) : null;
+      // Going by the average, as a long stall in every dozen frames spoils a race without showing in their ninetieth in a
+      // hundred. One window is enough only if most of it dragged: a hitch or two can do that to an average.
+      this.streak = average > pace * LATE ? this.streak + 1 : 0;
+      return this.streak >= LATE_WINDOWS || average > pace * VERY_LATE && p50 > pace * LATE ? this.turn(false) : null;
     }
     const clean = !eased && average <= targetMs * CLEAN_AVERAGE && p90 <= targetMs * CLEAN_P90;
     const spare = this.timed ? card !== null && card <= targetMs * SPARE : true;
