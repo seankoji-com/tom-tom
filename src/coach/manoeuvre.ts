@@ -1,12 +1,14 @@
 // What the sailor is in the middle of. Everything on the screen that gives an order asks here first, so that no two of them
 // ask for different things half way through a tack or a gybe.
-import type { Boat } from "../sim/boat";
+import { boomAngle, type Boat } from "../sim/boat";
 import { gybeRuleFor, gybeSheetLimit, onRun } from "../sim/gybe";
 import { difference } from "../sim/math";
 import type { RaceState } from "../sim/race";
 
 /** Degrees either side of the wind in which a sail gives no drive, and the closest a Sabot is sailed to it. */
 const NO_GO = 43, CLOSE_HAULED = 54;
+/** The boom is over once it lies this far out on the new side, radians, or most of the way to where the sheet lets it. */
+const OVER = 0.26;
 /** Rudder, of 1, that counts as turning rather than holding a course. */
 const TURNING = 0.15;
 
@@ -21,14 +23,19 @@ export function wayOut({ heading, from, steer }: Pick<Boat, "heading" | "from" |
   return from + way * CLOSE_HAULED;
 }
 
+/** Whether she is being turned through the wind right now, as opposed to lying stopped in it. */
+export const tacking = (boat: Pick<Boat, "heading" | "from" | "steer">) => wayOut(boat) !== null && Math.abs(boat.steer) > TURNING;
+
 /**
- * Turning the stern through the wind on a run, before the boom has come over: `sheet in` while the sheet is too far out for
- * the boom to cross gently, then `hold`. Null at any other time, and on Easy, whose crew has the sheet. Once the wind is on
- * the other side the ordinary trim is right again: she eases as she comes up.
+ * Turning the stern through the wind on a run, until the boom is seen to be over: `sheet in` while the sheet is too far out
+ * for it to cross gently, then `hold`. Null at any other time, and on Easy, whose crew has the sheet. With the boom out on
+ * the new side the ordinary trim is right again: she eases as she comes up.
  */
 export function gybing({ assistance, physics, boat }: Pick<RaceState, "assistance" | "physics" | "boat">): "sheet in" | "hold" | null {
   if (assistance === "fun" || boat.finished || boat.wreck || boat.recover > 0 || !onRun(boat.heading, boat.from)) return null;
   const off = difference(boat.heading, boat.from);
-  if (boat.steer * Math.sign(off) <= TURNING) return null;
+  // The wind crosses the stern first and the boom follows it: for that moment she is still in the gybe, whatever the rudder.
+  const crossing = boat.boom * Math.sign(off) < Math.min(OVER, 0.6 * boomAngle(boat.sheet));
+  if (!crossing && boat.steer * Math.sign(off) <= TURNING) return null;
   return boat.sheet > gybeSheetLimit(gybeRuleFor(physics, assistance, false)) ? "sheet in" : "hold";
 }

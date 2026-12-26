@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { gybing, wayOut } from "../src/coach/manoeuvre";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
+import { coachingTip } from "../src/hud";
+import { coursePoint } from "../src/sim/boat";
 import { GYBE_SHEET } from "../src/sim/gybe";
 import { difference } from "../src/sim/math";
 import { applyEvent, createRace, LIVE_PHYSICS, stepRace, type Assistance, type Key, type RaceState } from "../src/sim/race";
@@ -65,6 +67,37 @@ describe("a gybe", () => {
     expect(new Set(before.map(s => s.gybe))).toEqual(new Set(["hold"]));
     expect(before.some(s => s.coach === "ease")).toBe(false);
     expect(said.at(-1)!.gybe).toBeNull();
+  });
+
+  it("keeps the hold until the boom is out on the new side, even with the rudder let go", () => {
+    const state = sailing(150, "club", 0.3);
+    press(state, "down", "ArrowRight");
+    let after = 0, over = false;
+    for (let i = 0; i < 400 && !over; i++) {
+      stepRace(state);
+      const { boat } = state;
+      if (difference(boat.heading, boat.from) >= 0) continue;
+      if (!after) press(state, "up", "ArrowRight");
+      over = boat.boom < -0.2;
+      if (over) continue;
+      after++;
+      expect(gybing(state), `boom at ${boat.boom.toFixed(2)}`).toBe("hold");
+    }
+    expect(over).toBe(true);
+    expect(after).toBeGreaterThan(5);
+    for (let i = 0; i < 30; i++) stepRace(state);
+    expect(gybing(state)).toBeNull();
+  });
+
+  it("puts the manoeuvre in hand ahead of a tip about the last wave", () => {
+    const state = sailing(20);
+    Object.assign(state.boat, coursePoint(60, 0));
+    state.announcementTime = 0;
+    state.washFeedback = { until: Infinity, clean: false } as RaceState["washFeedback"];
+    state.boat.steer = -0.8;
+    expect(coachingTip(state)).toBe("Keep turning until the sail fills.");
+    state.boat.steer = 0;
+    expect(coachingTip(state)).toContain("point your bow");
   });
 
   it("asks for it to come in first when it is out", () => {

@@ -1,7 +1,7 @@
 import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
-import { gybing, wayOut } from "./coach/manoeuvre";
+import { gybing, tacking, wayOut } from "./coach/manoeuvre";
 import { dirtyAirLine } from "./coach/rules";
 import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
@@ -192,6 +192,10 @@ export function coachingTip(state: RaceState, coachLine = "") {
       return `Round the ${first.name} first. Keep the orange buoy on your right.`;
   }
   const { pass, washFeedback } = state;
+  // Half way through a tack or a gybe that comes first: how the last wave was crossed can wait, or be let go.
+  const gybe = gybing(state);
+  if (gybe) return gybe === "hold" ? "Gybing! Hold the sheet in until the boom is across." : gybeWarning(state);
+  if (!boat.recover && tacking(boat)) return "Keep turning until the sail fills.";
   if (!boat.recover && washFeedback && boat.time < washFeedback.until)
     return washFeedback.clean ? "Nice crossing! Bow first, less wobble." : "Next time, point your bow straight into the waves.";
   if (pass && !pass.seen && !boat.recover && pass.age > 2.5 && pass.age < (pass.kind === "RiverCat" ? 14 : 12)) {
@@ -388,7 +392,8 @@ export function syncHud(
       : delta < 0 ? "← Left · port" : "Right · starboard →";
     const metres = Math.ceil(Math.hypot(boat.x - point.x, boat.z - point.z));
     const marked = !challenge && boat.phase !== 0 && document.getElementById("target-tag")?.hidden === false;
-    setText(bearing, [out !== null && Math.abs(delta) > 5 && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
+    if (gybe && !challenge && Math.abs(boat.steer) > 0.15) setText(bearing, boat.steer < 0 ? "← Keep turning · port" : "Keep turning · starboard →");
+    else setText(bearing, [out !== null && Math.abs(delta) > 5 && Math.abs(boat.steer) > 0.15 ? turn.replace("Left", "Keep turning").replace("Right", "Keep turning") : turn,
       out !== null ? "Fill the sail" : aim !== target ? "Sail upwind" : marked ? "" : metres + " m", club ? bearingText(target) : ""]
       .filter(Boolean).join(" · "));
   }

@@ -293,6 +293,8 @@ test.describe("club liveries", () => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
     await startRiver(page);
+    // The banks bring three pictures of their own, which a busy machine can still be loading when the race is up.
+    await page.waitForFunction(() => window.__tomtom.environment().ready, undefined, { timeout: 60_000 });
     await ready(page, 3);
     const sample = async (boats: number) => {
       await ready(page, boats);
