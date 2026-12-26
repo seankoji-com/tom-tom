@@ -1,7 +1,7 @@
 // Sailing model ported from the 2D prototype (Tom-Tom-Harbour.html lines 256-483).
 // The archived one-mark race retains its original polar for tests/parity.test.ts.
 import { polarDrive } from "./polar";
-import { moveRudder, slowBite } from "./helm";
+import { bearingAway, moveRudder, slowBite } from "./helm";
 import type { FleetBoat } from "./fleet";
 import { approach, bearingTo, clamp, degrees, difference, distance, mix, radians, unit, wrap, type Point } from "./math";
 
@@ -312,6 +312,8 @@ export interface Boat {
   carrySpeed?: boolean;
   /** Physics 6 rudder (src/sim/helm.ts): more bite when slow, and it eases back to the middle instead of snapping. */
   helm6?: boolean;
+  /** Physics 7: she bears away more readily (bearingAway). */
+  helm7?: boolean;
   /** The held steering key is a real key, not a stick or tiller, so the rudder builds up the longer it is held. */
   keyHelm?: boolean;
   /** Let go, and on the way back to the middle. */
@@ -802,6 +804,7 @@ export function updateBoat(
   boat.speed = approach(boat.speed, targetSpeed, rate, dt);
   // A nearly stopped boat still turns slowly, so an inexperienced sailor can recover from a stall.
   const rudderRate = 12 + 27 * clamp(boat.speed / 2.6, 0, 1) + (boat.helm6 ? slowBite(boat.speed) : 0)
+    + (boat.helm7 ? bearingAway(boat, offWind, apparent) : 0)
     + turning * 23 * clamp((boat.speed - 0.3) / 0.9, 0, 1);
   // Physics 6: until she has started, a centred tiller holds her course. Weather helm would otherwise bring an
   // untouched boat round onto the line by herself.

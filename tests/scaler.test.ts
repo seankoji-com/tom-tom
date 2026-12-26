@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadEnvironment, type Manifest } from "../src/render/environment/data";
 import { fetchBinaryAsset, maybeGunzip } from "../src/render/gzip";
 import { glbDeclaredLength, loadSailorAsset } from "../src/render/sabot/sailor-asset";
-import { ResolutionScaler, resolveQuality } from "../src/render/scaler";
+import { ResolutionScaler, resolveQuality, resolveSharp } from "../src/render/scaler";
 
 function feed(scaler: ResolutionScaler, frames: number, dtMs: number) {
   const steps: number[] = [];
@@ -143,6 +143,15 @@ describe("resolveQuality", () => {
     expect(resolveQuality("", null, true, 16)).toBe("low");
     expect(resolveQuality("", null, false, 4)).toBe("low");
     expect(resolveQuality("", null, false, 8)).toBe("high");
+  });
+});
+
+describe("resolveSharp", () => {
+  it("is off until chosen, and the address wins over what was saved", () => {
+    expect(resolveSharp("", null)).toBe(false);
+    expect(resolveSharp("", "1")).toBe(true);
+    expect(resolveSharp("?sharp=0", "1")).toBe(false);
+    expect(resolveSharp("?sharp=1", "0")).toBe(true);
   });
 });
 

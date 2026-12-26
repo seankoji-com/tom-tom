@@ -24,9 +24,10 @@ const FLEET = 9;
 /**
  * Share of a screen's width and height the scene is drawn at before it is sharpened up to size. A budget of pixels, not
  * one share for all: a small window has time to spare, and is drawn in full. `eased` is how far the frame rate has had
- * it cut (./scaler.ts), 1 for not at all.
+ * it cut (./scaler.ts), 1 for not at all. `sharp` draws every pixel, whatever it costs: the sailor asked for it.
  */
-export function drawnShare(boats: number, width: number, height: number, eased = 1) {
+export function drawnShare(boats: number, width: number, height: number, eased = 1, sharp = false) {
+  if (sharp) return 1;
   const share = Math.sqrt((boats > FLEET ? FLEET_BUDGET : BUDGET) / Math.max(1, width * height));
   return Math.max(LEAST, Math.min(1, share) * eased);
 }
@@ -40,6 +41,8 @@ export interface Picture {
   /** Pixels drawn for each CSS pixel. The screen's own stay as they are, so stepping this never resizes the canvas. */
   setRatio(ratio: number): void;
   readonly ratio: number;
+  /** More looks at each edge, for a picture drawn in full on a computer with time to spare. */
+  setFine(fine: boolean): void;
   /** Compiles a model's shaders for the target they will be drawn to. */
   compile(object: Object3D, camera: Camera, scene?: Scene): Promise<unknown>;
   dispose(): void;
@@ -200,6 +203,13 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
   return {
     get ratio() { return ratio; },
     setRatio(next) { ratio = next; },
+    setFine(fine) {
+      const samples = fine ? 4 : 2;
+      if (target.samples === samples) return;
+      target.samples = samples;
+      // The card builds it afresh the next time it is drawn to.
+      target.dispose();
+    },
     draw(scene, camera) {
       fit();
       film.value = renderer.toneMappingExposure;

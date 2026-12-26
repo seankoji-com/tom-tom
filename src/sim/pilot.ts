@@ -4,7 +4,7 @@ import {
 } from "./boat";
 import { bearingTo, clamp, difference, radians, unit, type Point } from "./math";
 import { rivalStyle } from "./fleet";
-import type { RaceState } from "./race";
+import { castsShadows, type RaceState } from "./race";
 import {
   between, boatMark, closestApproach, dot, giveWay, HULL_LENGTH, latchedInside, markDistance, needsPenaltyMarkClearance,
   lineSides, PENALTY_CLEARANCE,
@@ -141,6 +141,8 @@ function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"]
       z: boat.z + 4 * forward.z + side * 4 * crosswind.z,
     });
   }
+  // Only club rivals set out to cover another boat. In other races they do no more than look for clear air.
+  if (state.startMode !== "club") return heading;
   // Stagger short covering attempts between rivals, and keep moving down the course.
   if ((state.tick + index * 137) % 600 >= (style?.coverTicks ?? 120)) return heading;
   const upwind = unit(boat.from);
@@ -250,7 +252,7 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
       heading = boat.heading + side * (danger.rule === 12 ? 32 : 46);
     }
   } else if (hold && Math.abs(difference(boat.heading, boat.from)) >= 43) heading = boat.heading;
-  else if (state.startMode === "club" && launching && !sailor.recalled && !inside && !outside)
+  else if (castsShadows(state) && launching && !sailor.recalled && !inside && !outside)
     heading = windTactics(state, index, fleet, target, heading);
 
   const input = steerToHeading(boat, keepClearOfMark(boat, heading));

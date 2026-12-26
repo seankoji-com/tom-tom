@@ -5,7 +5,7 @@ import { courseHeading, RIVER_COURSE, SPRINT, type Course } from "../src/sim/boa
 import { fleetInput } from "../src/sim/pilot";
 import { slowBite } from "../src/sim/helm";
 import { difference } from "../src/sim/math";
-import { applyEvent, COUNTDOWN_SECONDS, createRace, racePlace, stepRace, TICK_RATE, type Physics, type RaceState } from "../src/sim/race";
+import { applyEvent, COUNTDOWN_SECONDS, createRace, LIVE_PHYSICS, racePlace, stepRace, TICK_RATE, type Physics, type RaceState } from "../src/sim/race";
 import { capsuleContact } from "../src/sim/rules";
 
 const run = (state: RaceState, ticks: number) => { for (let i = 0; i < ticks; i++) stepRace(state); };
@@ -61,7 +61,7 @@ describe("physics 6 start", () => {
   const key = (state: RaceState, name: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown", want: boolean) => {
     if (want !== state.held.has(name)) press(state, want ? "down" : "up", name);
   };
-  const live = (course: Course, physics: Physics = 6) =>
+  const live = (course: Course, physics: Physics = LIVE_PHYSICS) =>
     createRace({ physics, assistance: "club", course, trafficRoll: 0.5, runOut: true });
   const crossed = (state: RaceState) => state.tick >= 60 * TICK_RATE || state.startTime !== null;
 

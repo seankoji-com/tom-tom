@@ -203,6 +203,26 @@ export function coachingTip(state: RaceState, coachLine = "") {
   return markReminder(boat) || gybeWarning(state) || coachLine || dirtyAirLine(state);
 }
 
+/** Share of the breeze a sail upwind has to take before the sailor is told. */
+const DIRTY_AIR = 0.12;
+/** And how far from the steady breeze a patch has to be. */
+const GUSTY = 0.1;
+/**
+ * What the breeze at the boat is doing, for the note under the wind clock: another boat's lee before a gust or a lull,
+ * as that is the one the sailor can sail out of. Null in a steady breeze and where there is nothing to be done.
+ */
+export function windNote({ mode, boat, rivals, countdown }: RaceState, gust: number): { kind: "dirty" | "gust" | "lull"; text: string } | null {
+  if (mode !== "sailing" || countdown > 0 || boat.finished || boat.recover > 0 || boat.wreck) return null;
+  const taken = 0.55 * boat.windShadow;
+  if (taken >= DIRTY_AIR) {
+    const rival = boat.shadowedBy === null ? undefined : rivals[boat.shadowedBy - 1];
+    return { kind: "dirty", text: `Dirty air · ${rival ? boatName(rival) + " · " : ""}−${Math.round(100 * taken)}%` };
+  }
+  if (gust >= 1 + GUSTY) return { kind: "gust", text: "Gust · more wind" };
+  if (gust <= 1 - GUSTY) return { kind: "lull", text: "Lull · less wind" };
+  return null;
+}
+
 export interface HudExtras {
   /** Current coach callout, shown when no race announcement is active. */
   coachLine?: string;
@@ -332,7 +352,11 @@ export function syncHud(
   const gust = state.gusts && state.wind.speed > 0 ? boat.wind / (state.wind.speed * (1 - .55 * boat.windShadow)) : 1;
   const scale = state.wind.responsive ? 1 : localSpeedScale(gust, boat.windShadow);
   const ratio = windClock(boat, state.wind.responsive, scale, windDescription, challenge?.seats() ?? playerSeats(state), state.assistance,
-    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : undefined);
+    state.mode === "sailing" && state.countdown > 0 && !challenge ? courseHeading : undefined, !!state.gusts || boat.windShadow > 0.05);
+  const air = windNote(state, gust);
+  const note = byId("wind-note");
+  if (note.dataset.air !== (air?.kind ?? "")) note.dataset.air = air?.kind ?? "";
+  if (air) setText(note, air.text);
   byId("needle").setAttribute("transform", `rotate(${ratio*160-80} 32 31)`);
   byId("speed-card").classList.toggle("full-speed", ratio === 1);
   windSector ??= bindWindSector(byId("windclock"));

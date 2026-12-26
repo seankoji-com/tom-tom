@@ -34,7 +34,7 @@ import { cockpitAt, sailorModel, type SailorLook } from "./render/sabot/sailor";
 import { Glide } from "./render/glide";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
-import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
+import { QUALITY_KEY, ResolutionScaler, resolveQuality, resolveSharp, SHARP_KEY } from "./render/scaler";
 import { createTraffic, ROWING_LANES, rowingPose } from "./render/traffic";
 import { arrowTarget, createTargetArrow } from "./render/target-arrow";
 import { wreckOrigin, wreckView } from "./render/wreck";
@@ -48,7 +48,7 @@ import { createWater, type WaterFrame } from "./render/water";
 import { canDevelop, drawnShare, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
-  applyEvent, CLUB_RIVALS, createRace, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
+  applyEvent, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
 import { wreckAge, wreckDuration } from "./sim/wash";
@@ -134,10 +134,14 @@ renderer.setOpaqueSort(boatsNearestFirst);
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
 const picture = developing ? createPicture(renderer, scaler.pixelRatio) : null;
+/** The sailor asked for every pixel to be drawn, even if the frame rate drops. */
+let sharp = false;
+try { sharp = resolveSharp(location.search, localStorage.getItem(SHARP_KEY)); } catch { sharp = resolveSharp(location.search, null); }
 /** Fits the size the scene is drawn at to the window, the fleet and how the graphics card is coping. */
 function fitPicture(ratio = scaler.pixelRatio) {
-  const share = drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio, ratio / scaler.maxRatio);
+  const share = drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio, ratio / scaler.maxRatio, sharp);
   picture?.setRatio(scaler.maxRatio * share);
+  picture?.setFine(sharp);
 }
 /** Pixels drawn for each CSS pixel. */
 const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
@@ -205,6 +209,27 @@ if (qualityButton) {
     location.assign(url.href);
   });
 }
+
+const sharpButton = document.querySelector<HTMLButtonElement>("#sharp-toggle")!;
+function labelSharp() {
+  sharpButton.textContent = sharp ? "Picture: Sharp" : "Picture: Smooth";
+  sharpButton.setAttribute("aria-pressed", String(sharp));
+  sharpButton.title = sharp
+    ? "Every pixel is drawn. If sailing looks jerky, switch back to Smooth"
+    : "Keeps sailing smooth. Sharp draws every pixel, for faster computers";
+}
+labelSharp();
+// Low graphics always draws straight to the screen.
+sharpButton.hidden = !picture;
+sharpButton.addEventListener("click", () => {
+  sharp = !sharp;
+  try { localStorage.setItem(SHARP_KEY, sharp ? "1" : "0"); } catch { /* This session only. */ }
+  labelSharp();
+  fitPicture();
+  scaler.resetWindow();
+  // The sailor is looking at a paused race: show them the change straight away.
+  if (frames) drawScene();
+});
 
 function precompileScene() {
   void compile(world.scene).then(() => {
@@ -448,7 +473,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : 6, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -573,6 +598,14 @@ function launchRace(club: boolean) {
   brief(wind, club, course => restart(undefined, { startMode: club ? "club" : "learn", course }));
 }
 
+// A phone held sideways has no room for the help under the settings: there it waits to be opened.
+const help = optionsPanel.querySelector<HTMLDetailsElement>("#sail-help")!, helpPane = optionsPanel.querySelector<HTMLElement>(".options-scroll")!;
+if (matchMedia("(max-height: 460px)").matches) help.open = false;
+const cueMore = () => helpPane.classList.toggle("more", helpPane.scrollHeight - helpPane.scrollTop - helpPane.clientHeight > 40);
+helpPane.addEventListener("scroll", cueMore, { passive: true });
+help.addEventListener("toggle", cueMore);
+new ResizeObserver(cueMore).observe(helpPane);
+
 function pause() {
   if (optionsPanel.open || document.querySelector("#river-dialog[open]")) return;
   saveSpeed();
@@ -587,6 +620,7 @@ function pause() {
   daylight.parentElement!.hidden = !docked;
   sailing.pause(docked || (!ladder.run && !review.state && !replaying && race.mode === "sailing"));
   optionsPanel.showModal();
+  cueMore();
 }
 function home() {
   restart(undefined, { startMode: "learn" }, true);
@@ -818,7 +852,7 @@ function frame(now: number) {
       requestAnimationFrame(frame);
       return;
     }
-  } else if (!preview && !debugCam) {
+  } else if (!preview && !debugCam && !sharp) {
     const nextRatio = scaler.sample(rawDtMs);
     if (nextRatio !== null) {
       dprStepped = true;

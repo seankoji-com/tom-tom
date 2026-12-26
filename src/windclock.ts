@@ -344,7 +344,7 @@ export function createWindClock(host: HTMLElement) {
     }
     return pose;
   };
-  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance, wanted?: number) => {
+  const update = (boat: Boat, responsive = false, scale = 1, description = "", seats: Seats = raceSeats(boat), assistance?: Assistance, wanted?: number, lively = false) => {
     const knots = Math.round(boat.wind * 10) / 10;
     const hike = Math.round(boat.weight * windwardSide(boat) * 50) / 50;
     const fore = Math.round(boat.fore * 50) / 50;
@@ -379,7 +379,8 @@ export function createWindClock(host: HTMLElement) {
       }
       lastWind = windKey;
     }
-    set(breeze, Math.round(boat.wind) + " kn");
+    // To the nearest tenth where the breeze comes and goes, so it can be seen to.
+    set(breeze, (lively ? boat.wind.toFixed(1) : Math.round(boat.wind)) + " kn");
     const balance = seatBalance(boat, seats);
     const flat = Math.abs(off) > 43 && balance.seated && balance.trimmed;
     const ratio = speedFraction(boat.speed, strength, pace * scale);

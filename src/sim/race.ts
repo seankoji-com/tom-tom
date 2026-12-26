@@ -22,7 +22,7 @@ import {
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { driftWreck, normaliseTrafficRoll, stepTraffic, trafficPlan, wreckDuration, type Pass, type PlannedPass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
-import { gustFactor, gustField, type GustField } from "./gusts";
+import { gustFactor, gustField, puff, type GustField } from "./gusts";
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -40,7 +40,9 @@ export const CLUB_LAPS = 2;
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
 /** Simulation version of a race; see RaceOptions.physics. */
-export type Physics = 2 | 3 | 4 | 5 | 6;
+export type Physics = 2 | 3 | 4 | 5 | 6 | 7;
+/** The version live races are sailed at. */
+export const LIVE_PHYSICS: Physics = 7;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
@@ -98,14 +100,16 @@ export interface RaceOptions {
    * prevented, and a short knock (src/sim/gybe.ts GybeRule). Version 5 makes the rowing quads solid so colliding
    * with them knocks the Sabot back and makes the crew shout. Version 6 starts every boat already sailing toward
    * the line (src/sim/helm.ts), gives the helm a progressive feel and more bite when slow, keeps a little more room
-   * between hulls, and makes a crash gybe lurch. Recordings replay at the version they were sailed.
+   * between hulls, and makes a crash gybe lurch. Version 7 puts every race above Easy in the lee of the sails upwind
+   * (castsShadows), gives the breeze on Hard its puffs (src/sim/gusts.ts puff) and lets the sailor bear away more
+   * readily. Recordings replay at the version they were sailed.
    */
   physics?: Physics;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
 export interface RaceBoat extends Boat {
-  /** Club-mode shadow from the strongest upwind sail, 0 (clear) to 1. */
+  /** Shadow from the strongest upwind sail, 0 (clear) to 1. See castsShadows. */
   windShadow: number;
   shadowedBy: number | null;
   gybeRoll: number;
@@ -241,7 +245,10 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
   if ((physics ?? 0) >= 6) {
     for (const boat of boats) {
       // The new helm is the sailor's. Rivals keep theirs, so they round marks no faster and stay as beatable.
-      if (!boat.entry) boat.helm6 = true;
+      if (!boat.entry) {
+        boat.helm6 = true;
+        if (physics! >= 7) boat.helm7 = true;
+      }
       if (course === PROTOTYPE_COURSE || freeWind) continue;
       setStartPose(boat, wind.from, boat.lane, boat.entry?.row);
       boat.boomSide = Math.sign(boat.boom);
@@ -360,11 +367,19 @@ function boatFrame({ x, z, heading, speed, leeway, from, tack, phase, recover, f
   return { x, z, heading, speed, leeway, from, tack, phase, recover, finished, boom };
 }
 
-function measureShadows(boats: RaceBoat[], from: number, club: boolean) {
+/**
+ * Whether a sail upwind takes the breeze from the boats behind it: always in a club race, and from physics 7 in any
+ * other race above Easy.
+ */
+export const castsShadows = ({ startMode, physics, assistance, freeSail }: Pick<RaceState, "startMode" | "physics" | "assistance" | "freeSail">) =>
+  startMode === "club" || (physics ?? 0) >= 7 && assistance !== "fun" && !freeSail;
+
+function measureShadows(boats: RaceBoat[], from: number, on: boolean, club: boolean) {
   boats.forEach((boat, index) => {
     boat.windShadow = 0;
     boat.shadowedBy = null;
-    if (!club || boat.finished || boat.recover > 0) return;
+    // Outside club races a boat is left clear air until she has started: a learner's start is hard enough.
+    if (!on || !club && boat.phase === 0 || boat.finished || boat.recover > 0) return;
     boats.forEach((other, source) => {
       if (index === source || other.finished || other.recover > 0) return;
       const strength = windShadowAt(boat, other, from);
@@ -388,7 +403,8 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   const shadow = boat.windShadow;
   // The breeze where this boat is: a gust or lull patch, then the shadow of a sail upwind. A steady race wind
   // with no patch and no shadow is passed unchanged, so a steady race replays exactly as before.
-  const gust = gustFactor(state.gusts, boat.x, boat.z, state.tick * TICK);
+  const patch = gustFactor(state.gusts, boat.x, boat.z, state.tick * TICK);
+  const gust = state.gusts && (state.physics ?? 0) >= 7 ? patch * puff(state.tick * TICK, boat.x, boat.z) : patch;
   const local = gust * (1 - 0.55 * shadow);
   const wind = local !== 1 ? { ...state.wind, speed: state.wind.speed * local } : state.wind;
   if (state.countdown > 0 && Math.abs(difference(boat.heading, wind.from)) < 40) input.neutral = true;
@@ -464,7 +480,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     const seconds = state.tick * TICK;
     state.wind.from = steadyWind.from + 4 * Math.sin(seconds / 12) + 2 * Math.sin(seconds / 5);
   }
-  measureShadows(boats, state.wind.from, club);
+  measureShadows(boats, state.wind.from, castsShadows(state), club);
   const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
   const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
   stepTraffic(state, dt);

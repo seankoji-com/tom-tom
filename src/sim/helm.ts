@@ -53,6 +53,15 @@ export function slowBite(speed: number) {
 }
 
 /**
+ * Physics 7: extra turn rate, degrees a second at full rudder, while she turns away from the wind. A sail pulls the
+ * bow up toward the wind, so she bears away best with the sheet eased, as a sailor is taught to do it.
+ */
+export function bearingAway(boat: Boat, offWind: number, apparent: number) {
+  if (boat.steer * apparent >= 0) return 0;
+  return 13 * clamp((offWind - 45) / 30, 0, 1) * (0.45 + 0.55 * clamp(boat.sheet / 0.45, 0, 1)) * clamp(boat.speed / 1.2, 0, 1);
+}
+
+/**
  * The start: every boat is already sailing, on a reach below the course, so the sailor only has to turn up toward
  * the line and the sail stays full all the way. An untouched boat sails on past the outer end of the line.
  */

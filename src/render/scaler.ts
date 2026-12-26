@@ -194,6 +194,12 @@ export class ResolutionScaler {
 }
 
 export const QUALITY_KEY = "tom-tom-quality";
+export const SHARP_KEY = "tom-tom-sharp";
+
+/** Whether every pixel is drawn, frame rate or no: `?sharp=1` or `0`, else as last chosen in Settings, else not. */
+export function resolveSharp(search: string, saved: string | null) {
+  return (new URLSearchParams(search).get("sharp") ?? saved) === "1";
+}
 
 /** Chooses initial quality: explicit URL override > saved preference > low-power device heuristic. */
 export function resolveQuality(search: string, saved: string | null, coarsePointer: boolean, cores?: number): Quality {

@@ -227,6 +227,9 @@ dialog h3{margin:18px 0 8px;font:400 var(--heading)/1.15 var(--display)}
 /* More below: the text fades out under the footer instead of being cut through. */
 .options-scroll::after{content:"";flex:none;position:sticky;bottom:0;height:34px;margin-top:-14px;pointer-events:none;
   background:linear-gradient(#0b1f3900,#0b1f39)}
+/* And an arrow says there is more to scroll to, until there isn't. */
+.options-scroll.more::after{content:"▾ More" / "";height:44px;display:grid;place-items:end center;color:var(--gold);font-size:14px;font-weight:850;
+  background:linear-gradient(#0b1f3900,#0b1f39 55%)}
 #options details{text-align:left}
 #options dl{margin:0}
 #options summary{padding:4px 0}
@@ -676,6 +679,17 @@ body.feel #tools,.feel #skills{top:var(--edge)}
   #windclock .compass{font-size:14px}
   #windclock .breeze{font-size:19px}
 }
+
+/* What the breeze at the boat is doing: another boat's dirty air, a gust or a lull. Beside the dial, under the slab. */
+#wind-note{top:calc(var(--edge) + 146 * var(--u));right:calc(var(--edge) + var(--dial) + 8px);padding:.36em .85em;border-radius:99px;
+  font-size:calc(16 * var(--u));font-weight:850;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums;transition:opacity .25s;border-left:4px solid var(--line)}
+#wind-note[data-air=""]{opacity:0}
+#wind-note[data-air=dirty]{border-left-color:var(--coral)}
+#wind-note[data-air=gust]{border-left-color:var(--gold)}
+#wind-note[data-air=lull]{border-left-color:#8fb7dd}
+.docked #wind-note,.feel #wind-note,body:has(#result:not([hidden])) #wind-note{visibility:hidden}
+@media(max-width:950px),(max-height:539px){#wind-note{top:calc(var(--edge) + 38px);font-size:14px}}
+@media(max-width:560px){#wind-note{top:calc(var(--edge) + var(--dial) + 32px);right:var(--edge);font-size:12px}}
 
 /* The key hints show to a new sailor, then get out of the way. A lit key or the pause card brings them back. */
 body.simple:is(.underway,.keys-known) #controls{opacity:0}

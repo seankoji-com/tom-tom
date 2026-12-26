@@ -68,6 +68,8 @@ const Z = new Vector3(0, 0, 1);
 const SHOULDER_DROP = 0.09;
 const Y = new Vector3(0, 1, 0);
 const WRIST_LIMIT = 0.95;
+/** How far forward a lone helm shifts for the tiller, metres. */
+const TILLER_ROOM = 0.16;
 /** Furthest and nearest the steering hand holds the extension from its hinge: a short grip shows past the hand. */
 const HOLD_FAR = EXTENSION_LEN - 0.04;
 const HOLD_NEAR = 0.22;
@@ -1045,6 +1047,9 @@ export class SailorRig {
 
     const seat = seatFor(this.weight, boat.fore, windward, cockpit, seatNow);
     const side = seat.side;
+    // Pulled up to the side the sailor sits on, the tiller's end comes to their thigh: they shift forward to make room.
+    // With a crew aboard there is none to shift into.
+    if (!this.crew && !cockpit.follows) seat.z -= TILLER_ROOM * smoothstep(0.06, 0.26, side * tillerTip.x) * seat.seat * (1 - swim);
 
     // ── Duck: is the boom at (or about to be at) the head of the un-ducked pose? ──
     const tall = Math.cos(Math.max(seat.leanOut, seat.leanForward));

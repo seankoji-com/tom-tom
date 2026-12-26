@@ -50,4 +50,9 @@ describe("the size the scene is drawn at", () => {
     expect(drawnShare(21, 1920, 1080, 0.75)).toBe(drawnShare(21, 7680, 4320));
     expect(drawnShare(21, 7680, 4320)).toBeGreaterThan(0.5);
   });
+
+  it("is every pixel when the sailor asks for a sharp picture, however busy the river", () => {
+    expect(drawnShare(4, 1920, 1080, 1, true)).toBe(1);
+    expect(drawnShare(21, 3840, 2160, 0.75, true)).toBe(1);
+  });
 });
