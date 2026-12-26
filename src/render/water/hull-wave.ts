@@ -64,6 +64,8 @@ export function waterline(heel: number, port: Vector4, starboard: Vector4) {
 }
 const scratch = new Vector4();
 
+/** How the crest grows with speed: she already has a fair one at half of FULL_SPEED. */
+const GROWTH = 0.85;
 /** Crest at the bow at full speed, metres, and the share of it left at FULL_HEEL, when her low rail is a hand above the water. */
 const CREST = 0.15;
 const HEELED = 0.5;
@@ -73,7 +75,7 @@ const LOW_SIDE = 0.15;
 /** Height of the crest beside the bow on the low side, metres, at a boat speed in metres per second and a heel in degrees. */
 export function bowWave(speed: number, heel = 0) {
   const heeled = Math.min(1, Math.abs(heel) / FULL_HEEL);
-  return CREST * Math.min(1, Math.max(0, speed / FULL_SPEED)) ** 1.2 * (1 - (1 - HEELED) * heeled) * (1 + LOW_SIDE * heeled);
+  return CREST * Math.min(1, Math.max(0, speed / FULL_SPEED)) ** GROWTH * (1 - (1 - HEELED) * heeled) * (1 + LOW_SIDE * heeled);
 }
 
 /**
@@ -196,7 +198,7 @@ export const hullWaveGLSL = /* glsl */ `
     float shape = bump((at.x - hullBow(hull) + 0.06) / 0.42) * bump(ring / 0.36)
       - 0.36 * bump((at.x + 0.25) / 0.62) * bump(ring / 0.42)
       + 0.46 * bump((at.x + 1.75) / 0.42) * bump((at.y - centre) / 0.50);
-    return ${glsl(CREST)} * pow(hull.speed, 1.2) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
+    return ${glsl(CREST)} * pow(hull.speed, ${glsl(GROWTH)}) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
   }
   float hullLift(vec2 at, Hull hull) { return hullLiftBy(at, hull, hullEdge(at, hull), hullCrests(at, hull)); }
 `;

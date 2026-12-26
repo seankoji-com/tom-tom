@@ -6,7 +6,7 @@ import { type BufferGeometry, Matrix4, ShapeUtils, TorusGeometry, Vector2, Vecto
 import { cabinLaunch, dinghy, rigPlan, supportRib } from "../craft/club-fleet";
 import type { MeshBuilder } from "./build";
 import {
-  boards, bollard, brickwork, concrete, type Face, glazing, Paint, roundPile, sail, sign, weatherboards,
+  boards, bollard, brickwork, concrete, type Face, glazing, ledge, Paint, panel, roundPile, sail, sign, tiles, tone, weatherboards,
 } from "./club-fittings";
 import { hash, type EnvironmentData } from "./data";
 
@@ -606,20 +606,68 @@ export function addClub(builder: MeshBuilder, data: EnvironmentData, fine = true
   // North Shore Rowing Club across the intervening beach. Approximate
   // footprint from the river view, with twin tiled bays and a T landing.
   const rowing = apronF1 + 32;
+  const rowingFront: Face = (f, y, o) => at(-3 - o, y, f);
   for (const f of [rowing - 5, rowing + 5]) {
     box(4, 3, f, 14, 4, 9.9, SHED_GREY);
-    box(-3.04, 2.66, f, .12, 3.1, 7.8, ROLLER_BROWN);
+    if (!fine) box(-3.04, 2.66, f, .12, 3.1, 7.8, ROLLER_BROWN);
     for (const sign of [-1,1]) {
       const eave = f + sign * 5.2;
-      builder.quad(at(-3.55,5,eave),at(11.4,5,eave),at(11.4,7.1,f),at(-3.55,7.1,f),TILE,up);
+      if (fine) tiles(paint, (s, t, o) => at(-3.55 + 14.95 * s, 5 + 2.1 * t + o, eave - sign * 5.2 * t), 15, 26, TILE, Math.round(f * 3 + sign));
+      else builder.quad(at(-3.55,5,eave),at(11.4,5,eave),at(11.4,7.1,f),at(-3.55,7.1,f),TILE,up);
+      // Barge boards down the gable, and a gutter along the eave.
+      if (fine) {
+        builder.quad(at(-3.6, 4.78, eave), at(-3.6, 5.03, eave), at(-3.6, 7.16, f), at(-3.6, 6.9, f), WHITE, riverNormal.clone().negate());
+        box(3.9, 4.93, eave + sign * .05, 14.9, .13, .15, 0xd6d3c8);
+      }
     }
-    builder.tri(at(-3,5,f-5),at(-3,5,f+5),at(-3,7.1,f),SHED_GREY);
+    if (!fine) {
+      builder.tri(at(-3,5,f-5),at(-3,5,f+5),at(-3,7.1,f),SHED_GREY);
+      continue;
+    }
+    // Boards either side of the door, over it and up into the gable; the door itself is a slatted roller.
+    for (const side of [-1, 1]) weatherboards(paint, rowingFront, f + (side < 0 ? -4.95 : 3.95), f + (side < 0 ? -3.95 : 4.95), 1.16, 4.2, SHED_GREY, 5.4);
+    weatherboards(paint, rowingFront, f - 4.95, f + 4.95, 4.2, 5, SHED_GREY, 5.4);
+    for (let j = 0; j < 10; j++) {
+      const y = 5 + j * .205, half = 4.95 * (1 - (j + .5) / 10.2);
+      weatherboards(paint, rowingFront, f - half, f + half, y, y + .205, SHED_GREY, 8);
+    }
+    for (let j = 0; j < 14; j++) {
+      const y = 1.16 + j * .213;
+      panel(paint, rowingFront, f - 3.9, f + 3.9, y, y + .19, .03, tone(ROLLER_BROWN, 1.12 - .02 * j), tone(ROLLER_BROWN, .8 - .02 * j));
+      panel(paint, rowingFront, f - 3.9, f + 3.9, y + .19, y + .213, .03, tone(ROLLER_BROWN, .4));
+    }
+    for (const side of [-1, 1]) ledge(paint, rowingFront, f + side * 3.97 - .07, f + side * 3.97 + .07, 1.16, 4.2, .1, WHITE);
+    ledge(paint, rowingFront, f - 4.04, f + 4.04, 4.14, 4.3, .12, WHITE);
+    glazing(paint, rowingFront, f - .7, f + .7, 5.35, 5.95, 2, { frame: WHITE, seed: Math.round(f), fine: false });
+  }
+  if (fine) {
+    // The end walls, with a row of high windows over the boat racks.
+    for (const side of [-1, 1]) {
+      const wall: Face = (u, y, o) => at(u, y, rowing + side * (9.95 + o));
+      weatherboards(paint, wall, -3, 11, 1.16, 5, SHED_GREY, 5.1);
+      for (const u of [-.6, 3.4, 7.4]) glazing(paint, wall, u, u + 1.9, 3, 4, 2, { frame: WHITE, seed: Math.round(u * 7) + side });
+    }
   }
   box(-3,1,rowing,16,.32,22,DARK_TIMBER,DECK);
   box(-7,3,rowing-6,7,3.8,8,PALE_WEATHERBOARD);
-  box(-10.55,3.45,rowing-6,.14,1.85,7.7,GLASS_TINT);
   box(-7,5,rowing-6,8,.28,9,ROOF);
-  for (let i=-3;i<=3;i++) box(-10.65,3.45,rowing-6+i,.12,2,.08,WHITE);
+  if (fine) {
+    // The members' room out over the water: boards under a run of windows, and a ribbed metal roof.
+    const room: Face = (f, y, o) => at(-10.5 - o, y, f);
+    weatherboards(paint, room, rowing - 10, rowing - 2, 1.16, 2.4, PALE_WEATHERBOARD, 5);
+    weatherboards(paint, room, rowing - 10, rowing - 2, 4.42, 4.86, PALE_WEATHERBOARD, 5);
+    glazing(paint, room, rowing - 9.8, rowing - 2.2, 2.5, 4.36, 7, { frame: WHITE, seed: 31 });
+    for (const side of [-1, 1]) {
+      const wall: Face = (u, y, o) => at(u, y, rowing - 6 + side * (4 + o));
+      weatherboards(paint, wall, -10.5, -3.5, 1.16, 4.86, PALE_WEATHERBOARD, 5);
+      glazing(paint, wall, -9.4, -5.2, 2.5, 4.1, 3, { frame: WHITE, seed: 40 + side });
+    }
+    for (let f = rowing - 10.2; f <= rowing - 1.7; f += .53) box(-7, 5.17, f, 8, .06, .05, 0xd3d8da);
+    box(-11.02, 4.98, rowing - 6, .08, .34, 9.06, 0xe4e6e2);
+  } else {
+    box(-10.55,3.45,rowing-6,.14,1.85,7.7,GLASS_TINT);
+    for (let i=-3;i<=3;i++) box(-10.65,3.45,rowing-6+i,.12,2,.08,WHITE);
+  }
   for (let f=rowing-10;f<=rowing+10;f+=2.5) pile(-10.6,f,1,.28,DARK_TIMBER);
   for (let i=0;i<24;i++) box(-11.2-i*.4,1-i*.035,rowing+4,.41,.19,10,i%2?DECK:BOARD_SILVER);
   box(-22,.08,rowing+4,3,.32,21,DARK_TIMBER,BOARD_SILVER);

@@ -161,19 +161,14 @@ function deckhouse(b: MeshBuilder, motor: boolean, sheer: (z: number) => number)
       rail(tip,top,steel);
       tip = top;
     }
-    // The mooring line hangs slack off the roller and goes under well short of its buoy.
-    let slack = new Vector3(0,sheer(-.48),-.5);
-    for (let i = 1; i <= 8; i++) {
-      const t = i / 8, next = new Vector3(0,(sheer(-.48)+.02)*(1-t)**2.4-.02,-.5-.2*t**.8);
+    // The mooring line sags from the roller to the ring on its buoy, just clear of the water in the breeze she lies to.
+    const roller = sheer(-.48);
+    let slack = new Vector3(0,roller,-.5);
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12, next = new Vector3(0,roller+(.026-roller)*t-.2*roller*4*t*(1-t),-.5-.385*t);
+      next.y = Math.max(next.y,.011);
       rail(slack,next,0xa8946f);
       slack = next;
-    }
-    // And up again to the ring on its buoy.
-    let rise = new Vector3(0,-.02,-.8);
-    for (const [y,z] of [[-.006,-.835],[.012,-.865],[.024,-.885]]) {
-      const next = new Vector3(0,y,z);
-      rail(rise,next,0xa8946f);
-      rise = next;
     }
   }
 
@@ -275,7 +270,7 @@ function cruiserDetail(b: MeshBuilder, sheer: (z: number) => number) {
     }
     // Raked struts to the canopy, and the rail round the swim platform.
     for (const [from, to] of [[.17, .085], [-.02, .03]]) {
-      const foot = new Vector3(side * .094, .3, from), head = new Vector3(side * .092, .383, to), wide = new Vector3(0, 0, .012);
+      const foot = new Vector3(side * .094, .3, from), head = new Vector3(side * .092, .383, to), wide = new Vector3(0, 0, .0055);
       b.quad(foot, head, head.clone().add(wide), foot.clone().add(wide), SPAR, out);
     }
     b.box(new Vector3(side * .137, .095, .555), new Vector3(.005, .065, .005), 0, SPAR);
@@ -486,9 +481,19 @@ export function createYachts(data: EnvironmentData, quality: Quality, study = fa
         #ifdef USE_ENVMAP
           vec3 ray = transformDirectionByInverseViewMatrix(reflect(-geometryViewDir, geometryNormal), viewMatrix);
           float skyWeight = smoothstep(-.35, .15, ray.y);
-          // Cool horizon and a reflected sky gradient on the raked glazing.
-          float horizon = smoothstep(.08,.69,ray.y);
-          totalEmissiveRadiance += glass * mix(vec3(.007,.016,.024),vec3(.105,.18,.244),horizon);
+          // Smoked glass mirrors what is about her: the bank as a dark band with a ragged top, and the sky and its clouds
+          // over it, stronger the more edge-on the pane is seen.
+          // No two panes stand quite alike, and each is bowed a little, so what they mirror lies across them at a slant.
+          float tilt = 4.6 * (deckPoint.y - .2) + .05 * sin(floor(deckPoint.z * 13.) * 2.7) + .5 * deckPoint.z * sign(deckPoint.x);
+          vec3 seenIn = normalize(vec3(ray.x, ray.y + tilt * .8, ray.z));
+          float square = clamp(dot(geometryNormal, geometryViewDir), 0., 1.);
+          float mirrored = .34 + .66 * pow(1. - square, 3.);
+          float bankTop = .13 + .035 * sin(seenIn.x * 23. + seenIn.z * 17. + deckPoint.z * 60.) + .02 * sin(deckPoint.z * 190.);
+          vec3 sky = mix(vec3(.50,.62,.72), vec3(.10,.24,.46), smoothstep(.1,.85,seenIn.y));
+          sky = mix(sky, vec3(.86,.88,.90), .75 * smoothstep(.35,.8,sin(deckPoint.z * 31. + 9. * seenIn.y) * sin(seenIn.x * 4.3 - 7. * seenIn.y) + .25 * sin(deckPoint.z * 77.)));
+          vec3 about = mix(vec3(.028,.045,.026), sky * directionalLights[0].color / max(directionalLights[0].color.r, .001), smoothstep(bankTop - .02, bankTop + .03, seenIn.y));
+          about = mix(mix(vec3(.16,.23,.27), vec3(.03,.07,.08), smoothstep(.02,.3,-seenIn.y)), about, smoothstep(-.015,.01,seenIn.y));
+          totalEmissiveRadiance += glass * mirrored * about * .8;
           radiance *= 1. + 2.1 * glass;
           iblIrradiance *= .046;
           radiance *= mix(.009, .074, skyWeight);

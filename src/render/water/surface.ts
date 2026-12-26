@@ -1,5 +1,5 @@
 import { hullWaveGLSL, HULLS } from "./hull-wave";
-import { washGLSL } from "./wash";
+import { RIDGE, washGLSL } from "./wash";
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3, Vector4 } from "three";
 import { radians, unit } from "../../sim/math";
 import { windToward, type Quality } from "../frame";
@@ -194,7 +194,7 @@ export const waveVertex = /* glsl */ `
     vWaterNormal = cross(along, across);
     vWaterPosition = vec3(point.x + displacement.x, height, point.y + displacement.y);
     #ifdef MOTOR
-      vWaterPosition.y += 0.22 * motorWash(vWaterPosition.xz).x;
+      vWaterPosition.y += ${RIDGE} * motorWash(vWaterPosition.xz).x;
     #endif
     // Like the waves, a hull's own fade out before the mesh is too coarse to hold their shape. Their slope and foam,
     // drawn by the fragment shader, carry on without them.

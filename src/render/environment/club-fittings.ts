@@ -167,6 +167,26 @@ export function weatherboards(paint: Paint, face: Face, from: number, to: number
   }
 }
 
+/**
+ * A slope of terracotta tiles in lapped courses. `slope` gives the point `along` the eave and `up` the slope, each 0 to 1,
+ * standing `out` from it.
+ */
+export function tiles(paint: Paint, slope: (along: number, up: number, out: number) => Vector3, courses: number, columns: number, hex: number, seed = 0) {
+  for (let j = 0; j < courses; j++) {
+    const low = j / courses, high = (j + 1) / courses;
+    for (let i = 0; i < columns; i++) {
+      const a = i / columns, b = (i + 1) / columns, by = 0.84 + 0.34 * hash(i + seed * 31, j + 7);
+      // Weathered darker toward the ridge and the eave, where the moss takes hold.
+      const age = 0.86 + 0.14 * Math.sin(Math.PI * low);
+      paint.quad([slope(a, low, 0.075), slope(b, low, 0.075), slope(b, high, 0.02), slope(a, high, 0.02)],
+        [tone(hex, 1.12 * by * age), tone(hex, 1.12 * by * age), tone(hex, 0.72 * by * age), tone(hex, 0.72 * by * age)]);
+    }
+    paint.quad([slope(0, low, 0), slope(1, low, 0), slope(1, low, 0.075), slope(0, low, 0.075)], tone(hex, 0.38));
+  }
+  // The ridge capping.
+  paint.quad([slope(0, 0.965, 0.1), slope(1, 0.965, 0.1), slope(1, 1, 0.14), slope(0, 1, 0.14)], tone(hex, 0.92));
+}
+
 const GLYPHS: Record<string, readonly string[]> = {
   A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
   B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],

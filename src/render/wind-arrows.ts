@@ -2,6 +2,7 @@ import {
   Color, InstancedMesh, Matrix4, ShaderMaterial, PlaneGeometry, Vector3, type Scene,
 } from "three";
 import { GUST_RANGE, patchState, patchSum, type PatchState } from "../sim/gusts";
+import { SHADOW_LENGTH, windShadowAt } from "../sim/wind-shadow";
 import { windToward } from "./frame";
 import { asShown } from "./picture";
 import type { WaterFrame } from "./water";
@@ -77,7 +78,7 @@ export function createWindArrows(scene: Scene) {
     get travelled() { return travelled; },
     /** Tells the arrows where the banks are, so none drift over land. */
     setLand(test: (x: number, z: number) => boolean) { land = test; },
-    update({ wind, camera, dt, gusts, raceSeconds = 0 }: WaterFrame, enabled: boolean, still: boolean) {
+    update({ wind, camera, dt, gusts, raceSeconds = 0, lees, boats }: WaterFrame, enabled: boolean, still: boolean) {
       mesh.visible = enabled && wind.speed > 0;
       if (!mesh.visible) return;
       windToward(wind.from, toward);
@@ -104,7 +105,16 @@ export function createWindArrows(scene: Scene) {
           arrow.z = focusZ + (arrow.v - 0.5) * span;
           arrow.placed = true;
         }
-        const factor = gusts ? 1 + GUST_RANGE * patchSum(states, arrow.x, arrow.z) : 1;
+        let factor = gusts ? 1 + GUST_RANGE * patchSum(states, arrow.x, arrow.z) : 1;
+        // Behind a sail there is little wind left to show.
+        if (lees) {
+          let lee = 0;
+          for (const boat of boats) {
+            if (boat.finished || boat.recover > 0 || Math.abs(boat.x - arrow.x) > SHADOW_LENGTH || Math.abs(boat.z - arrow.z) > SHADOW_LENGTH) continue;
+            lee = Math.max(lee, windShadowAt(arrow, boat, wind.from));
+          }
+          factor *= 1 - 0.8 * lee;
+        }
         const knots = wind.speed * factor;
         // Sim north is Three −Z.
         arrow.x += toward.x * knots * DRIFT_PER_KNOT * step;

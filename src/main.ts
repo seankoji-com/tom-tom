@@ -48,7 +48,7 @@ import { createWater, type WaterFrame } from "./render/water";
 import { canDevelop, drawnShare, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
-  applyEvent, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
+  applyEvent, castsShadows, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
 import { wreckAge, wreckDuration } from "./sim/wash";
@@ -1026,7 +1026,7 @@ function frame(now: number) {
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass,
     floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored()],
-    gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK,
+    gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK, lees: !preview && !ladder.run && castsShadows(shown),
   };
   chase.camera.updateMatrixWorld();
   traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera);

@@ -1,5 +1,6 @@
-import { washGLSL } from "./wash";
+import { RIDGE, washGLSL } from "./wash";
 import { gustGLSL } from "./gust-map";
+import { leeGLSL } from "./lee-map";
 import { hullWaveGLSL, HULLS } from "./hull-wave";
 import { SLAP_PATCHES } from "./slap";
 import { WAKE_SPAN } from "./wake";
@@ -11,6 +12,7 @@ export const waterFragment = /* glsl */ `
   #include <common>
   #include <packing>
   ${gustGLSL}
+  ${leeGLSL}
   #include <shadowmap_pars_fragment>
   #ifdef HAS_SKY
     // The sky as it is drawn behind the scenery, clouds and all.
@@ -171,6 +173,14 @@ export const waterFragment = /* glsl */ `
       ? smoothstep(0.12, 0.44, gust + 0.42 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye))
       : smoothstep(0.50, 0.74, patchField) * min(breeze, 1.0) * 0.6;
     float lull = smoothstep(0.08, 0.65, -gust - 0.24 * (patchField - 0.5)) * (1.0 - smoothstep(140.0, 260.0, distanceToEye));
+    // Behind a sail upwind the water lies smoother still, in patches, as the air there is torn.
+    float lee = leeAt(p);
+    if (lee > 0.0) {
+      lee = smoothstep(0.02, 0.62, lee * mix(0.65, 1.35, smoothstep(0.25, 0.75, detail.a)));
+      breeze *= 1.0 - 0.6 * lee;
+      catspaw *= 1.0 - lee;
+      lull = max(lull, lee);
+    }
     float ruffled = clamp(breeze, 0.0, 1.3) * mix(0.52, 1.30, smoothstep(0.30, 0.72, patchField)) * (1.0 - 0.68 * lull);
     if (gustRange > 0.0) ruffled *= 1.0 + 0.60 * catspaw;
 
@@ -271,10 +281,19 @@ export const waterFragment = /* glsl */ `
         churn = max(churn, white * (1.0 + 0.6 * hullLow(at, ship)) * hullReach(at) * state.w);
       }
     }
+    #ifdef MOTOR
+      // A powerboat's ridges are seen by the light on their faces, as every other wave is.
+      raised += ${RIDGE} * wash.x;
+    #endif
     // The slope of the raised water, and which way is away from the nearest hull, read off the pixels alongside: that costs
     // nothing, where working each hull's shape out again a little to one side cost more than all the reflections.
     vec4 change = vec4(dFdx(raised), dFdy(raised), dFdx(hullOff), dFdy(hullOff));
-    if (hullOff < 6.0) {
+    #ifdef MOTOR
+      bool heaped = hullOff < 6.0 || wash.x > 0.0;
+    #else
+      bool heaped = hullOff < 6.0;
+    #endif
+    if (heaped) {
       float turn = stepX.x * stepY.y - stepX.y * stepY.x;
       turn = abs(turn) > 1e-9 ? 1.0 / turn : 0.0;
       vec2 uphill = vec2(change.x * stepY.y - change.y * stepX.y, change.y * stepX.x - change.x * stepY.x) * turn;
@@ -326,7 +345,8 @@ export const waterFragment = /* glsl */ `
     #endif
     float pictureLod = clamp(log2(768.0 * rough * 0.05), 0.0, 1.0) + 1.1 * smoothstep(9.0, 24.0, distanceToEye) * (1.0 - smoothstep(45.0, 110.0, distanceToEye));
     // Close to, away from any hull, what is mirrored is the far bank, in scraps the ripples tear off it. Their edges are soft.
-    pictureLod += 3.0 * (1.0 - smoothstep(12.0, 30.0, distanceToEye)) * smoothstep(0.8, 4.0, hullOff);
+    // Beside a hull what is mirrored is her own side and sail, a little softened, or it would lie there as cut paper.
+    pictureLod += (1.0 - smoothstep(12.0, 30.0, distanceToEye)) * (1.3 * smoothstep(0.15, 0.9, hullOff) + 1.7 * smoothstep(0.8, 4.0, hullOff));
     vec3 reflection = skyAlong(bounce(view, seen), skyLod);
     #ifdef RIVER_MIRROR
       // A bank or a boat keeps its shape on the water, broken into bands by the ripples: what the eye picks out of it comes

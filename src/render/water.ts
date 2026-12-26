@@ -12,12 +12,15 @@ import { COCKPIT_STENCIL, type Quality } from "./frame";
 import { createRippleTexture, RIPPLE_SPAN } from "./water/detail";
 import { createFoamTexture } from "./water/foam";
 import { FLOATS, waterFragment } from "./water/fragment";
+import { createBowCurls } from "./water/bow-curl";
 import { createGustMap } from "./water/gust-map";
+import { createLeeMap } from "./water/lee-map";
 import { createHullWater } from "./water/hull-wave";
 import { featherShoreMask, OPEN_WATER, type ShoreMask } from "./water/shore";
 import { createChop, createWaterGrid, FOLD_GAIN, gridStep, RIVER_HORIZON, waveVertex } from "./water/surface";
 import { createSlaps, type Slap } from "./water/slap";
 import { createWakeMask } from "./water/wake";
+import { RIDGE } from "./water/wash";
 
 export interface WaterFrame {
   waveScale?: number;
@@ -32,6 +35,8 @@ export interface WaterFrame {
   /** The race's gust and lull patches and the race time (tick × TICK) they are drawn at; null for a steady breeze. */
   gusts?: GustField | null;
   raceSeconds?: number;
+  /** Whether the sails take the breeze from the water behind them (sim castsShadows). */
+  lees?: boolean;
   pass?: Pass | null;
   /** Buoys and moored boats, in sim metres and compass degrees: half their length and half their beam at the waterline. */
   floats?: readonly { x: number; z: number; heading: number; length: number; beam: number }[];
@@ -88,6 +93,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   const foam = createFoamTexture();
   const wake = createWakeMask(quality);
   const gusts = createGustMap();
+  const lees = createLeeMap();
   // The sky as drawn behind everything, clouds and all (../world.ts).
   const sky = scene.background instanceof CubeTexture ? scene.background : null;
   const sun = scene.children.find((object) => object instanceof DirectionalLight);
@@ -130,6 +136,9 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
     wakeOrigin: { value: wake.origin },
     gustMap: { value: gusts.texture },
     gustRange: { value: 0 },
+    leeMap: { value: lees.texture },
+    leeOrigin: { value: lees.origin },
+    leeing: { value: false },
     hulls: { value: [] as Vector4[] },
     hullSpan: { value: new Vector2() },
     hullRun: { value: [] as number[] },
@@ -280,9 +289,11 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       }
     }
   };
+  // As the shader rounds the ridges of a wash off (./water/wash.ts).
+  const rounded = (t: number) => t * t * (3 - 2 * t);
   const heightAt = (x: number, z: number, time: number) => {
     const wave = pass && washAt(pass, { x, z, heading: 0 });
-    return chop.heightAt(x, z, time) + 0.22 * (wave?.strength ?? 0);
+    return chop.heightAt(x, z, time) + RIDGE * rounded(wave?.strength ?? 0);
   };
   const slaps = createSlaps(heightAt);
   uniforms.slaps.value = slaps.patches;
@@ -293,6 +304,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
   uniforms.hullStates.value = hulls.states;
   uniforms.hullPort.value = hulls.port;
   uniforms.hullStarboard.value = hulls.starboard;
+  const curls = quality === "high"
+    ? createBowCurls(scene, hulls, heightAt, { foam, sunDirection, sunLight: uniforms.sunLight.value, body: uniforms.subsurface.value }) : null;
   for (const mesh of sheets) {
     mesh.receiveShadow = quality === "high";
     mesh.frustumCulled = false; // The vertex shader positions the grid around the camera.
@@ -331,6 +344,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       frame.slaps = slaps.update(frame.boats, camera.position.x, camera.position.z, time, frame.dt);
       uniforms.slapped.value = slaps.patches.some(patch => patch.z > 0);
       hulls.update(frame.boats, camera, time);
+      curls?.update(time);
+      uniforms.leeing.value = !!frame.lees && lees.update(frame.boats, wind.from, camera.position.x, camera.position.z);
       // The nearest few, which are all that are close enough to see where they meet the water.
       const away = (float: { x: number; z: number }) => Math.hypot(float.x - camera.position.x, -float.z - camera.position.z);
       const near = (frame.floats ?? []).filter(float => away(float) < 100).sort((a, b) => away(a) - away(b));
@@ -353,7 +368,7 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       if (pass) {
         const { x: fx, z: fz } = unit(heading);
         const wash = (fore: number, side: number) =>
-          0.22 * (washAt(pass!, { x: x + fx * fore + fz * side, z: z + fz * fore - fx * side, heading: 0 })?.strength ?? 0);
+          RIDGE * rounded(washAt(pass!, { x: x + fx * fore + fz * side, z: z + fz * fore - fx * side, heading: 0 })?.strength ?? 0);
         slope.fore += (wash(0.9, 0) - wash(-0.9, 0)) / 1.8;
         slope.side += wash(0, 0.5) - wash(0, -0.5);
       }
@@ -378,6 +393,8 @@ export function createWater(scene: Scene, quality: Quality, look: WaterLook = {}
       ripple.dispose();
       foam.dispose();
       gusts.texture.dispose();
+      lees.texture.dispose();
+      curls?.dispose();
       shore.dispose();
       wake.texture.dispose();
     },

@@ -284,6 +284,13 @@ function leafMaterial(atlas: Texture, soft: boolean, clumps = false) {
       diffuseColor.a *= smoothstep(.25, .5, cardAt.y);
       diffuseColor.a *= mix(1.0, smoothstep(.02, .2, cardAt.x + (diffuseColor.g - .12) * .7 + .05 * sin(cardAt.z * 37.0)), crownAt.z);
       float trunk = smoothstep(.0, .05, diffuseColor.r - diffuseColor.g) * step(diffuseColor.b, diffuseColor.r);
+      #ifndef CLUMPS
+        // Where a tree's lowest boughs meet the ground they break up into tips and shade: only its trunk goes into it.
+        if (crownAt.z < .5 && (trunk < .5 || abs(cardAt.z + .04) > .09) && cardAt.x < .17) {
+          float tips = .075 + .045 * sin(cardAt.z * 41.0) + .03 * sin(cardAt.z * 97.0 + 1.7);
+          diffuseColor.a *= smoothstep(tips - .012, tips + .03, cardAt.x + .10 * (diffuseColor.g - .2));
+        }
+      #endif
       float heart = mix(.66, 1.22, smoothstep(.15, .95, length(crownAt.xy))) * mix(.45, 1.0, smoothstep(0.0, .34, cardAt.x));
       diffuseColor.rgb *= mix(heart, .92, trunk);
       #ifdef CLUMPS
