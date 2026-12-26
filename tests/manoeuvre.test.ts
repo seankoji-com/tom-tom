@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { boomWord, gybing, trimBand, wayOut } from "../src/coach/manoeuvre";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
-import { coachingTip } from "../src/hud";
+import { coachingTip, roundedTip } from "../src/hud";
 import { coursePoint } from "../src/sim/boat";
 import { GYBE_SHEET } from "../src/sim/gybe";
 import { difference } from "../src/sim/math";
@@ -115,6 +115,14 @@ describe("a gybe", () => {
     out.boat.steer = 0.8;
     expect(boomWord(out)).toBe("Sheet in");
     expect(trimBand(out).end).toBeLessThan(1);
+  });
+
+  it("does not ask for the sheet to be eased on rounding a mark straight into one", () => {
+    const state = sailing(165, "club", 0.3), said = ["Top", "Reach"].map(name => `${name} mark rounded. Next: the other one.`);
+    for (const line of said) expect(roundedTip(state, line)).toMatch(/Ease/);
+    state.boat.steer = 0.8;
+    for (const line of said) expect(roundedTip(state, line)).toMatch(/^\w+ mark rounded! (Turn|Steer) towards \d\.$/);
+    expect(roundedTip(state, "Starboard tack.")).toBe("Starboard tack.");
   });
 
   it("says nothing at the boom half way through a tack, and the way out when stopped in one", () => {

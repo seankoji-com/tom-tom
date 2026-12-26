@@ -58,37 +58,46 @@ describe("the size the scene is drawn at", () => {
 });
 
 describe("samples the picture is drawn with", () => {
-  /** A graphics card that can draw open-ended colour, and depth, at the given numbers of samples. */
+  /**
+   * A graphics card that can draw open-ended colour, and depth, at the given numbers of samples. Asked for another, it takes
+   * the next it has, as they do; and it draws only where the two come out the same.
+   */
   function card(colour: number[] | null, depth: number[], { float = true, complete = true } = {}) {
-    const asked: number[] = [], lost = { times: 0 };
+    const given: number[] = [], lost = { times: 0 };
+    const next = (counts: number[], samples: number) => Math.min(...counts.filter(count => count >= samples));
     const gl = {
       R11F_G11F_B10F: 1, DEPTH24_STENCIL8: 2, FRAMEBUFFER_COMPLETE: 3,
       getExtension: (name: string) => name === "EXT_color_buffer_float" ? (float ? {} : null) : { loseContext: () => { lost.times++; } },
       getInternalformatParameter: (_: number, format: number) => format === 1 ? colour && new Int32Array(colour) : new Int32Array(depth),
-      renderbufferStorageMultisample: (_: number, samples: number) => { asked.push(samples); },
-      checkFramebufferStatus: () => complete ? 3 : 0,
+      renderbufferStorageMultisample: (_: number, samples: number, format: number) => { given.push(next(format === 1 ? colour! : depth, samples)); },
+      checkFramebufferStatus: () => complete && given.at(-1) === given.at(-2) && given.at(-1)! < Infinity ? 3 : 0,
       createFramebuffer() {}, bindFramebuffer() {}, createRenderbuffer() {}, bindRenderbuffer() {}, framebufferRenderbuffer() {},
     };
-    return { gl: gl as unknown as WebGL2RenderingContext, asked, lost };
+    return { gl: gl as unknown as WebGL2RenderingContext, lost };
   }
 
-  it("is four at most, and no more than both its colour and its depth can have", () => {
+  it("is two, and four when sharp, or whichever of them its colour and its depth can both have", () => {
     const best = card([8, 4, 2], [16, 8, 4, 2]);
-    expect(sceneSamples(best.gl)).toBe(4);
-    expect(best.asked).toEqual([4, 4]);
+    expect(sceneSamples(best.gl)).toEqual({ smooth: 2, sharp: 4 });
     expect(best.lost.times).toBe(1);
-    expect(sceneSamples(card([2], [4, 2]).gl)).toBe(2);
-    expect(sceneSamples(card([4, 2], [2]).gl)).toBe(2);
+    expect(sceneSamples(card([2], [4, 2]).gl)).toEqual({ smooth: 2, sharp: 2 });
+    expect(sceneSamples(card([4, 2], [2]).gl)).toEqual({ smooth: 2, sharp: 2 });
+  });
+
+  it("is never one that the card would round up differently for the two", () => {
+    expect(sceneSamples(card([4], [4, 2]).gl)).toEqual({ smooth: 4, sharp: 4 });
+    expect(sceneSamples(card([8, 2], [4, 2]).gl)).toEqual({ smooth: 2, sharp: 2 });
+    expect(sceneSamples(card([8], [4]).gl)).toBeNull();
   });
 
   it("is none, so the scene goes straight to the screen, where the card cannot do it", () => {
-    expect(sceneSamples(null)).toBe(0);
-    expect(sceneSamples(card([4], [4], { float: false }).gl)).toBe(0);
-    expect(sceneSamples(card([], [4, 2]).gl)).toBe(0);
-    expect(sceneSamples(card(null, [4, 2]).gl)).toBe(0);
-    expect(sceneSamples(card([1], [4, 2]).gl)).toBe(0);
+    expect(sceneSamples(null)).toBeNull();
+    expect(sceneSamples(card([4], [4], { float: false }).gl)).toBeNull();
+    expect(sceneSamples(card([], [4, 2]).gl)).toBeNull();
+    expect(sceneSamples(card(null, [4, 2]).gl)).toBeNull();
+    expect(sceneSamples(card([1], [4, 2]).gl)).toBeNull();
     const refuses = card([4, 2], [4, 2], { complete: false });
-    expect(sceneSamples(refuses.gl)).toBe(0);
+    expect(sceneSamples(refuses.gl)).toBeNull();
     expect(refuses.lost.times).toBe(1);
   });
 });

@@ -160,14 +160,17 @@ export function solidContext(canvas: HTMLCanvasElement) {
   }) as WebGL2RenderingContext | null;
 }
 
+/** Samples a pixel the scene is drawn with in a Smooth picture and in a Sharp one. */
+export interface SceneSamples { smooth: number; sharp: number }
+
 /**
- * How many samples a pixel, up to four, the graphics card can draw the picture's open-ended colour and its depth with. 0
- * where it cannot at two or more: the scene then goes straight to the screen, which smooths its own edges. Asked before
- * the game's own canvas is set up, as that is made without depth when the picture has it.
+ * The samples a pixel, two and four if it can, that the graphics card draws the picture's open-ended colour and its depth
+ * with. Null where it cannot at either: the scene then goes straight to the screen, which smooths its own edges. Asked
+ * before the game's own canvas is set up, as that is made without depth when the picture has it.
  */
-export function sceneSamples(gl = document.createElement("canvas").getContext("webgl2")) {
-  if (!gl) return 0;
-  const able = gl.getExtension("EXT_color_buffer_float") ? samplesFor(gl) : 0;
+export function sceneSamples(gl = document.createElement("canvas").getContext("webgl2", { powerPreference: "high-performance" })): SceneSamples | null {
+  if (!gl) return null;
+  const able = gl.getExtension("EXT_color_buffer_float") ? samplesFor(gl) : null;
   gl.getExtension("WEBGL_lose_context")?.loseContext();
   return able;
 }
@@ -176,24 +179,27 @@ function samplesFor(gl: WebGL2RenderingContext) {
   // The two formats three gives the target below.
   const formats = [[gl.R11F_G11F_B10F, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]];
   const each = formats.map(([format]) => Math.max(0, ...gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array ?? []));
-  const most = Math.min(4, ...each);
-  if (most < 2) return 0;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
-  for (const [format, attachment] of formats) {
-    const buffer = gl.createRenderbuffer();
-    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, most, format, 4, 4);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
-  }
-  return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? most : 0;
+  // Built and asked about each: a card may round the two formats up to different numbers, and then draws nothing at all.
+  const whole = [2, 4].filter((samples) => {
+    if (samples > Math.min(...each)) return false;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    for (const [format, attachment] of formats) {
+      const buffer = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, 4, 4);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
+    }
+    return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  });
+  return whole.length ? { smooth: whole[0], sharp: whole[whole.length - 1] } : null;
 }
 
-/** `most` is what sceneSamples found. Null where the browser cannot draw to open-ended colour after all. */
-export function createPicture(renderer: WebGLRenderer, ratio: number, most: number): Picture | null {
+/** Null where the browser cannot draw to open-ended colour after all. */
+export function createPicture(renderer: WebGLRenderer, ratio: number, { smooth, sharp }: SceneSamples): Picture | null {
   if (!renderer.extensions.has("EXT_color_buffer_float")) return null;
   const target = new WebGLRenderTarget(1, 1, {
     // Four bytes a pixel, as the screen has, but with room above white.
-    format: RGBFormat, type: UnsignedInt101111Type, samples: 2, stencilBuffer: true, minFilter: LinearFilter, magFilter: LinearFilter,
+    format: RGBFormat, type: UnsignedInt101111Type, samples: smooth, stencilBuffer: true, minFilter: LinearFilter, magFilter: LinearFilter,
     resolveDepthBuffer: false, resolveStencilBuffer: false,
   });
   const small = () => new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
@@ -230,7 +236,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number, most: numb
     get ratio() { return ratio; },
     setRatio(next) { ratio = next; },
     setFine(fine) {
-      const samples = fine ? most : 2;
+      const samples = fine ? sharp : smooth;
       if (target.samples === samples) return;
       target.samples = samples;
       // The card builds it afresh the next time it is drawn to.

@@ -118,8 +118,8 @@ const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
 // Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping. There it is
 // the picture's own target that has it (./render/picture.ts), and the canvas only takes the finished frame.
-const samples = quality === "high" ? sceneSamples() : 0;
-const developing = samples > 0;
+const samples = quality === "high" ? sceneSamples() : null;
+const developing = !!samples;
 const solid = developing ? solidContext(canvas) : null;
 const renderer = new WebGLRenderer({
   canvas, ...solid && { context: solid }, antialias: quality === "high" && !developing, powerPreference: "high-performance", stencil: !developing, depth: !developing,
@@ -134,7 +134,7 @@ renderer.setOpaqueSort(boatsNearestFirst);
 // Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
-const picture = developing ? createPicture(renderer, scaler.pixelRatio, samples) : null;
+const picture = samples ? createPicture(renderer, scaler.pixelRatio, samples) : null;
 /** The sailor asked for every pixel to be drawn, even if the frame rate drops. */
 let sharp = false;
 try { sharp = resolveSharp(location.search, localStorage.getItem(SHARP_KEY), !!picture); } catch { sharp = resolveSharp(location.search, null, !!picture); }

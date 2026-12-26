@@ -98,7 +98,7 @@ export function fmtTime(time: number) {
 /** Degrees she swings in about half a second at full rudder. */
 const TURN_AHEAD = 16;
 
-function startTip({ boat, countdown, assistance }: RaceState) {
+function startTip({ boat, countdown, assistance, physics }: RaceState) {
   const gap = -lineSides(boat).mostForward;
   const { along, across } = coursePosition(velocity(boat));
   const turn = difference(courseHeading, boat.heading);
@@ -121,7 +121,7 @@ function startTip({ boat, countdown, assistance }: RaceState) {
   if (along > .2) {
     if (Math.abs(crossing) > startLine.halfWidth) return crossing > 0
       ? "Steer left to get between the buoys." : "Steer right to get between the buoys.";
-    if (arrival < countdown - .6) return assistance === "fun" ? "Too soon! Turn along the line." : "Too soon! Ease the sail to slow down.";
+    if (arrival < countdown - .6) return assistance === "fun" || gybing({ boat, assistance, physics }) ? "Too soon! Turn along the line." : "Too soon! Ease the sail to slow down.";
     if (arrival <= countdown + 1) return "Good timing! Hold your course for the horn.";
   }
   return assistance !== "fun" && boat.trimState === "flapping" ? "Sheet in to build speed for the start." : "Build speed. Cross as the horn sounds!";
@@ -226,6 +226,25 @@ export function windNote({ mode, boat, rivals, countdown }: RaceState, gust: num
   if (gust >= 1 + GUSTY) return { kind: "gust", text: "Gust · more wind" };
   if (gust <= 1 - GUSTY) return { kind: "lull", text: "Lull · less wind" };
   return null;
+}
+
+/** What a sailor racing on her own is told on rounding a mark, for the race's own words; any other tip as it is. */
+export function roundedTip(state: RaceState, tip: string) {
+  const { boat } = state;
+  // Nobody is told to ease while she gybes: the sheet is wanted in until the boom is across.
+  const steerOnly = state.assistance === "fun" || !!gybing(state);
+  const rounded = /^(Top|Reach|Bottom|Wing|South|Upriver|North) mark rounded\. (Lap (\d))?/.exec(tip);
+  if (rounded?.[1] === "South") return "South mark rounded! Reach up the river to buoy 5.";
+  if (rounded?.[1] === "Upriver") return "Upriver mark rounded! Beat back across to buoy 6.";
+  if (rounded?.[1] === "North") return "North mark rounded! Fast reach down the river to buoy 1.";
+  if (rounded?.[1] === "Bottom" && courseMark(boat).name === "south mark") return "Bottom mark rounded! Head up the river to buoy 4.";
+  if (rounded?.[2]) return roundings(boat.course) - boat.leg === 1 ? "One turn left! Tack back up to buoy 1."
+    : `Lap ${rounded[3]}! Tack back up to buoy 1.`;
+  if (rounded?.[1] === "Top") return steerOnly ? "Top mark rounded! Turn towards 2." : "Top mark rounded! Ease the sail as you turn towards 2.";
+  if (rounded?.[1] === "Reach") return steerOnly ? "Reach mark rounded! Steer towards 3." : "Reach mark rounded! Ease the sheet on the way to 3.";
+  if (rounded?.[1] === "Bottom") return "Bottom mark rounded! Reach across to 4.";
+  if (tip.startsWith("Mark rounded")) return "Last turn! Finish between the yellow buoys.";
+  return tip;
 }
 
 export interface HudExtras {
@@ -436,17 +455,7 @@ export function syncHud(
   }
   if (!challenge && !club && state.mode === "sailing") {
     if (tip.startsWith("Go!")) tip = "Go! Sail between the yellow buoys.";
-    const rounded = /^(Top|Reach|Bottom|Wing|South|Upriver|North) mark rounded\. (Lap (\d))?/.exec(tip);
-    if (rounded?.[1] === "South") tip = "South mark rounded! Reach up the river to buoy 5.";
-    else if (rounded?.[1] === "Upriver") tip = "Upriver mark rounded! Beat back across to buoy 6.";
-    else if (rounded?.[1] === "North") tip = "North mark rounded! Fast reach down the river to buoy 1.";
-    else if (rounded?.[1] === "Bottom" && courseMark(boat).name === "south mark") tip = "Bottom mark rounded! Head up the river to buoy 4.";
-    else if (rounded?.[2]) tip = roundings(boat.course) - boat.leg === 1 ? "One turn left! Tack back up to buoy 1."
-      : `Lap ${rounded[3]}! Tack back up to buoy 1.`;
-    else if (rounded?.[1] === "Top") tip = state.assistance === "fun" ? "Top mark rounded! Turn towards 2." : "Top mark rounded! Ease the sail as you turn towards 2.";
-    else if (rounded?.[1] === "Reach") tip = state.assistance === "fun" ? "Reach mark rounded! Steer towards 3." : "Reach mark rounded! Ease the sheet on the way to 3.";
-    else if (rounded?.[1] === "Bottom") tip = "Bottom mark rounded! Reach across to 4.";
-    if (tip.startsWith("Mark rounded")) tip = "Last turn! Finish between the yellow buoys.";
+    tip = roundedTip(state, tip);
     if (!tip && !boat.recover) {
       if (boat.trimState === "into wind" && !document.body.classList.contains("touch")) tip = "Turn out of the red zone to catch the wind.";
       else if (boat.phase === 1 && boat.roundStep === 1) tip = "Keep the buoy on your right as you pass.";

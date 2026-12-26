@@ -49,20 +49,25 @@ export interface WindClockPose {
   name: string;
   inNoGo: boolean;
   trimmed: boolean;
+  /** Whether the ideal boom angle is worth aiming for now. */
+  aim: boolean;
 }
 
-export function windClockPose(boat: Pick<Boat, "heading" | "from" | "boom">): WindClockPose {
+/** `gybe`: she is being gybed, and the sheet is held in for the boom, however far from its best for speed that is. */
+export function windClockPose(boat: Pick<Boat, "heading" | "from" | "boom">, gybe = false): WindClockPose {
   const boatDeg = difference(boat.heading, boat.from);
   const offWind = Math.abs(boatDeg);
   // Same leeward side rule as the sim: wind over port → boom to starboard.
   const leeward = difference(boat.from, boat.heading) < 0 ? 1 : -1;
   const boomDeg = degrees(boat.boom);
   const idealBoomDeg = leeward * degrees(boomAngle(sheetForWind(offWind)));
+  const trimmed = !gybe && offWind > NO_GO_DEG && Math.abs(boomDeg - idealBoomDeg) <= 2;
   return {
     boatDeg,
     boomDeg,
     idealBoomDeg,
-    trimmed: offWind > NO_GO_DEG && Math.abs(boomDeg - idealBoomDeg) <= 2,
+    trimmed,
+    aim: !gybe && !trimmed && offWind >= NO_GO_DEG,
     name: pointOfSail(offWind),
     inNoGo: offWind < NO_GO_DEG,
   };
@@ -357,7 +362,8 @@ export function createWindClock(host: HTMLElement) {
       lastProfile = key;
       lastSpin = "";
     }
-    const pose = spin(boat);
+    spin(boat);
+    const pose = windClockPose(boat, !!gybe);
     const off = pose.boatDeg;
     const strength = responsive ? Math.min(1.8, Math.max(0.3, boat.wind / steadyWind.speed)) : 1;
 
@@ -415,7 +421,7 @@ export function createWindClock(host: HTMLElement) {
     );
     boom.setAttribute("stroke", pose.trimmed ? gold : white);
     tip.setAttribute("visibility", pose.trimmed ? "visible" : "hidden");
-    ideal.setAttribute("visibility", pose.inNoGo || pose.trimmed ? "hidden" : "visible");
+    ideal.setAttribute("visibility", pose.aim ? "visible" : "hidden");
     set(name, pose.name);
     host.classList.toggle("no-go", pose.inNoGo);
     // The short way out of the no-go zone, turning away from where the wind comes from; or, with a heading wanted, as
