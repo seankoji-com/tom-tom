@@ -32,6 +32,11 @@ export function drawnShare(boats: number, width: number, height: number, eased =
   return Math.max(LEAST, Math.min(1, share) * eased);
 }
 
+/**
+ * How much the last pass sharpens a picture drawn smaller than the screen, and one drawn in full. Never past what is
+ * already there, so an edge gets no halo however firm it is.
+ */
+const ENLARGED = 0.85, FULL = 0.32;
 /** Halvings of the picture the glow is gathered over: the first is a quarter of its width and height. */
 const GLOWS = 4;
 
@@ -182,7 +187,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
   const develop = pass(developFragment, {
     film: { value: table },
     scene: { value: target.texture }, glow: { value: spread[0].texture }, size: { value: new Vector2(1, 1) },
-    exposure: { value: 1 }, glowing: { value: 0.16 }, sharpness: { value: 0.32 },
+    exposure: { value: 1 }, glowing: { value: 0.16 }, sharpness: { value: ENLARGED },
   });
   const quad = new FullScreenQuad();
   const screen = new Vector2();
@@ -197,6 +202,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
     if (target.width === width && target.height === height) return;
     target.setSize(width, height);
     develop.uniforms.size.value.set(width, height);
+    develop.uniforms.sharpness.value = ratio < 0.99 * renderer.getPixelRatio() ? ENLARGED : FULL;
     shrunk.forEach((glow, i) => glow.setSize(Math.max(1, width >> (i + 2)), Math.max(1, height >> (i + 2))));
     spread.forEach((glow, i) => glow.setSize(shrunk[i].width, shrunk[i].height));
   }
