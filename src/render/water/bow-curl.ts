@@ -99,7 +99,7 @@ export function createBowCurls(
         float broken = 0.55 * lace.r + 0.45 * torn;
         float top = smoothstep(0.1, 0.5, vCrest.y);
         float white = 1.0 - smoothstep(0.40, 0.84, broken + 0.62 * (1.0 - vCrest.z * top));
-        float rim = pow(1.0 - abs(dot(normal, view)), 3.0);
+        float rim = pow(max(0.0, 1.0 - abs(dot(normal, view))), 3.0);
         vec3 water = body * vec3(1.5, 2.1, 1.8) * (0.5 + 0.9 * lit) + 0.24 * rim * tint;
         vec3 foam = mix(vec3(0.60, 0.72, 0.78), vec3(1.0, 1.02, 1.0) * mix(vec3(1.0), tint, 0.5), lit) * (0.72 + 0.34 * lace.g);
         // Its two feet are under the water, and thin out before they get there.

@@ -481,6 +481,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     state.wind.from = steadyWind.from + 4 * Math.sin(seconds / 12) + 2 * Math.sin(seconds / 5);
   }
   measureShadows(boats, state.wind.from, castsShadows(state), club);
+  const legBefore = boat.leg;
   const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
   const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
   stepTraffic(state, dt);
@@ -488,7 +489,7 @@ export function stepRace(state: RaceState, dt = TICK) {
   const event = events[0];
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
     announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5, felt(state, "tack"));
-  if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
+  if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4, boat.leg > legBefore ? felt(state, "mark") : undefined);
   if (state.outing) {
     const outing = state.outing;
     // Free sailing has no race to end: once the wreck has played out, the boatshed lends a new boat.

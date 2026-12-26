@@ -1,6 +1,6 @@
 // One order at a time: while a sailor carries out a tack or a gybe, nothing on the screen asks for the opposite.
 import { describe, expect, it } from "vitest";
-import { gybing, wayOut } from "../src/coach/manoeuvre";
+import { boomWord, gybing, trimBand, wayOut } from "../src/coach/manoeuvre";
 import { CoachMemory, updateCoach } from "../src/coach/rules";
 import { coachingTip } from "../src/hud";
 import { coursePoint } from "../src/sim/boat";
@@ -87,6 +87,42 @@ describe("a gybe", () => {
     expect(after).toBeGreaterThan(5);
     for (let i = 0; i < 30; i++) stepRace(state);
     expect(gybing(state)).toBeNull();
+  });
+
+  it("marks the same on the touch rope and at the boom: in, held, and only then eased", () => {
+    const state = sailing(165, "club", 0.3);
+    // On a steady run this sheet is far too tight, and both say so.
+    stepRace(state);
+    expect(boomWord(state)).toBe("Ease");
+    expect(trimBand(state).start).toBeGreaterThan(0.75);
+    press(state, "down", "ArrowRight");
+    const words = new Set<string | null>();
+    let turned = 0;
+    for (let i = 0; i < 400; i++) {
+      stepRace(state);
+      const now = gybing(state);
+      if (!now) { if (turned) break; continue; }
+      turned++;
+      words.add(boomWord(state));
+      const { start, end } = trimBand(state);
+      expect(start).toBeLessThanOrEqual(state.boat.sheet);
+      expect(end).toBeGreaterThanOrEqual(state.boat.sheet);
+      expect(end).toBeLessThanOrEqual(GYBE_SHEET.sheet);
+    }
+    expect(turned).toBeGreaterThan(20);
+    expect([...words]).toEqual(["Hold it in"]);
+    const out = sailing(165, "club", 1);
+    out.boat.steer = 0.8;
+    expect(boomWord(out)).toBe("Sheet in");
+    expect(trimBand(out).end).toBeLessThan(1);
+  });
+
+  it("says nothing at the boom half way through a tack, and the way out when stopped in one", () => {
+    const state = sailing(20);
+    Object.assign(state.boat, { steer: -0.8, trimState: "into wind" });
+    expect(boomWord(state)).toBeNull();
+    state.boat.steer = 0;
+    expect(boomWord(state)).toBe("Turn away");
   });
 
   it("puts the manoeuvre in hand ahead of a tip about the last wave", () => {

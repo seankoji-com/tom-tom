@@ -211,7 +211,8 @@ const DETAIL = /* glsl */ `
     // The face's own shape, as soft light from above would pick it out: eyes set back under the brow, the sides of
     // the nose and under its tip, under the lower lip, the hollow below each cheekbone and along the jaw.
     float eyes = blob(p, vec3(0.031, 1.309, 0.14), 0.017);
-    float nose = face * exp(-pow((ax - 0.014) / 0.0065, 2.0)) * smoothstep(1.262, 1.275, p.y) * (1.0 - smoothstep(1.296, 1.312, p.y));
+    float beside = (ax - 0.014) / 0.0065, brow = (p.y - 1.3225) / 0.0042;
+    float nose = face * exp(-beside * beside) * smoothstep(1.262, 1.275, p.y) * (1.0 - smoothstep(1.296, 1.312, p.y));
     float beneath = face * (blob(p, vec3(0.0, 1.262, 0.156), 0.009) + 0.7 * blob(p, vec3(0.0, 1.238, 0.152), 0.009));
     float hollow = face * blob(p, vec3(0.052, 1.244, 0.12), 0.022);
     float jaw = skin * smoothstep(1.15, 1.2, p.y) * (1.0 - smoothstep(1.208, 1.24, p.y));
@@ -222,7 +223,7 @@ const DETAIL = /* glsl */ `
     c *= 1.0 + 0.13 * clamp(lit, 0.0, 1.0);
     // Brows drawn a little firmer than the atlas's texels keep them; eyes and lips held back, or the face stares
     // like a doll's at the few dozen pixels it gets.
-    c *= 1.0 - 0.24 * face * exp(-pow((p.y - 1.3225) / 0.0042, 2.0)) * smoothstep(0.008, 0.018, ax) * (1.0 - smoothstep(0.044, 0.055, ax));
+    c *= 1.0 - 0.24 * face * exp(-brow * brow) * smoothstep(0.008, 0.018, ax) * (1.0 - smoothstep(0.044, 0.055, ax));
     c *= 1.0 - 0.3 * eye;
     float lips = face * blob(p, vec3(0.0, 1.251, 0.156), 0.013);
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.2, 0.93, 0.85), 0.4 * clamp(lips, 0.0, 1.0));

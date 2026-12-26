@@ -49,7 +49,8 @@ export function createPilingRings(piles: readonly Pile[], foam: Texture, lightin
         // The lap reaches a little further on one side than the other, and never the same way for long.
         float lap = 1.55 + 0.22 * sin(time * 1.3 + vSeed * 17.0) + 0.24 * sin(2.0 * angle + time * 0.7 + vSeed * 9.0) + 0.14 * sin(5.0 * angle - time * 0.9 + vSeed * 31.0);
         float froth = texture2D(foamMap, at * 0.7 + vSeed * 3.7 + 0.01 * time).r;
-        float ring = exp(-pow((out_ - lap) / 0.34, 2.0)) * smoothstep(0.34, 0.72, froth + 0.16 * sin(3.0 * angle + vSeed * 40.0));
+        float off = (out_ - lap) / 0.34;
+        float ring = exp(-off * off) * smoothstep(0.34, 0.72, froth + 0.16 * sin(3.0 * angle + vSeed * 40.0));
         float shade = 0.55 * (1.0 - smoothstep(0.95, 2.1, out_));
         float seen = 1.0 - smoothstep(110.0, ${REACH.toFixed(1)}, away);
         vec3 colour = mix(vec3(0.010, 0.020, 0.018), vec3(0.80, 0.86, 0.86) * daylight, clamp(ring * 1.4, 0.0, 1.0));

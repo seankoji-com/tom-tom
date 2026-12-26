@@ -1,9 +1,9 @@
 import { drawMinimap } from "./minimap";
 // Heads-up display. Text and coaching tips are ported from the prototype's syncHud().
 import { controlNames } from "./input";
-import { gybing, tacking, wayOut } from "./coach/manoeuvre";
+import { gybing, tacking, trimBand, wayOut } from "./coach/manoeuvre";
 import { dirtyAirLine } from "./coach/rules";
-import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, sheetForWind, startLine, type Boat } from "./sim/boat";
+import { courseHeading, courseMark, coursePosition, fromLine, markReminder, roundings, startLine, type Boat } from "./sim/boat";
 import { bearingTo, bearingText, compassPoint, difference } from "./sim/math";
 import { raceGuide, sailingHeading } from "./sim/pilot";
 import { CLEAN_ANGLE, washTurn, wreckDuration } from "./sim/wash";
@@ -332,12 +332,9 @@ export function syncHud(
   byId("rudder-mark").style.left = (50 + boat.steer * 46).toFixed(1) + "%";
   document.body.classList.toggle("auto-balance", !!state.assistance);
   document.body.classList.toggle("crew-trim", state.assistance === "fun");
-  // Match sailForWind's flapping and overtrim thresholds on the sheet scale.
-  const ideal = sheetForWind(Math.abs(difference(boat.heading, boat.from)));
   // Through a gybe the sheet is held in for the boom, not trimmed for speed: the gold band and the words say so.
   const gybe = gybing(state);
-  const start = gybe ? 0 : Math.max(0, ideal - 0.08 - 0.24 * 0.33);
-  const end = gybe ? gybeSheetLimit(gybeRuleFor(state.physics, state.assistance, false)) : Math.min(1, ideal + 0.035 + 0.28 * 0.34);
+  const { start, end } = trimBand(state);
   const band = byId("good-trim");
   band.style.top = start * 100 + "%";
   band.style.height = (end - start) * 100 + "%";

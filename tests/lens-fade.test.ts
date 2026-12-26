@@ -1,7 +1,8 @@
 // A rival at the lens fades as one boat, and is left alone at any ordinary distance.
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Vector3 } from "three";
+import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, ShaderChunk, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { hideInside, lensFade, rivalShare, SOLID_FAR, SOLID_NEAR } from "../src/render/sabot/lens-fade";
+import { WreckDebris } from "../src/render/wreck";
 
 type Shader = Parameters<MeshStandardMaterial["onBeforeCompile"]>[0];
 
@@ -70,5 +71,14 @@ describe("a rival close to the lens", () => {
     hideInside(near.group, null, near.lid);
     expect(near.hull.children).toHaveLength(0);
     expect(near.hull.renderOrder).toBe(-2);
+  });
+
+  it("leaves alone what rides along with her and flies on its own", () => {
+    const group = new Group(), hull = new Mesh(new BoxGeometry(), new MeshStandardMaterial()), debris = new WreckDebris(new Color(0xffffff));
+    group.add(hull, debris.group);
+    hideInside(group, 4, new Mesh());
+    expect(hull.children).toHaveLength(1);
+    debris.group.traverse((part) => expect(part.userData.depthTwin).toBeUndefined());
+    debris.group.children.forEach((part) => expect(part.renderOrder).toBeLessThan(10));
   });
 });

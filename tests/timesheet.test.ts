@@ -8,7 +8,7 @@ const row = (boat: string, elapsed: number | null, place: number | null, mine = 
   ({ sail: "70" + boat.length, boat, elapsed, place, mine });
 
 describe("race time sheet", () => {
-  it("lists every boat, first home first, the sailor's own marked and the boats still out as sailing", () => {
+  it("lists every boat, first home first, the sailor's own marked, and the boats still out as sailing until the race closes", () => {
     const state = createRace({ course: sprintCourse(1), runOut: true, trafficRoll: 0.2 });
     state.boat.finished = true;
     state.boat.finishTime = 150;
@@ -19,6 +19,9 @@ describe("race time sheet", () => {
     expect(rows[1]).toMatchObject({ mine: true, sail: "7000", boat: "Tom Tom", elapsed: 150 });
     expect(rows[0].boat).toBe(state.rivals[0].entry!.name);
     expect(rows[2].note).toBe("Still sailing");
+    // The race closes with her still out: she did not finish it.
+    state.mode = "finished";
+    expect(sheetRows(state)[2]).toMatchObject({ place: null, elapsed: null, note: undefined });
   });
 
   it("runs the fleet home after the sailor finishes, so they all have times", () => {

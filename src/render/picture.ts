@@ -160,16 +160,36 @@ export function solidContext(canvas: HTMLCanvasElement) {
   }) as WebGL2RenderingContext | null;
 }
 
-/** Whether the browser can draw to open-ended colour. Asked before the game's own canvas is set up. */
-export function canDevelop() {
-  const gl = document.createElement("canvas").getContext("webgl2");
-  const able = !!gl?.getExtension("EXT_color_buffer_float");
-  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+/**
+ * How many samples a pixel, up to four, the graphics card can draw the picture's open-ended colour and its depth with. 0
+ * where it cannot at two or more: the scene then goes straight to the screen, which smooths its own edges. Asked before
+ * the game's own canvas is set up, as that is made without depth when the picture has it.
+ */
+export function sceneSamples(gl = document.createElement("canvas").getContext("webgl2")) {
+  if (!gl) return 0;
+  const able = gl.getExtension("EXT_color_buffer_float") ? samplesFor(gl) : 0;
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
   return able;
 }
 
-/** Null where the browser cannot draw to open-ended colour: the scene then goes straight to the screen. */
-export function createPicture(renderer: WebGLRenderer, ratio: number): Picture | null {
+function samplesFor(gl: WebGL2RenderingContext) {
+  // The two formats three gives the target below.
+  const formats = [[gl.R11F_G11F_B10F, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]];
+  const each = formats.map(([format]) => Math.max(0, ...gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) as Int32Array ?? []));
+  const most = Math.min(4, ...each);
+  if (most < 2) return 0;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+  for (const [format, attachment] of formats) {
+    const buffer = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, most, format, 4, 4);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
+  }
+  return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE ? most : 0;
+}
+
+/** `most` is what sceneSamples found. Null where the browser cannot draw to open-ended colour after all. */
+export function createPicture(renderer: WebGLRenderer, ratio: number, most: number): Picture | null {
   if (!renderer.extensions.has("EXT_color_buffer_float")) return null;
   const target = new WebGLRenderTarget(1, 1, {
     // Four bytes a pixel, as the screen has, but with room above white.
@@ -210,7 +230,7 @@ export function createPicture(renderer: WebGLRenderer, ratio: number): Picture |
     get ratio() { return ratio; },
     setRatio(next) { ratio = next; },
     setFine(fine) {
-      const samples = fine ? 4 : 2;
+      const samples = fine ? most : 2;
       if (target.samples === samples) return;
       target.samples = samples;
       // The card builds it afresh the next time it is drawn to.

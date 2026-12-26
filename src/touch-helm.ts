@@ -7,8 +7,8 @@
 //
 // Both work through closed loops over the sim's ←/→ and ↑/↓ keys, as the gamepad's stick does, so every change is a
 // tick-stamped key event and recorded races replay exactly.
-import { sheetForWind } from "./sim/boat";
-import { clamp, difference } from "./sim/math";
+import { trimBand } from "./coach/manoeuvre";
+import { clamp } from "./sim/math";
 import { TICK, type Key, type RaceState } from "./sim/race";
 import { INPUT_MODE_EVENT, type InputSink } from "./input";
 import { Keys, STEER_RATE, SteerLoop } from "./gamepad";
@@ -30,12 +30,6 @@ export function ropeTarget(from: number, dy: number, travel: number) {
 export function flickRun(speed: number, travel: number) {
   if (speed > -0.5) return 0;
   return clamp((-speed - 0.3) * 160 / Math.max(1, travel), 0, 1);
-}
-
-/** Good-trim band on the sheet scale, matching the keyboard HUD's green band. */
-export function trimBand(state: Pick<RaceState, "boat">) {
-  const ideal = sheetForWind(Math.abs(difference(state.boat.heading, state.boat.from)));
-  return { start: Math.max(0, ideal - 0.08 - 0.24 * 0.33), end: Math.min(1, ideal + 0.035 + 0.28 * 0.34) };
 }
 
 /** How far the sheet may sit from the rope's goal before the loop hauls or eases again. */

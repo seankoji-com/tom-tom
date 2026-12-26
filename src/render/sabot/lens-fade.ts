@@ -51,11 +51,17 @@ depthOnly.customProgramCacheKey = () => "depth-only";
  * show through one another. Each part gets a twin that is drawn first, before any of her, and only marks how far off she
  * is. She is drawn after everything else, the furthest of such boats first, or she would hide the sails beyond her,
  * which are drawn blended too. Call it each frame while she fades, with how far off she is, and once with null after.
+ * What only rides along in her group and does not fade with her says so with `userData.apart`.
  */
 export function hideInside(group: Object3D, distance: number | null, skip: Object3D) {
   const on = distance !== null, order = on ? LAST - 2 * distance : 0;
   const parts: Mesh[] = [];
-  group.traverse((child) => { if (child instanceof Mesh && child !== skip && !child.userData.depthTwin) parts.push(child); });
+  const gather = (child: Object3D) => {
+    if (child.userData.apart) return;
+    if (child instanceof Mesh && child !== skip && !child.userData.depthTwin) parts.push(child);
+    child.children.forEach(gather);
+  };
+  gather(group);
   for (const part of parts) {
     let twin = part.children.find((child) => child.userData.depthTwin) as Mesh | undefined;
     if (!twin && on) {

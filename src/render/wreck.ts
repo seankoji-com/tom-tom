@@ -113,6 +113,7 @@ export class WreckDebris {
 
   constructor(hull: Color) {
     this.group.name = "wreck";
+    this.group.userData.apart = true;
     const random = seeded(77);
     const count = 22;
     // Torn to a point at one end, as split ply is.

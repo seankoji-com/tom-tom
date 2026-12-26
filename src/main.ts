@@ -45,7 +45,7 @@ import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
-import { canDevelop, drawnShare, solidContext, createPicture } from "./render/picture";
+import { drawnShare, sceneSamples, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
   applyEvent, castsShadows, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
@@ -118,7 +118,8 @@ const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
 // Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping. There it is
 // the picture's own target that has it (./render/picture.ts), and the canvas only takes the finished frame.
-const developing = quality === "high" && canDevelop();
+const samples = quality === "high" ? sceneSamples() : 0;
+const developing = samples > 0;
 const solid = developing ? solidContext(canvas) : null;
 const renderer = new WebGLRenderer({
   canvas, ...solid && { context: solid }, antialias: quality === "high" && !developing, powerPreference: "high-performance", stencil: !developing, depth: !developing,
@@ -133,10 +134,10 @@ renderer.setOpaqueSort(boatsNearestFirst);
 // Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
-const picture = developing ? createPicture(renderer, scaler.pixelRatio) : null;
+const picture = developing ? createPicture(renderer, scaler.pixelRatio, samples) : null;
 /** The sailor asked for every pixel to be drawn, even if the frame rate drops. */
 let sharp = false;
-try { sharp = resolveSharp(location.search, localStorage.getItem(SHARP_KEY)); } catch { sharp = resolveSharp(location.search, null); }
+try { sharp = resolveSharp(location.search, localStorage.getItem(SHARP_KEY), !!picture); } catch { sharp = resolveSharp(location.search, null, !!picture); }
 /** Fits the size the scene is drawn at to the window, the fleet and how the graphics card is coping. */
 function fitPicture(ratio = scaler.pixelRatio) {
   const share = drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio, ratio / scaler.maxRatio, sharp);
@@ -1097,7 +1098,7 @@ function frame(now: number) {
   // Now and then a fish leaps ahead of the boat. Not on the dock, in art checks or with reduced motion.
   fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
     (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3));
-  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
+  sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);
   for (const [index, bob] of world.markBobs.entries()) {

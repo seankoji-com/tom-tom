@@ -1,7 +1,7 @@
 // Colours picked by how they look on the screen have to survive the trip through the film (src/render/picture.ts).
 import { Color } from "three";
 import { describe, expect, it } from "vitest";
-import { drawnShare, lightFor } from "../src/render/picture";
+import { drawnShare, lightFor, sceneSamples } from "../src/render/picture";
 
 /** The film as three.js has it (ACESFilmicToneMapping), written out again so the test does not lean on the code it checks. */
 function film({ r, g, b }: Color, exposure: number) {
@@ -54,5 +54,41 @@ describe("the size the scene is drawn at", () => {
   it("is every pixel when the sailor asks for a sharp picture, however busy the river", () => {
     expect(drawnShare(4, 1920, 1080, 1, true)).toBe(1);
     expect(drawnShare(21, 3840, 2160, 0.75, true)).toBe(1);
+  });
+});
+
+describe("samples the picture is drawn with", () => {
+  /** A graphics card that can draw open-ended colour, and depth, at the given numbers of samples. */
+  function card(colour: number[] | null, depth: number[], { float = true, complete = true } = {}) {
+    const asked: number[] = [], lost = { times: 0 };
+    const gl = {
+      R11F_G11F_B10F: 1, DEPTH24_STENCIL8: 2, FRAMEBUFFER_COMPLETE: 3,
+      getExtension: (name: string) => name === "EXT_color_buffer_float" ? (float ? {} : null) : { loseContext: () => { lost.times++; } },
+      getInternalformatParameter: (_: number, format: number) => format === 1 ? colour && new Int32Array(colour) : new Int32Array(depth),
+      renderbufferStorageMultisample: (_: number, samples: number) => { asked.push(samples); },
+      checkFramebufferStatus: () => complete ? 3 : 0,
+      createFramebuffer() {}, bindFramebuffer() {}, createRenderbuffer() {}, bindRenderbuffer() {}, framebufferRenderbuffer() {},
+    };
+    return { gl: gl as unknown as WebGL2RenderingContext, asked, lost };
+  }
+
+  it("is four at most, and no more than both its colour and its depth can have", () => {
+    const best = card([8, 4, 2], [16, 8, 4, 2]);
+    expect(sceneSamples(best.gl)).toBe(4);
+    expect(best.asked).toEqual([4, 4]);
+    expect(best.lost.times).toBe(1);
+    expect(sceneSamples(card([2], [4, 2]).gl)).toBe(2);
+    expect(sceneSamples(card([4, 2], [2]).gl)).toBe(2);
+  });
+
+  it("is none, so the scene goes straight to the screen, where the card cannot do it", () => {
+    expect(sceneSamples(null)).toBe(0);
+    expect(sceneSamples(card([4], [4], { float: false }).gl)).toBe(0);
+    expect(sceneSamples(card([], [4, 2]).gl)).toBe(0);
+    expect(sceneSamples(card(null, [4, 2]).gl)).toBe(0);
+    expect(sceneSamples(card([1], [4, 2]).gl)).toBe(0);
+    const refuses = card([4, 2], [4, 2], { complete: false });
+    expect(sceneSamples(refuses.gl)).toBe(0);
+    expect(refuses.lost.times).toBe(1);
   });
 });

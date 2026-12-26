@@ -34,7 +34,7 @@ const sailOf = (boat: Boat) => boat.entry?.number ?? FLEET.find((entry) => entry
 export function sheetRows(state: RaceState): SheetRow[] {
   const rows = [state.boat, ...state.rivals].map((boat, i): SheetRow => ({
     sail: sailOf(boat), boat: boatName(boat), mine: i === 0, elapsed: boat.finishTime, place: null,
-    note: boat.wreck ? "Wrecked" : boat.finishTime === null ? "Still sailing" : undefined,
+    note: boat.wreck ? "Wrecked" : boat.finishTime === null && state.mode === "sailing" ? "Still sailing" : undefined,
   }));
   const home = rows.filter((row) => row.elapsed !== null).sort((a, b) => a.elapsed! - b.elapsed!);
   home.forEach((row, i) => { row.place = i + 1; });

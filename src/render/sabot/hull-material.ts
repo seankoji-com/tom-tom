@@ -72,7 +72,8 @@ const COCKPIT = /* glsl */ `
     open_ *= 1.0 - .3 * exp(-abs(p.z - ${float(BULKHEAD_Z)}) / .065);
     open_ *= 1.0 - .2 * exp(-abs(p.z - .83) / .06) * step(p.y, sheer - .1);
     // Under the thwart, and along the foot of the centreboard case.
-    open_ *= 1.0 - .3 * exp(-pow((p.z - ${float(THWART_Z)}) / .13, 2.0)) * (1.0 - smoothstep(sheer - .13, sheer - .095, p.y));
+    float thwart = (p.z - ${float(THWART_Z)}) / .13;
+    open_ *= 1.0 - .3 * exp(-thwart * thwart) * (1.0 - smoothstep(sheer - .13, sheer - .095, p.y));
     open_ *= 1.0 - .22 * low * exp(-max(abs(p.x) - .03, 0.0) / .045) * step(abs(p.z - ${float(BOARD_Z)}), .2);
     // Just under the gunwale's lip.
     open_ *= 1.0 - .12 * smoothstep(sheer - .045, sheer - .02, p.y) * step(wall - .02, abs(p.x));
@@ -105,7 +106,8 @@ export function gelcoat(material: MeshPhysicalMaterial, { time, detail, contacts
       float soil = texture2D(wearDetail, side * vec2(.56, 2.5)).g;
       vec4 patchy = texture2D(wearDetail, side * .42);
       // A ragged yellow-green line where she floats, and the small scratches of a boat dragged up a ramp.
-      float line = exp(-pow((hullLocal.y - .012 - .02 * soil) / .016, 2.0)) * outside;
+      float afloat = (hullLocal.y - .012 - .02 * soil) / .016;
+      float line = exp(-afloat * afloat) * outside;
       diffuseColor.rgb *= mix(vec3(1.0), vec3(.76, .73, .55), line * (.25 + .5 * texture2D(wearDetail, side * 1.9).g));
       float scuff = smoothstep(.72, .86, texture2D(wearDetail, vec2(hullLocal.z * .34 + hullLocal.y * .94, hullLocal.y * 5.9 - hullLocal.z * .62)).a)
         * smoothstep(.5, .75, patchy.g) * outside;
