@@ -39,7 +39,7 @@ const STRUGGLE_AVG_MS = 33.5;
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
-function percentile(sorted: number[], p: number): number {
+export function percentile(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
 }
 
@@ -71,6 +71,11 @@ export class ResolutionScaler {
   /** Current pixel ratio to apply to the WebGLRenderer. */
   get pixelRatio(): number {
     return this.ratio;
+  }
+
+  /** Time there is for a frame, ms: a 60th of a second, or longer where the screen has been found to be slower. */
+  get frameMs(): number {
+    return this.targetMs;
   }
 
   /** True when already at the resolution floor and sustained frame times stay below ~30 FPS. */
@@ -197,11 +202,14 @@ export const QUALITY_KEY = "tom-tom-quality";
 export const SHARP_KEY = "tom-tom-sharp";
 
 /**
- * Whether every pixel is drawn, frame rate or no: `?sharp=1` or `0`, else as last chosen in Settings, else not. Never where
- * the scene goes straight to the screen (`developed` false): the choice is hidden there, and she must be free to draw less.
+ * Whether every pixel is drawn, frame rate or no: `?sharp=1` or `0`, else as last chosen in Settings, else null, for the
+ * game to pick (./auto-sharp.ts). Never where the scene goes straight to the screen (`developed` false): the choice is
+ * hidden there, and she must be free to draw less.
  */
-export function resolveSharp(search: string, saved: string | null, developed: boolean) {
-  return developed && (new URLSearchParams(search).get("sharp") ?? saved) === "1";
+export function resolveSharp(search: string, saved: string | null, developed: boolean): boolean | null {
+  if (!developed) return false;
+  const chosen = new URLSearchParams(search).get("sharp") ?? saved;
+  return chosen === null ? null : chosen === "1";
 }
 
 /** Chooses initial quality: explicit URL override > saved preference > low-power device heuristic. */

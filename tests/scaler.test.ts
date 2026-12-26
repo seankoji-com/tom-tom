@@ -147,14 +147,16 @@ describe("resolveQuality", () => {
 });
 
 describe("resolveSharp", () => {
-  it("is off until chosen, and the address wins over what was saved", () => {
-    expect(resolveSharp("", null, true)).toBe(false);
+  it("is left to the game until chosen, and the address wins over what was saved", () => {
+    expect(resolveSharp("", null, true)).toBeNull();
     expect(resolveSharp("", "1", true)).toBe(true);
+    expect(resolveSharp("", "0", true)).toBe(false);
     expect(resolveSharp("?sharp=0", "1", true)).toBe(false);
     expect(resolveSharp("?sharp=1", "0", true)).toBe(true);
   });
 
   it("is never on where the scene goes straight to the screen, or Low graphics could not draw less when it struggles", () => {
+    expect(resolveSharp("", null, false)).toBe(false);
     expect(resolveSharp("", "1", false)).toBe(false);
     expect(resolveSharp("?quality=low&sharp=1", "1", false)).toBe(false);
   });

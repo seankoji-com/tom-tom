@@ -107,7 +107,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 | Pause and see controls | Escape | Pause button |
 | Restart | R | Pause, then Restart |
 
-Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. On high quality **Settings → Picture** chooses between Smooth, which keeps the frame rate up by drawing the river a little smaller than the window, and Sharp, which draws every pixel and suits a faster computer (`?sharp=1`). The on-screen tiller, rope and pads appear on touch screens, then follow what you use: a tap on the screen shows them and a sailing key on a keyboard hides them. `?touch=1` or `?touch=0` pins them on or off.
+Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. On high quality **Settings → Picture** chooses between Smooth, which keeps the frame rate up by drawing the river a little smaller than the window, and Sharp, which draws every pixel and suits a faster computer (`?sharp=1`, or `?sharp=0` for Smooth). Until you choose, the game starts Smooth, turns Sharp during a race where the graphics card has time to spare, and goes back if frames then run late. The on-screen tiller, rope and pads appear on touch screens, then follow what you use: a tap on the screen shows them and a sailing key on a keyboard hides them. `?touch=1` or `?touch=0` pins them on or off.
 
 ## How it is built
 

@@ -32,6 +32,7 @@ import { boatsNearestFirst, toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel, type SailorLook } from "./render/sabot/sailor";
 import { Glide } from "./render/glide";
+import { AUTO_SHARP_KEY, AutoSharp } from "./render/auto-sharp";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
 import { QUALITY_KEY, ResolutionScaler, resolveQuality, resolveSharp, SHARP_KEY } from "./render/scaler";
@@ -135,9 +136,26 @@ renderer.setOpaqueSort(boatsNearestFirst);
 // art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
 renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
 const picture = samples ? createPicture(renderer, scaler.pixelRatio, samples) : null;
-/** The sailor asked for every pixel to be drawn, even if the frame rate drops. */
-let sharp = false;
-try { sharp = resolveSharp(location.search, localStorage.getItem(SHARP_KEY), !!picture); } catch { sharp = resolveSharp(location.search, null, !!picture); }
+/** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */
+let gpuTimer = params.has("gpuTimer") || telemetryEnabled ? createGpuTimer(renderer) : null;
+function saved(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function save(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* This session only. */ }
+}
+const chosenSharp = resolveSharp(location.search, saved(SHARP_KEY), !!picture);
+/** Picks the picture until the sailor does. Not in a fixed view or a benchmark, which must come out the same each time. */
+const picking = chosenSharp === null && !debugCam && !params.has("fixedDpr") && !telemetryEnabled;
+const cardTimer = picking ? gpuTimer ?? createGpuTimer(renderer) : null;
+let autoSharp = picking ? new AutoSharp(saved(AUTO_SHARP_KEY), !!cardTimer) : null;
+/** Every pixel is drawn: because the sailor asked for it, even if the frame rate drops, or because there is time to. */
+let sharp = chosenSharp ?? autoSharp?.sharp ?? false;
+/** After a pause or a change to what is drawn, the next few frames say nothing about how the graphics card is coping. */
+function resetPacing() {
+  scaler.resetWindow();
+  autoSharp?.resetWindow();
+}
 /** Fits the size the scene is drawn at to the window, the fleet and how the graphics card is coping. */
 function fitPicture(ratio = scaler.pixelRatio) {
   const share = drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio, ratio / scaler.maxRatio, sharp);
@@ -170,8 +188,6 @@ const targetArrow = createTargetArrow(world.scene);
 const spray = createSpray(world.scene, quality, water.heightAt, drawnRatio, new Vector3(...world.lighting.spray));
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
-/** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */
-let gpuTimer = params.has("gpuTimer") || telemetryEnabled ? createGpuTimer(renderer) : null;
 
 const qualityButton = document.querySelector<HTMLButtonElement>("#quality-toggle");
 let resetQualityConfirm = () => {};
@@ -219,15 +235,19 @@ function labelSharp() {
     ? "Every pixel is drawn. If sailing looks jerky, switch back to Smooth"
     : "Keeps sailing smooth. Sharp draws every pixel, for faster computers";
 }
+function turnSharp(on: boolean) {
+  sharp = on;
+  labelSharp();
+  fitPicture();
+  resetPacing();
+}
 labelSharp();
 // Low graphics always draws straight to the screen.
 sharpButton.hidden = !picture;
 sharpButton.addEventListener("click", () => {
-  sharp = !sharp;
-  try { localStorage.setItem(SHARP_KEY, sharp ? "1" : "0"); } catch { /* This session only. */ }
-  labelSharp();
-  fitPicture();
-  scaler.resetWindow();
+  autoSharp = null;
+  turnSharp(!sharp);
+  save(SHARP_KEY, sharp ? "1" : "0");
   // The sailor is looking at a paused race: show them the change straight away.
   if (frames) drawScene();
 });
@@ -388,7 +408,7 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   water.invalidateReflectCache();
   poses.forget();
   fitPicture();
-  scaler.resetWindow();
+  resetPacing();
 }
 syncRivalViews(race);
 
@@ -460,7 +480,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   showDock(false);
   optionsPanel.close();
   accumulator = 0;
-  scaler.resetWindow();
+  resetPacing();
   jump = true;
   hudClock = Infinity;
   review.close();
@@ -843,7 +863,7 @@ function frame(now: number) {
   }
   if (paused && !preview) {
     // The part of a tick already drawn is kept, or the boats would slip back by it as the race goes on.
-    scaler.resetWindow();
+    resetPacing();
     if (hudClock === Infinity || !frames) {
       syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, practice });
       hudClock = 0;
@@ -853,8 +873,8 @@ function frame(now: number) {
       requestAnimationFrame(frame);
       return;
     }
-  } else if (!preview && !debugCam && !sharp) {
-    const nextRatio = scaler.sample(rawDtMs);
+  } else if (!preview && !debugCam) {
+    const nextRatio = sharp ? null : scaler.sample(rawDtMs);
     if (nextRatio !== null) {
       dprStepped = true;
       if (picture) fitPicture(nextRatio);
@@ -862,6 +882,12 @@ function frame(now: number) {
         renderer.setPixelRatio(nextRatio);
         renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
       }
+    }
+    const picked = autoSharp?.sample(rawDtMs, scaler.frameMs, scaler.pixelRatio < scaler.maxRatio, cardTimer?.takeLast() ?? null) ?? null;
+    if (picked !== null) {
+      dprStepped = true;
+      turnSharp(picked);
+      save(AUTO_SHARP_KEY, picked ? "1" : "0");
     }
   }
   elapsed += dt;
@@ -1135,7 +1161,9 @@ function frame(now: number) {
   if (shadowUpdated) renderer.shadowMap.needsUpdate = true;
   else if (riverStudy) world.carryShadow();
   const renderFrom = performance.now();
-  if (gpuTimer) gpuTimer.measure(drawScene);
+  // The card is timed only while that may change the picture, as the timing costs a little itself.
+  const timer = gpuTimer ?? (!preview && autoSharp?.deciding ? cardTimer : null);
+  if (timer) timer.measure(drawScene);
   else drawScene();
   if (shadowUpdated) world.keepShadow();
   drawnAt.x = shown.boat.x;
