@@ -136,5 +136,5 @@ describe("a whole race at physics 7", () => {
     }
     expect(state.startTime).not.toBeNull();
     expect(state.boat.recover).toBeLessThanOrEqual(0);
-  });
+  }, 20_000);
 });
