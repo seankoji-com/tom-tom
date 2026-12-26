@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { mixRace, snapshot } from "../src/audio/mix";
 import {
-  courseHeading, coursePoint, coursePosition, lapCourse, makeBoat, rivalEntries, startLine, steerToHeading, TOP_MARK,
-  type Boat,
+  courseHeading, coursePoint, coursePosition, lapCourse, makeBoat, rivalEntries, startLine, TOP_MARK,
 } from "../src/sim/boat";
-import { clubTarget, fleetInput, sailingHeading } from "../src/sim/pilot";
+import { clubTarget, sailingHeading } from "../src/sim/pilot";
 import {
   CLUB_RIVALS, COUNTDOWN_SECONDS, createRace, RACE_LIMIT, runScript, stepRace, TICK, TICK_RATE, type InputEvent, type RaceState,
 } from "../src/sim/race";
@@ -13,15 +12,11 @@ import {
 } from "../src/sim/rules";
 import { createSeries, recordRace, restoreSeries, scoreRace, seriesStandings } from "../src/sim/series";
 import clubScript from "./fixtures/club-script.json";
+import { place } from "./helpers/race-fleet";
 
 const gun = COUNTDOWN_SECONDS * TICK_RATE;
 /** The race course's first mark, which every test here rounds first. */
 const { along: markAlong, across: markAcross } = TOP_MARK;
-
-function place(boat: Boat, along: number, across = 0, heading = courseHeading) {
-  Object.assign(boat, coursePoint(along, across), { heading });
-  return boat;
-}
 
 function separateFleet(race: RaceState) {
   race.rivals.forEach((boat, index) => place(boat, -12, (index - 1) * 7));
@@ -273,43 +268,6 @@ describe("club starts and series", () => {
     expect(next.raceNumber).toBe(1);
     expect(next.series?.seed).toBe((series.seed ?? 1) + 1);
   });
-
-  // One case per series seed, so the time limit covers one race and a slow CI runner cannot use it up across thirty.
-  it.each([
-    ...Array.from({ length: 30 }, (_, index) => ["club", index + 1] as const),
-    ["learn", 1] as const,
-  ])("gets every boat round every mark of every lap in %s mode, series seed %i", (startMode, seed) => {
-    const race = createRace({ startMode, series: createSeries(seed) });
-    const fleet = [race.boat, ...race.rivals];
-    // Let the fleet race up front. Tom Tom's finish ends Learn and starts the 150 s Club cutoff.
-    const club = startMode === "club";
-    place(race.boat, -8, club ? 16.5 : 2.2, race.wind.from);
-    race.boat.speed = 0.16;
-    const launchTick = TICK_RATE * (club ? 140 : 60);
-    let closest = Infinity;
-    while (race.mode === "sailing" && race.tick < TICK_RATE * 700) {
-      const input = race.tick < launchTick
-        ? steerToHeading(race.boat, race.wind.from)
-        : fleetInput(race, 0, fleet);
-      race.held.clear();
-      if (input.turn > 0.2) race.held.add("ArrowRight");
-      if (input.turn < -0.2) race.held.add("ArrowLeft");
-      if ((input.sheet ?? 0) < 0) race.held.add("ArrowUp");
-      if ((input.sheet ?? 0) > 0) race.held.add("ArrowDown");
-      if (input.lean < 0) race.held.add("a");
-      if (input.lean > 0) race.held.add("d");
-      stepRace(race);
-      for (const rival of race.rivals) {
-        if (rival.phase > 0) closest = Math.min(closest, markDistance(rival));
-      }
-    }
-    // Every boat gets round every mark of every lap. A slow one may still be on the run to the line when
-    // the club finish window closes, but none is left circling a mark.
-    const stuck = fleet.filter((boat) => !boat.finished && boat.phase !== 2).map((boat) => boat.entry?.name ?? "Tom Tom");
-    expect(stuck, `series seed ${seed}`).toEqual([]);
-    if (!club) expect(race.boat.finished, "Tom Tom finishes the learn race").toBe(true);
-    expect(closest, `mark clearance for series seed ${seed}`).toBeGreaterThan(1.15);
-  }, 30_000);
 
   it.each(["in irons", "with a penalty"] as const)("recovers %s beside the mark", situation => {
     // One lap: round the top mark and finish, within the 90 s this allows.
