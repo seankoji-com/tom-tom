@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AutoSharp } from "../src/render/auto-sharp";
+import { ResolutionScaler } from "../src/render/scaler";
 
 const FRAME = 1000 / 60;
 
@@ -49,6 +50,31 @@ describe("the picture the game picks for itself", () => {
     const slow = new AutoSharp(null, false);
     expect(sail(slow, 10, 20, { target: 20 })?.sharp).toBe(true);
     expect(sail(slow, 30, 20, { target: 20 })).toBeNull();
+  });
+
+  it("stays Sharp from one day to the next on a 50 Hz screen, whose own pace only the Smooth picture finds out", () => {
+    let kept: string | null = null;
+    for (const day of [1, 2, 3]) {
+      const scaler = new ResolutionScaler({ quality: "high", devicePixelRatio: 2 }), auto = new AutoSharp(kept, false);
+      for (let i = 0; i < 1500; i++) {
+        if (!auto.sharp) scaler.sample(20);
+        const turned = auto.sample(20, scaler.frameMs, scaler.pixelRatio < scaler.maxRatio, null);
+        if (turned !== null) kept = turned ? "1" : "0";
+      }
+      expect(kept, "day " + day).toBe("1");
+      expect(auto.sharp, "day " + day).toBe(true);
+    }
+  });
+
+  it("goes back to Smooth where every frame takes an age, but not for the page being put aside", () => {
+    const auto = new AutoSharp("1", false);
+    for (let i = 0; i < 20; i++) {
+      expect(auto.sample(4000, FRAME, false, null)).toBeNull();
+      expect(sail(auto, 0.3, FRAME)).toBeNull();
+    }
+    expect(auto.sharp).toBe(true);
+    expect(sail(auto, 10, 300)?.seconds).toBeLessThan(1.5);
+    expect(auto.sharp).toBe(false);
   });
 
   it("goes back to Smooth for good within two seconds if frames then run late, sooner if they run very late", () => {

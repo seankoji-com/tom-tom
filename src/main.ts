@@ -809,7 +809,7 @@ if (import.meta.env.DEV || params.has("studio")) {
     if (studio) return studio.toggle();
     const { mountStudio } = await import("./studio");
     if (studio) return;
-    gpuTimer ??= createGpuTimer(renderer);
+    gpuTimer ??= cardTimer ?? createGpuTimer(renderer);
     studio = mountStudio(world, renderer, chase.camera, gpuTimer,
       () => race.freeSail && !docked && !ladder.run && !review.state ? race.boat : null);
   }

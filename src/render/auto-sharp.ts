@@ -1,7 +1,7 @@
 // Picks a Sharp picture over a Smooth one for a sailor who has chosen neither. Frames that keep coming on time say little
 // about the time to spare, as the screen holds them back, so a Sharp picture is tried on the water and kept while it keeps
 // up. A card known to be busy already is spared the try. Pure logic with no DOM dependencies.
-import { percentile } from "./scaler";
+import { percentile, screenPaced } from "./scaler";
 
 export const AUTO_SHARP_KEY = "tom-tom-sharp-auto";
 
@@ -16,6 +16,8 @@ const SPARE = 0.6;
 /** Late, and so late that one window is enough, as shares of the frame there is time for. As the scaler has them. */
 const LATE = 1.11, VERY_LATE = 1.68;
 const CLEAN_AVERAGE = 1.05, CLEAN_P90 = 1.15;
+/** A frame this long, ms, is a page that was put aside for a while, unless several come in a row: then it is the picture. */
+const GAP_MS = 250, GAPS = 4;
 
 export class AutoSharp {
   private on: boolean;
@@ -26,6 +28,7 @@ export class AutoSharp {
   private frames: number[] = [];
   private card: number[] = [];
   private streak = 0;
+  private gaps = 0;
 
   /**
    * `saved` is what came of it last time: "1" for Sharp, "0" for tried and too slow. `timed` says the card's own time is
@@ -42,7 +45,7 @@ export class AutoSharp {
 
   resetWindow() {
     this.warmup = WARMUP_FRAMES;
-    this.streak = 0;
+    this.streak = this.gaps = 0;
     this.clear();
   }
 
@@ -64,7 +67,9 @@ export class AutoSharp {
    * picture should now turn Sharp or Smooth, else null.
    */
   sample(dtMs: number, targetMs: number, eased: boolean, cardMs: number | null): boolean | null {
-    if (this.settled || !Number.isFinite(dtMs) || dtMs <= 0 || dtMs > 250) return null;
+    if (this.settled || !Number.isFinite(dtMs) || dtMs <= 0) return null;
+    this.gaps = dtMs > GAP_MS ? this.gaps + 1 : 0;
+    if (this.gaps) return this.on && this.gaps >= GAPS ? this.turn(false) : null;
     if (this.warmup > 0) {
       this.warmup--;
       return null;
@@ -75,12 +80,13 @@ export class AutoSharp {
     if (this.windowMs < WINDOW_MS || this.frames.length < LEAST_FRAMES) return null;
 
     const ascending = (values: number[]) => values.slice().sort((a, b) => a - b);
-    const average = this.windowMs / this.frames.length, p90 = percentile(ascending(this.frames), 90);
+    const average = this.windowMs / this.frames.length, p50 = percentile(ascending(this.frames), 50), p90 = percentile(ascending(this.frames), 90);
     const card = this.card.length ? percentile(ascending(this.card), 50) : null;
     this.clear();
 
     if (this.on) {
-      const late = average > targetMs * LATE && p90 > targetMs * LATE;
+      // Nothing measures the screen's own pace while the picture is Sharp, and a slow screen's even frames are not late.
+      const late = average > targetMs * LATE && p90 > targetMs * LATE && !screenPaced(p50, p90);
       this.streak = late ? this.streak + 1 : 0;
       return this.streak >= LATE_WINDOWS || late && average > targetMs * VERY_LATE ? this.turn(false) : null;
     }
