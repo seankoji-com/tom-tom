@@ -1,3 +1,4 @@
+import { asShown } from "../picture";
 import {
   DataTexture, DoubleSide, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial,
   PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
@@ -37,7 +38,7 @@ function ribbonCloth() {
 export function mastRibbon() {
   const segments = 16;
   const geometry = new PlaneGeometry(1, 1, segments, 1);
-  const mesh = new Mesh(geometry, new MeshBasicMaterial({ map: ribbonCloth(), side: DoubleSide, toneMapped: false }));
+  const mesh = new Mesh(geometry, asShown(new MeshBasicMaterial({ map: ribbonCloth(), side: DoubleSide })));
   mesh.position.set(0, MAST_TOP - 0.06, MAST_Z);
   mesh.frustumCulled = false;
   const positions = geometry.attributes.position;

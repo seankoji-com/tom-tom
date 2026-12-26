@@ -1,13 +1,20 @@
 import type { ClubRig } from "../../sim/fleet";
 import { SAIL, sailChord } from "./dims";
 
-// In metres from the mast and above the boom. The opaque sail has numbers printed
-// back to back. Keep the fold line in sync with the port-side sampler.
-export const NUMBER_CENTRE = 0.52;
-export function paintClubSail(ctx: CanvasRenderingContext2D, number: string, rig: ClubRig) {
-  ctx.save();
-  ctx.translate(ctx.canvas.width, ctx.canvas.height);
-  ctx.scale(-ctx.canvas.width / SAIL.texW, -ctx.canvas.height / SAIL.texH);
+// In metres from the mast and above the boom. Numbers and country letters are inked on each face of the sail on
+// their own contexts (`starboard`, `port`), so that each side reads true and the far one only shows through.
+export function paintClubSail(
+  ctx: CanvasRenderingContext2D, number: string, rig: ClubRig,
+  starboard: CanvasRenderingContext2D, port: CanvasRenderingContext2D,
+) {
+  const metres = (target: CanvasRenderingContext2D, width: number, height: number) => {
+    target.save();
+    target.translate(width, height);
+    target.scale(-width / SAIL.texW, -height / SAIL.texH);
+  };
+  metres(ctx, ctx.canvas.width, ctx.canvas.height);
+  metres(starboard, ctx.canvas.width / 2, ctx.canvas.height / 2);
+  metres(port, ctx.canvas.width / 2, ctx.canvas.height / 2);
   const line = (x: number, y: number, u: number, v: number, colour: string, width: number) => {
     ctx.strokeStyle = colour;
     ctx.lineWidth = width;
@@ -98,24 +105,24 @@ export function paintClubSail(ctx: CanvasRenderingContext2D, number: string, rig
     for (const side of [-1, 1]) line(0.49 + side * 0.08, 0.62, 0.49 + side * 0.03, 0.58, ink, 0.023);
   }
   const print = (label: string, x: number, y: number, reverse: boolean) => {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale((reverse ? 1 : -1) / 500, -1 / 500);
-    ctx.font = "bold 176px Arial, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = ink;
-    ctx.fillText(label, 0, 0, label === "N" ? 97 : 354);
-    ctx.restore();
+    const face = reverse ? port : starboard;
+    face.save();
+    face.translate(x, y);
+    face.scale((reverse ? 1 : -1) / 500, -1 / 500);
+    face.font = "bold 176px Arial, sans-serif";
+    face.textAlign = "center";
+    face.textBaseline = "middle";
+    face.fillStyle = ink;
+    face.fillText(label, 0, 0, label === "N" ? 97 : 354);
+    face.restore();
   };
-  if (black) print(number, NUMBER_CENTRE, 1.39, false);
-  else {
-    print(number, 0.435, 1.81, false);
-    print(number, 0.54, 1.42, true);
-    if (rig.emblem !== "viper") {
-      print("N", 1.38, 0.42, false);
-      print("N", 1.39, 0.17, true);
-    }
+  print(number, 0.435, 1.81, false);
+  print(number, 0.54, 1.42, true);
+  if (!black && rig.emblem !== "viper") {
+    print("N", 1.38, 0.42, false);
+    print("N", 1.39, 0.17, true);
   }
   ctx.restore();
+  starboard.restore();
+  port.restore();
 }

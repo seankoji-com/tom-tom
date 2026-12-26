@@ -69,7 +69,7 @@ function wallMaterial(lighting: Lighting, study: boolean) {
          vec2 inner = 1.0 - smoothstep(size - .038 - aa, size - .038 + aa, border);
          float detail = (1.0 - vWall.z) * (1.0 - smoothstep(.2, .5, max(aa.x, aa.y)));
          float mullion = smoothstep(.012 - aa.x, .012 + aa.x, border.x);
-         float boards = .92 + .08 * sin(vWall.y * 36.0) * (1.0 - smoothstep(.025, .10, aa.y));
+         float boards = .87 + .13 * sin(vWall.y * 30.0) * (1.0 - smoothstep(.025, .10, aa.y));
          diffuseColor.rgb *= mix(1.0, boards * (.72 + .28 * smoothstep(.0,.2,1.0-inBay.y)), detail);
          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83,.8,.72), outer.x * outer.y * detail);
          pane = inner.x * inner.y * detail * mullion;
@@ -89,24 +89,30 @@ function wallMaterial(lighting: Lighting, study: boolean) {
 
 function facadeMaterial(atlas: Texture, lighting: Lighting) {
   atlas.colorSpace = SRGBColorSpace;
-  atlas.anisotropy = 1;
+  // The side walls are seen at a slant: without this their windows smear into stripes.
+  atlas.anisotropy = 4;
   const material = sceneryShader(new MeshLambertMaterial({ map: atlas }), "river-elevations", shader => {
     shader.uniforms.windowGlow = { value: lighting.windowGlow };
-    shader.vertexShader = "varying vec2 facadeTile; varying vec2 bays;\n" + shader.vertexShader.replace(
+    shader.vertexShader = "varying vec2 facadeTile; varying vec2 bays; varying float rise;\n" + shader.vertexShader.replace(
       "#include <begin_vertex>", `#include <begin_vertex>
       vec3 origin = instanceMatrix[3].xyz;
       float style = floor(4.0 * fract(dot(origin.xz, vec2(.137, .291))));
       facadeTile = vec2(mod(style, 2.0), floor(style * .5));
       float span = length(abs(normal.x) > .5 ? instanceMatrix[2].xyz : instanceMatrix[0].xyz);
-      bays = uv * vec2(max(1.0, floor(span / 10.0 + .5)), max(1.0, floor(length(instanceMatrix[1].xyz) / 7.0 + .5)));
+      float tall = length(instanceMatrix[1].xyz);
+      bays = uv * vec2(span < 7.5 ? .333 : max(1.0, floor(span / 10.0 + .5)), tall < 4.3 ? .5 : max(1.0, floor(tall / 7.0 + .5)));
+      rise = (position.y + .5) * length(instanceMatrix[1].xyz);
     `);
-    shader.fragmentShader = "uniform float windowGlow; varying vec2 facadeTile; varying vec2 bays;\n" + shader.fragmentShader.replace(
+    shader.fragmentShader = "uniform float windowGlow; varying vec2 facadeTile; varying vec2 bays; varying float rise;\n" + shader.fragmentShader.replace(
       "#include <map_fragment>", `
       vec2 cell = fract(bays);
       vec2 sampleUv = (facadeTile + .012 + cell * .976) * .5;
       vec3 wall = textureGrad(map, sampleUv, .488 * dFdx(bays), .488 * dFdy(bays)).rgb;
       float shade = 1.0 - .44 * smoothstep(.91, 1.0, cell.y);
-      diffuseColor.rgb *= wall * shade;
+      diffuseColor.rgb *= wall * shade * mix(.5, 1.0, smoothstep(.3, 2.2, rise));
+      // Dark glass takes some of the sky, more toward the top of each pane.
+      float glass = 1.0 - smoothstep(.02, .09, max(wall.r, max(wall.g, wall.b)));
+      diffuseColor.rgb += glass * vec3(.035, .075, .13) * (.35 + cell.y);
       totalEmissiveRadiance += vec3(.54,.32,.13) * windowGlow * (1.0 - smoothstep(.04,.13,wall.b));
     `);
   });
@@ -153,6 +159,9 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const wallMat = facades ? facadeMaterial(facades, lighting) : wallMaterial(lighting, study);
   const roofMat = study ? tiledRoof() : sceneryMaterial({ tinted: true });
   const sectors = [chosen];
+  // A lower wing off one end of about half the near houses, so the roofline is not one box after another.
+  const winged = (k: number) => study && hash(k, 11) < 0.55
+    && Math.hypot(view.getInt16(k * stride, true) * 0.1, view.getInt16(k * stride + 2, true) * 0.1) < 520;
 
   const matrix = new Matrix4();
   const position = new Vector3();
@@ -162,8 +171,10 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
   const colour = new Color();
   sectors.forEach((sector, sIdx) => {
     const trim = new MeshBuilder();
-    const walls = new InstancedMesh(wallGeom, wallMat, sector.length);
-    const roofs = new InstancedMesh(roofGeom, roofMat, sector.length);
+    const count = sector.length + sector.filter(winged).length;
+    const walls = new InstancedMesh(wallGeom, wallMat, count);
+    const roofs = new InstancedMesh(roofGeom, roofMat, count);
+    let wing = sector.length;
     walls.name = sIdx === 0 ? "house-walls" : `house-walls-${sIdx}`;
     roofs.name = sIdx === 0 ? "house-roofs" : `house-roofs-${sIdx}`;
     sector.forEach((k, index) => {
@@ -193,11 +204,41 @@ export function createHouses(data: EnvironmentData, quality: Quality, lighting: 
       matrix.compose(position.set(x, base + height, -z), turn, scale.set(w + 2 * eaves, pitch, d + 2 * eaves));
       roofs.setMatrixAt(index, matrix);
       roofs.setColorAt(index, colour.setHex(ROOFS[roof] ?? ROOFS[0]).multiplyScalar(0.84 + 0.3 * hash(k, 3)));
+      if (winged(k)) {
+        const end = hash(k, 12) < 0.5 ? -1 : 1;
+        const wide = Math.max(3.4, w * (0.42 + 0.22 * hash(k, 13))), tall = Math.min(height * (0.36 + 0.2 * hash(k, 14)), 4.2), deep = d * (0.7 + 0.3 * hash(k, 15));
+        const centre = new Vector3(end * (w + wide) / 2, 0, d * 0.14 * (hash(k, 16) - 0.5)).applyQuaternion(turn).add(new Vector3(x, base, -z));
+        walls.setMatrixAt(wing, matrix.compose(position.copy(centre).setY(base + tall / 2), turn, scale.set(wide, tall, deep)));
+        walls.setColorAt(wing, colour.setHex(WALLS[(wall + (hash(k, 17) < 0.35 ? 2 : 0)) % WALLS.length]).lerp(new Color(0xffffff), facades ? 0.6 : 0).multiplyScalar(0.84 + 0.2 * tone));
+        roofs.setMatrixAt(wing, matrix.compose(position.copy(centre).setY(base + tall), turn, scale.set(wide + 0.5, flat ? 0.3 : Math.min(wide, deep) * 0.25, deep + 0.7)));
+        roofs.setColorAt(wing, colour.setHex(ROOFS[roof] ?? ROOFS[0]).multiplyScalar(0.74 + 0.3 * hash(k, 18)));
+        wing++;
+      }
       if (study && Math.hypot(x, z) < 420) {
         const part = (u: number, y: number, v: number, a: number, b: number, c: number, tint: number) =>
           trim.box(new Vector3(u, y, v).applyQuaternion(turn).add(new Vector3(x, base, -z)),
             new Vector3(a, b, c), angle, tint);
         part(0, height - .095, 0, w + eaves * 2, .19, d + eaves * 2, 0x49443c);
+        // Sandstone footings, which take up the slope the house stands on.
+        if (quality !== "high" || Math.hypot(x, z) > 260) part(0, .3, 0, w + .3, 1.3, d + .3, tone < .5 ? 0x6b5f4a : 0x5e594e);
+        else for (let j = 0; j < 5; j++) {
+          // Courses of cut stone, each a shade of its own and a little proud of the one above, in the shadow of the house.
+          const stone = new Color(tone < .5 ? 0x96825f : 0x877d6b).multiplyScalar((.72 + .34 * hash(k * 7 + j, 71)) * (j === 4 ? .5 : 1));
+          part(0, -.22 + j * .26, 0, w + .42 - j * .03, .235, d + .42 - j * .03, stone.getHex());
+          part(0, -.09 + j * .26, 0, w + .3, .03, d + .3, 0x3b352b);
+        }
+        // A paling fence down one side of the block, stepping with the ground and running toward the water.
+        if (quality === "high" && tone < .6) {
+          const range = Math.hypot(x, z) || 1, rx = -x / range, rz = -z / range;
+          const edge = (hash(k, 80) < .5 ? -1 : 1) * (Math.max(w, d) / 2 + 3.4);
+          const run = Math.atan2(rz, rx);
+          for (let i = 0; i < 4; i++) {
+            const along = i * 2.4 - 1;
+            const px = x + rx * along - rz * edge, pn = z + rz * along + rx * edge;
+            const foot = data.ground(px, pn);
+            if (foot > .9) trim.box(new Vector3(px, foot + .42, -pn), new Vector3(2.45, 1.1, .08), run, i % 2 ? 0x7d6d58 : 0x746552);
+          }
+        }
         if (!flat && tone > .52) part(-w * .21, height + pitch * .55, d * .16, .82, pitch + .82, .65, 0x955944);
         if (height < 5.7 || w < 6) return;
         // Select the facade whose outward normal points most directly at the course.

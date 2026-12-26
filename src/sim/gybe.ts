@@ -70,6 +70,23 @@ export function settleGybeRoll(boat: Boat, roll: number, dt: number) {
   return roll * Math.exp(-1.45 * dt);
 }
 
+/** Physics 6 crash gybe: the roll it starts with, degrees a second, the furthest it takes her and how fast it dies. */
+export const LURCH = 210;
+const LURCH_LIMIT = 34;
+const LURCH_DECAY = 7;
+
+/** The sail snaps over and takes speed with it. */
+export function lurch(boat: Boat) {
+  boat.speed *= 0.9;
+}
+
+/** Carries a lurch (signed degrees a second) on by a step, well short of a capsize, and returns what is left. */
+export function settleLurch(boat: Boat, roll: number, dt: number) {
+  if (Math.abs(roll) < 4) return 0;
+  kick(boat, Math.sign(roll), Math.abs(roll) * dt, LURCH_LIMIT);
+  return roll * Math.exp(-LURCH_DECAY * dt);
+}
+
 function kick(boat: Boat, leeward: number, degrees: number, limit: number) {
   boat.heel += leeward * clamp(degrees, 0, Math.max(0, limit - leeward * boat.heel));
 }

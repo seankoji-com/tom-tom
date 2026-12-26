@@ -8,7 +8,8 @@ import {
 import { fleetBoat, pickRivals, RIVALS, TOM_TOM, type FleetBoat } from "./fleet";
 import type { Target } from "../challenges/course";
 import { Highlights } from "./highlights";
-import { classifyGybe, crashGybe, gybeRuleFor, onRun, settleGybeRoll, type GybeSignal } from "./gybe";
+import { classifyGybe, crashGybe, gybeRuleFor, lurch, LURCH, onRun, settleGybeRoll, settleLurch, type GybeSignal } from "./gybe";
+import { KEY_KICK, latchCourse, setStartPose } from "./helm";
 import { checkBuoy, hullImpact, rowerImpact, wreckImpact } from "./impact";
 import { rowerContact, ROWING_LANES, rowingPose, rowingVelocity } from "./rowers";
 import { difference, unit } from "./math";
@@ -21,7 +22,7 @@ import {
 import { createSeries, nextSeries, recordRace, seriesWind, SERIES_WINDS, type SeriesState } from "./series";
 import { driftWreck, normaliseTrafficRoll, stepTraffic, trafficPlan, wreckDuration, type Pass, type PlannedPass } from "./wash";
 import { windShadowAt } from "./wind-shadow";
-import { gustFactor, gustField, type GustField } from "./gusts";
+import { gustFactor, gustField, KEEN, puff, type GustField } from "./gusts";
 
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
@@ -39,12 +40,15 @@ export const CLUB_LAPS = 2;
 /** Keys the sim understands. WASD = body weight, arrows = helm and mainsheet, c = centre rudder. */
 /** Q/E turn the wind and Z/X change its strength, in the wind lab only; races ignore them. */
 /** Simulation version of a race; see RaceOptions.physics. */
-export type Physics = 2 | 3 | 4 | 5;
+export type Physics = 2 | 3 | 4 | 5 | 6 | 7;
+/** The version live races are sailed at. */
+export const LIVE_PHYSICS: Physics = 7;
 export type Key = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "w" | "a" | "s" | "d" | "c" | "q" | "e" | "z" | "x";
 export const KEYS: readonly Key[] = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "w", "a", "s", "d", "c", "q", "e", "z", "x"];
 
 export type InputEvent =
-  | { tick: number; type: "down"; key: Key }
+  /** `analogue`: from a stick or the touch tiller, which ask for a rudder angle (see applyEvent). */
+  | { tick: number; type: "down"; key: Key; analogue?: boolean }
   | { tick: number; type: "up"; key: Key; analogue?: boolean }
   | { tick: number; type: "board" }
   | { tick: number; type: "assist"; assistance: Assistance };
@@ -55,7 +59,7 @@ export type StartSignal = "warning" | "preparatory" | "one-minute" | "start" | "
 export interface RaceEvent {
   tick: number;
   text: string;
-  signal?: StartSignal | GybeSignal | "wreck" | "rower-hit";
+  signal?: StartSignal | GybeSignal | "wreck" | "rower-hit" | "tack" | "mark";
   /** Fleet index for a gybe, wreck or rower-collision signal. */
   gybeBoat?: number;
   /** Rowing lane index (0 or 1) for a rower-collision signal. */
@@ -94,14 +98,18 @@ export interface RaceOptions {
    * Version 2 adds momentum through a tack and powerboat collisions for the fleet. Version 3 also makes a wrecked
    * hull solid and has the fleet steer round it. Version 4 makes a crash gybe only one the sailor could have
    * prevented, and a short knock (src/sim/gybe.ts GybeRule). Version 5 makes the rowing quads solid so colliding
-   * with them knocks the Sabot back and makes the crew shout. Recordings replay at the version they were sailed.
+   * with them knocks the Sabot back and makes the crew shout. Version 6 starts every boat already sailing toward
+   * the line (src/sim/helm.ts), gives the helm a progressive feel and more bite when slow, keeps a little more room
+   * between hulls, and makes a crash gybe lurch. Version 7 puts every race above Easy in the lee of the sails upwind
+   * (castsShadows), gives the breeze on Hard its puffs (src/sim/gusts.ts puff) and lets the sailor bear away more
+   * readily. Recordings replay at the version they were sailed.
    */
   physics?: Physics;
 }
 export interface SailorRules { recalled: boolean; tacking: boolean; penalty: Penalty | null }
 type BoatFrame = Pick<Boat, "x" | "z" | "heading" | "speed" | "leeway" | "from" | "tack" | "phase" | "recover" | "finished">;
 export interface RaceBoat extends Boat {
-  /** Club-mode shadow from the strongest upwind sail, 0 (clear) to 1. */
+  /** Shadow from the strongest upwind sail, 0 (clear) to 1. See castsShadows. */
   windShadow: number;
   shadowedBy: number | null;
   gybeRoll: number;
@@ -234,6 +242,18 @@ export function createRace({ assistance, freeWind, player, startMode = "learn", 
       boomSide: -1, trimState: "into wind", sheetLoad: 0, drive: 0,
     });
   }
+  if ((physics ?? 0) >= 6) {
+    for (const boat of boats) {
+      // The new helm is the sailor's. Rivals keep theirs, so they round marks no faster and stay as beatable.
+      if (!boat.entry) {
+        boat.helm6 = true;
+        if (physics! >= 7) boat.helm7 = true;
+      }
+      if (course === PROTOTYPE_COURSE || freeWind) continue;
+      setStartPose(boat, wind.from, boat.lane, boat.entry?.row);
+      boat.boomSide = Math.sign(boat.boom);
+    }
+  }
   boats[0].playerName = selected.name;
   if (freeWind) Object.assign(boats[0], { heading: wind.from + 90, phase: 1, tack: "port", speed: 1.4, sheet: sheetForWind(90) });
   const roll = normaliseTrafficRoll(trafficRoll);
@@ -289,7 +309,18 @@ export function applyEvent(state: RaceState, event: InputEvent) {
   } else if (event.type === "board") {
     if (!state.assistance) state.boat.boardRaised = !state.boat.boardRaised;
   } else if (event.type === "down") {
-    if (event.key === "c") state.boat.steer = 0;
+    const { boat } = state;
+    if (event.key === "c") {
+      if (boat.helm6) boat.centring = true;
+      else boat.steer = 0;
+    }
+    if (boat.helm6 && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      boat.keyHelm = !event.analogue;
+      // A key bites at once, so the smallest tap still moves the bow.
+      if (boat.keyHelm && Math.abs(boat.steer) < KEY_KICK) boat.steer = event.key === "ArrowRight" ? KEY_KICK : -KEY_KICK;
+      latchCourse(boat, event.key === "ArrowRight" ? 1 : -1,
+        boat.keyHelm && !!state.assistance && state.assistance !== "expert");
+    }
     state.held.add(event.key);
   } else {
     state.held.delete(event.key);
@@ -297,7 +328,10 @@ export function applyEvent(state: RaceState, event: InputEvent) {
     // Its own return to neutral is recorded separately as a centre event.
     if (!event.analogue && state.assistance &&
         (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
-        !state.held.has("ArrowLeft") && !state.held.has("ArrowRight")) state.boat.steer = 0;
+        !state.held.has("ArrowLeft") && !state.held.has("ArrowRight")) {
+      if (state.boat.helm6) state.boat.centring = true;
+      else state.boat.steer = 0;
+    }
   }
 }
 
@@ -333,11 +367,19 @@ function boatFrame({ x, z, heading, speed, leeway, from, tack, phase, recover, f
   return { x, z, heading, speed, leeway, from, tack, phase, recover, finished, boom };
 }
 
-function measureShadows(boats: RaceBoat[], from: number, club: boolean) {
+/**
+ * Whether a sail upwind takes the breeze from the boats behind it: always in a club race, and from physics 7 in any
+ * other race above Easy.
+ */
+export const castsShadows = ({ startMode, physics, assistance, freeSail }: Pick<RaceState, "startMode" | "physics" | "assistance" | "freeSail">) =>
+  startMode === "club" || (physics ?? 0) >= 7 && assistance !== "fun" && !freeSail;
+
+function measureShadows(boats: RaceBoat[], from: number, on: boolean, club: boolean) {
   boats.forEach((boat, index) => {
     boat.windShadow = 0;
     boat.shadowedBy = null;
-    if (!club || boat.finished || boat.recover > 0) return;
+    // Outside club races a boat is left clear air until she has started: a learner's start is hard enough.
+    if (!on || !club && boat.phase === 0 || boat.finished || boat.recover > 0) return;
     boats.forEach((other, source) => {
       if (index === source || other.finished || other.recover > 0) return;
       const strength = windShadowAt(boat, other, from);
@@ -361,7 +403,8 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   const shadow = boat.windShadow;
   // The breeze where this boat is: a gust or lull patch, then the shadow of a sail upwind. A steady race wind
   // with no patch and no shadow is passed unchanged, so a steady race replays exactly as before.
-  const gust = gustFactor(state.gusts, boat.x, boat.z, state.tick * TICK);
+  const patch = gustFactor(state.gusts, boat.x, boat.z, state.tick * TICK);
+  const gust = state.gusts && (state.physics ?? 0) >= 7 ? (1 + KEEN * (patch - 1)) * puff(state.tick * TICK, boat.x, boat.z) : patch;
   const local = gust * (1 - 0.55 * shadow);
   const wind = local !== 1 ? { ...state.wind, speed: state.wind.speed * local } : state.wind;
   if (state.countdown > 0 && Math.abs(difference(boat.heading, wind.from)) < 40) input.neutral = true;
@@ -391,14 +434,20 @@ function stepSailor(state: RaceState, boat: RaceBoat, index: number, before: Ret
   // Only legacy races need a separate drive correction for a patch:
   // about 18% faster in the strongest gust and 13% slower in the deepest lull once the speed settles.
   if (!wind.responsive && gust !== 1) boat.speed += Math.max(0, boat.speed - 0.16) * (gust - 1) * 0.6 * dt;
+  // From physics 6 a crash gybe rolls her in a brief lurch that can be seen, and no harder.
+  const lurching = (state.physics ?? 0) >= 6;
   if (gybe) {
     boat.gybeRoll = gybe === "crash-gybe" ? crashGybe(boat, before, dt, club && !fair) : 0;
+    if (lurching && gybe === "crash-gybe") {
+      boat.gybeRoll = Math.sign(boat.boom) * LURCH;
+      lurch(boat);
+    }
     // Advice the sailor can act on: how fast she turns never decides it, the sheet (and unassisted, her weight) does.
     announce(state, gybe === "gybe" ? "Gybe!" : state.assistance
       ? "Crash gybe! Sheet in before you gybe." : "Crash gybe! Sheet in and get your weight across as the boom comes over.",
       2.4, { signal: gybe, gybeBoat: index }, index === 0);
   } else if (boat.gybeRoll) {
-    boat.gybeRoll = settleGybeRoll(boat, boat.gybeRoll, dt);
+    boat.gybeRoll = lurching ? settleLurch(boat, boat.gybeRoll, dt) : settleGybeRoll(boat, boat.gybeRoll, dt);
   }
   return event;
 }
@@ -431,15 +480,16 @@ export function stepRace(state: RaceState, dt = TICK) {
     const seconds = state.tick * TICK;
     state.wind.from = steadyWind.from + 4 * Math.sin(seconds / 12) + 2 * Math.sin(seconds / 5);
   }
-  measureShadows(boats, state.wind.from, club);
+  measureShadows(boats, state.wind.from, castsShadows(state), club);
+  const legBefore = boat.leg;
   const inputs = [playerInput(state), ...state.rivals.map((_, i) => fleetInput(state, i + 1, boats))];
   const events = boats.map((sailing, i) => stepSailor(state, sailing, i, before[i], inputs[i], dt, club));
   stepTraffic(state, dt);
   if ((state.physics ?? 0) >= 5) resolveRowers(state, boats);
   const event = events[0];
   if (!before[0].finished && before[0].tack !== boat.tack && !onRun(boat.heading, boat.from))
-    announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5);
-  if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4);
+    announce(state, (boat.tack === "port" ? "Port" : "Starboard") + " tack.", 1.5, felt(state, "tack"));
+  if (event) announce(state, event, event.includes(" capsized.") ? 1.9 : 2.4, boat.leg > legBefore ? felt(state, "mark") : undefined);
   if (state.outing) {
     const outing = state.outing;
     // Free sailing has no race to end: once the wreck has played out, the boatshed lends a new boat.
@@ -527,8 +577,9 @@ export function stepRace(state: RaceState, dt = TICK) {
   state.flags.recall = state.sailors.some(sailor => sailor.recalled);
   if (!club) {
     home.forEach((sailing, i) => {
+      const leg = sailing.leg;
       const progress = checkRaceProgress(sailing, beforeContact[i], 0);
-      if (sailing === boat && progress) announce(state, progress, 2.4);
+      if (sailing === boat && progress) announce(state, progress, 2.4, sailing.leg > leg ? felt(state, "mark") : undefined);
     });
     // Once the sailor is home the rest of the fleet sails on, so the time sheet has their times, until every boat
     // is in or the finish window closes. A wrecked boat is shown flying apart for a few seconds first.
@@ -539,6 +590,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     }
     return;
   }
+  const sailorLeg = boat.leg;
   boats.forEach((sailing, i) => {
     const rules = state.sailors[i];
     // Keep following her round the mark through the ticks that are not scored, so a penalty turn or a righting
@@ -546,7 +598,7 @@ export function stepRace(state: RaceState, dt = TICK) {
     if (rules.penalty || sailing.recover > 0 || before[i].recover > 0 || events[i]) followMark(sailing);
     if (before[i].phase === 0 || rules.recalled || rules.penalty || sailing.finished || sailing.recover > 0 || before[i].recover > 0 || events[i]) return;
     const progress = checkRaceProgress(sailing, coursePosition(before[i]), dt);
-    if (i === 0 && progress) announce(state, progress, 2.4);
+    if (i === 0 && progress) announce(state, progress, 2.4, sailing.leg > sailorLeg ? felt(state, "mark") : undefined);
     if (i === 0 && sailing.finished) state.held.clear();
   });
   state.highlights?.observe(state);
@@ -652,6 +704,32 @@ function contacts(state: RaceState, boats: Boat[], before: readonly BoatFrame[])
     }
     if (!separated) break;
   }
+  if ((state.physics ?? 0) >= 6) cushion(state, boats);
+}
+
+/** The room, each side, that physics 6 gently keeps between hulls, for the booms and sails that reach past them. */
+const CUSHION = 0.3;
+
+/**
+ * Eases boats apart before their hulls meet, so rigs do not pass through each other in a crowded start or at a
+ * mark. A boat that has finished is sailing on out of the race: she is stepped round, never pushed.
+ */
+function cushion(state: RaceState, boats: Boat[]) {
+  for (const pair of state.encounters) {
+    const a = boats[pair.a], b = boats[pair.b];
+    if (a.wreck || b.wreck || a.recover > 0 || b.recover > 0 || a.finished && b.finished) continue;
+    const contact = capsuleContact(a, b, CUSHION);
+    if (!contact) continue;
+    const push = contact.depth * Math.min(1, 4 * TICK) / (a.finished || b.finished ? 1 : 2);
+    if (!a.finished) {
+      a.x -= contact.normal.x * push;
+      a.z -= contact.normal.z * push;
+    }
+    if (!b.finished) {
+      b.x += contact.normal.x * push;
+      b.z += contact.normal.z * push;
+    }
+  }
 }
 
 function foul(state: RaceState, pair: Encounter, before: readonly BoatFrame[], boats: Boat[]) {
@@ -722,6 +800,9 @@ function finishRace(state: RaceState, boats: Boat[]) {
   state.held.clear();
   if (state.series) state.series = recordRace(state.series, boats.map((boat) => boat.finishTime));
 }
+
+/** Marks a log entry the controller can feel, from physics 6: older recordings keep their logs as they were. */
+const felt = (state: RaceState, signal: "tack" | "mark") => (state.physics ?? 0) >= 6 ? { signal } : undefined;
 
 function announce(state: RaceState, text: string, seconds: number, details?: Partial<Omit<RaceEvent, "text">>, show = true) {
   if (show) {

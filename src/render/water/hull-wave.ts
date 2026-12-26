@@ -3,11 +3,12 @@
 // it, the fragment shader takes its slope and breaks foam along it, and ../spray.ts throws drops from its crest.
 //
 // Places are metres ahead of the middle of the boat and to starboard of her centreline.
-import { Vector4, type Camera } from "three";
+import { Vector2, Vector3, Vector4, type Camera } from "three";
 import type { Boat } from "../../sim/boat";
 import { radians, unit } from "../../sim/math";
 import { section, stationAt } from "../sabot/hull";
 import { smoothstep } from "../sabot/dims";
+import { rivalShare } from "../sabot/lens-fade";
 
 /** Hulls the shader moves water round at once: the player's and the nearest of the others. */
 export const HULLS = 4;
@@ -64,6 +65,8 @@ export function waterline(heel: number, port: Vector4, starboard: Vector4) {
 }
 const scratch = new Vector4();
 
+/** How the crest grows with speed: she already has a fair one at half of FULL_SPEED. */
+const GROWTH = 0.85;
 /** Crest at the bow at full speed, metres, and the share of it left at FULL_HEEL, when her low rail is a hand above the water. */
 const CREST = 0.15;
 const HEELED = 0.5;
@@ -73,18 +76,29 @@ const LOW_SIDE = 0.15;
 /** Height of the crest beside the bow on the low side, metres, at a boat speed in metres per second and a heel in degrees. */
 export function bowWave(speed: number, heel = 0) {
   const heeled = Math.min(1, Math.abs(heel) / FULL_HEEL);
-  return CREST * Math.min(1, Math.max(0, speed / FULL_SPEED)) ** 1.2 * (1 - (1 - HEELED) * heeled) * (1 + LOW_SIDE * heeled);
+  return CREST * Math.min(1, Math.max(0, speed / FULL_SPEED)) ** GROWTH * (1 - (1 - HEELED) * heeled) * (1 + LOW_SIDE * heeled);
 }
 
 /**
  * Keeps the shader's hulls: `places` are x, z and the way she points (scene axes); `states` are the level of the water
  * she floats on, speed 0–1, heel −1 (port side low) to 1, and how much she shows; `port` and `starboard` her waterline.
  */
-export function createHullWater(heightAt: (x: number, z: number, time: number) => number) {
+export function createHullWater(heightAt: (x: number, z: number, time: number) => number, fades = false) {
   const slots = (x: number, y: number, z: number, w: number) => Array.from({ length: HULLS }, () => new Vector4(x, y, z, w));
   const places = slots(0, 0, 0, -1), states = slots(0, 0, 0, 0), port = slots(0, 0, 0, 0), starboard = slots(0, 0, 0, 0);
   const near: { boat: Boat; away: number }[] = [];
+  const at = new Vector3(), player = new Vector3();
+  const span = new Vector2();
+  /** Metres each hull has sailed, over which its foam streams aft; and the race time that was worked out at. */
+  const sailed = new WeakMap<Boat, { run: number; time: number }>();
+  const runs = Array.from({ length: HULLS }, () => 0);
+  /** `fades`: a rival thins out near the lens (../sabot/lens-fade.ts), and the water she stirs has to go with her. */
+  const shown = (boat: Boat, own: Boat, camera: Camera) => fades
+    ? rivalShare(camera.position, at.set(boat.x, 0.6, -boat.z), player.set(own.x, 0.6, -own.z)) : 1;
   return {
+    /** How near the eye the water any hull stirs begins, and how far off it ends: outside that no pixel need ask. */
+    span,
+    runs,
     places,
     states,
     port,
@@ -96,17 +110,27 @@ export function createHullWater(heightAt: (x: number, z: number, time: number) =
         if (away < FADE.end) near.push({ boat: boats[i], away });
       }
       near.sort((a, b) => a.away - b.away);
+      span.set(Infinity, 0);
       for (let i = 0; i < HULLS; i++) {
         const boat = i === 0 ? boats[0] : near[i - 1]?.boat;
         if (!boat || boat.wreck || boat.recover > 0) {
           states[i].set(0, 0, 0, 0);
           continue;
         }
+        const off = Math.hypot(boat.x - camera.position.x, -boat.z - camera.position.z, camera.position.y);
+        span.set(Math.min(span.x, off - 5.5), Math.max(span.y, off + 5.5));
         const ahead = unit(boat.heading);
         places[i].set(boat.x, -boat.z, ahead.x, -ahead.z);
         states[i].set(heightAt(boat.x, boat.z, time), Math.min(1, Math.max(0, boat.speed / FULL_SPEED)),
-          Math.min(1, Math.max(-1, boat.heel / FULL_HEEL)), i === 0 ? 1 : 1 - smoothstep(FADE.start, FADE.end, near[i - 1].away));
+          Math.min(1, Math.max(-1, boat.heel / FULL_HEEL)), i === 0 ? 1 : (1 - smoothstep(FADE.start, FADE.end, near[i - 1].away)) * shown(boat, boats[0], camera));
         waterline(boat.heel, port[i], starboard[i]);
+        let track = sailed.get(boat);
+        if (!track) sailed.set(boat, track = { run: 0, time: boat.time });
+        const passed = boat.time - track.time;
+        // Kept small, or the shader would lose its fine places in it.
+        if (passed > 0 && passed < 1) track.run = (track.run + passed * boat.speed) % 200;
+        track.time = boat.time;
+        runs[i] = track.run;
       }
     },
   };
@@ -179,7 +203,7 @@ export const hullWaveGLSL = /* glsl */ `
     float shape = bump((at.x - hullBow(hull) + 0.06) / 0.42) * bump(ring / 0.36)
       - 0.36 * bump((at.x + 0.25) / 0.62) * bump(ring / 0.42)
       + 0.46 * bump((at.x + 1.75) / 0.42) * bump((at.y - centre) / 0.50);
-    return ${glsl(CREST)} * pow(hull.speed, 1.2) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
+    return ${glsl(CREST)} * pow(hull.speed, ${glsl(GROWTH)}) * mix(1.0, ${glsl(HEELED)}, abs(hull.heel)) * (1.0 + ${glsl(LOW_SIDE)} * hullLow(at, hull)) * hullReach(at) * (shape + 0.55 * crests.x + 0.55 * crests.y);
   }
   float hullLift(vec2 at, Hull hull) { return hullLiftBy(at, hull, hullEdge(at, hull), hullCrests(at, hull)); }
 `;

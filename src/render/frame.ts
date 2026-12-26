@@ -31,3 +31,17 @@ export const COCKPIT_STENCIL = 1;
 
 /** Spray draws after the sails (renderOrder 5), which write depth, so droplets sort correctly against them. */
 export const SPRAY_RENDER_ORDER = 6;
+
+/** Draw order of a boat's solid parts: ahead of the water, whose cockpit mask they set up (./boat.ts). */
+export const BOAT_ORDER = -2;
+
+interface Drawn { id: number; groupOrder: number; renderOrder: number; z: number; material: { id: number } }
+
+/**
+ * three's order for solid things, by material, which saves changing shaders; but every boat has paint of its own, so a
+ * fleet would be drawn in the order it was built. Boats go nearest first instead, and what a hull hides is never shaded.
+ */
+export function boatsNearestFirst(a: Drawn, b: Drawn) {
+  return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder
+    || (a.renderOrder === BOAT_ORDER ? a.z - b.z : 0) || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
+}

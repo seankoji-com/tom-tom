@@ -94,12 +94,14 @@
   </dialog>
   <dialog id="options" aria-labelledby="options-title">
     <h2 id="options-title">Settings</h2>
+    <div class="options-scroll">
     <div id="sound-card">
       <label>Sound <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Master volume"></label>
       <button id="voice" aria-label="Spoken coach" aria-keyshortcuts="V">Voice off</button>
       <button id="ghost" aria-label="Personal best ghost" aria-keyshortcuts="G">Ghost</button>
       <button id="feel-toggle" aria-pressed="false" aria-keyshortcuts="H">Feel mode (H)</button>
       <button id="quality-toggle" type="button">Graphics: High</button>
+      <button id="sharp-toggle" type="button" aria-pressed="false" hidden>Picture: Smooth</button>
     </div>
     <div id="sailing-settings">
       <label id="daylight">Light
@@ -108,12 +110,12 @@
       <button id="camera-choice">Camera · Chase</button>
       <button id="hud-choice">Display · Simple</button>
     </div>
-    <details open><summary>How to sail</summary>
+    <details id="sail-help" open><summary>How to sail</summary>
       <p class="lesson-help">Follow the yellow controls one at a time. Turn to starboard, centre the helm, then ease the sheet until the sail fills.</p>
       <p class="race-help">Start between the yellow buoys. Keep each orange buoy on your right as you turn. Only the chequered line counts as the finish.</p>
       <p>The white trails and the red ribbon point downwind. Longer, faster trails mean stronger wind. Watch the telltales on the sail. If one drops, ease the sheet. If one flicks up, sheet on. Aim for both streaming back.</p>
       <p>Keep your sail full above 4.3 knots to earn gold stars beside your speed. Cross the white wash bow first to lose less speed.</p>
-      <p>The orange part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
+      <p>The red part of the wind clock is the no-go zone. Turn away from it to catch the breeze.</p>
       <dl class="keys-help">
         <dt>← →</dt><dd>Steer left or right. Tap Space or C to go straight.</dd>
         <dt>↑ ↓</dt><dd>In Easy your crew trims. Otherwise sheet on with ↑ or ease with ↓.</dd>
@@ -124,28 +126,20 @@
       </dl>
       <dl class="pad-help">
         <dt>Tiller</dt><dd>Drag it like a real tiller: left to turn right, right to turn left. Let go to go straight.</dd>
-        <dt>Sheet</dt><dd>In Easy your crew trims. Otherwise pull the rope down to sheet in until the sail stops flapping, and push it up to ease. Keep the rope’s end in the green.</dd>
+        <dt>Sheet</dt><dd>In Easy your crew trims. Otherwise pull the rope down to sheet in until the sail stops flapping, and push it up to ease. Keep the rope’s end in the gold band.</dd>
         <dt class="weight-help">Port / Stbd</dt><dd>Lean left or right to keep the boat flat.</dd>
         <dt>Fwd / Aft</dt><dd>Move forwards or back.</dd>
         <dt>Board</dt><dd>Raise or lower the centreboard.</dd>
       </dl>
     </details>
-    <div class="actions"><button id="resume" class="primary">Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
+    </div>
+    <div class="actions"><button id="resume" class="primary" autofocus>Done</button><button id="skills">River ladder</button><button id="course-map">Course map</button><button id="retry">Restart</button><button id="home">Main menu</button></div>
   </dialog>
   <canvas id="scene" aria-label="Sailing on the Lane Cove River"></canvas>
   <svg id="sail-guide" class="hud" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <g id="boat-drive">
-      <g id="boat-pace">
-        <text y="7"></text>
-        <g id="pace-stars">
-          <path d="M-51 -9l3 7 7 1-5 5 1 7-6-3-7 3 1-7-5-5 8-1Z M43 -9q7 0 8-9 1 9 8 9-7 1-8 9-1-8-8-9Z"/>
-          <path id="pace-rays" d="M-42 -20l-7 -8 M-26 -24l-3 -10 M26 -24l3 -10 M42 -20l7 -8 M-40 20l-8 7 M40 20l8 7" stroke-width="4"/>
-        </g>
-      </g>
-    </g>
     <g id="trim-action">
-      <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#ffdf42" stroke="#072f59" stroke-width="2"/>
-      <text y="6" fill="#072f59"></text>
+      <rect x="-48" y="-17" width="96" height="34" rx="17" fill="#0b2038" fill-opacity=".9" stroke="#ffc94a" stroke-width="1.5"/>
+      <text y="6" fill="#ffffff"></text>
     </g>
   </svg>
 
@@ -167,6 +161,8 @@
 
   <canvas id="minimap" class="hud" width="400" height="320" role="img" hidden></canvas>
   <div id="windclock" class="hud card" role="img" aria-label="Wind clock: points of sail"></div>
+
+  <div id="wind-note" class="hud card" aria-hidden="true" data-air=""></div>
 
   <div id="protest" class="hud" aria-hidden="true" hidden><svg viewBox="0 0 24 20" aria-hidden="true">
     <path d="m2 2 8 4m12-4-8 4M6 17q6-6 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
@@ -202,9 +198,9 @@
 
   <div class="hud card mainsheet">
     <div class="trim" aria-hidden="true"><span id="good-trim"></span><span id="sheet-mark"></span></div>
-    <span class="sheet-end"><kbd>↑</kbd> Sheet in</span>
+    <span class="sheet-end"><kbd>↑</kbd><span class="word">Sheet in</span></span>
     <span id="sheet-feel">Drawing</span>
-    <span class="sheet-end"><kbd>↓</kbd> Ease</span>
+    <span class="sheet-end"><kbd>↓</kbd><span class="word">Ease</span></span>
   </div>
   <div id="controls" class="hud">
     <div class="card"><span class="label">Steer <kbd>←</kbd> <kbd>→</kbd></span><div class="rudder"><span id="rudder-mark" style="left:50%"></span></div>
@@ -253,7 +249,7 @@
   </div>
 
   <div id="credit" class="hud">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
-    · Terrain: Mapzen · <a id="credits-link" href="credits.html" target="_blank" rel="noopener">Credits</a></div>
+    <span>· Terrain: Mapzen</span> · <a id="credits-link" href="credits.html" target="_blank" rel="noopener">Credits</a></div>
 
   <div id="result" class="hud" hidden>
     <div class="card">
@@ -312,7 +308,7 @@
       <div class="sheet-scroll"><table id="sheet-season"></table></div>
       <p id="sheet-season-note"></p>
     </section>
-    <button id="sheet-close" type="button" class="primary">Done</button>
+    <footer class="dialog-actions"><button id="sheet-close" type="button" class="primary">Done</button></footer>
   </dialog>
 
   <canvas id="confetti" aria-hidden="true"></canvas>

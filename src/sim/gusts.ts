@@ -1,9 +1,9 @@
 // Gusts and lulls: soft patches of stronger and weaker breeze that drift slowly down the river.
 // Pure: a function of position, race tick and seed only, so replays and ghosts re-sail the same breeze.
-// The water shader draws the same patches from the same numbers (patchState below; src/render/water.ts).
+// The water shader draws the same patches from the same numbers (patchState below; src/render/water/gust-map.ts).
 import { unit, type Point } from "./math";
 
-/** How many patches one tile holds. The shader's uniform arrays have this many entries. */
+/** How many patches one tile holds. */
 export const GUST_PATCHES = 12;
 /** The patches repeat on a square this many metres across, so the field covers the whole river. */
 export const GUST_TILE = 170;
@@ -97,6 +97,18 @@ export function patchSum(states: readonly PatchState[], x: number, z: number) {
   return Math.max(-1, Math.min(1, sum));
 }
 
+/**
+ * The breeze is never quite steady inside a patch either: it breathes a few per cent every few seconds, and boats a
+ * little way apart feel it at different moments. From physics 7.
+ */
+export const PUFF = 0.08;
+/** How much deeper the patches are felt from physics 7: at the heart of a gust, and in the hole of a lull. */
+export const KEEN = 1.4;
+export function puff(seconds: number, x: number, z: number) {
+  const along = 0.11 * x + 0.07 * z;
+  return 1 + PUFF * (0.62 * Math.sin(seconds * 1.9 + along) + 0.38 * Math.sin(seconds * 3.1 - 1.7 * along + 1.3));
+}
+
 // Every sailor in a tick asks at the same time, so the patch states are worked out once per field and time.
 const scratch: PatchState[] = [];
 let scratchField: GustField | null = null;
@@ -114,20 +126,3 @@ export function gustFactor(field: GustField | null, x: number, z: number, second
   }
   return 1 + GUST_RANGE * patchSum(scratch, x, z);
 }
-
-/** The GLSL twin of patchSum, for the water and the wind arrows. Uniforms are filled from patchState. */
-export const gustGlsl = /* glsl */ `
-  uniform vec4 gustPatches[${GUST_PATCHES}];
-  uniform float gustRange;
-  // Breeze change at a sim-space point (x east, z north): −1 in the deepest lull, 1 in the strongest gust.
-  float gustSum(vec2 p) {
-    float sum = 0.0;
-    for (int i = 0; i < ${GUST_PATCHES}; ++i) {
-      vec4 s = gustPatches[i];
-      vec2 d = p - s.xy;
-      d -= ${GUST_TILE}.0 * floor(d / ${GUST_TILE}.0 + 0.5);
-      sum += s.w * exp(-dot(d, d) * s.z);
-    }
-    return clamp(sum, -1.0, 1.0);
-  }
-`;

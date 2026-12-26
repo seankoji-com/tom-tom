@@ -1,7 +1,7 @@
 import { localSpeedScale } from "../src/sim/race";
 import { describe, expect, it } from "vitest";
 import {
-  FORE_SPOT, HEEL_PER_WEIGHT, makeBoat, raceSeats, sailForWind, SEATED_HIKE, sheetForWind, type Seats,
+  boomAngle, FORE_SPOT, HEEL_PER_WEIGHT, makeBoat, raceSeats, sailForWind, SEATED_HIKE, sheetForWind, type Seats,
 } from "../src/sim/boat";
 import { fastestReach, polarDrive } from "../src/sim/polar";
 import { speedFraction, crewProfile, pointOfSail, profilePath, seatBalance, windClockPose } from "../src/windclock";
@@ -63,6 +63,14 @@ describe("points of sail", () => {
   });
   it("moves the fastest reach aft as the breeze builds", () => {
     expect([4, 9, 14, 16].map(fastestReach)).toEqual([90, 97.5, 105, 108]);
+  });
+  it("aims for the best boom angle, but not through a gybe, when the sheet is held in", () => {
+    const boat = { heading: 195, from: 30, boom: 0.54 };
+    expect(windClockPose(boat)).toMatchObject({ aim: true, trimmed: false });
+    expect(windClockPose(boat, true)).toMatchObject({ aim: false, trimmed: false });
+    const eased = { ...boat, boom: boomAngle(sheetForWind(165)) };
+    expect(windClockPose(eased)).toMatchObject({ aim: false, trimmed: true });
+    expect(windClockPose(eased, true)).toMatchObject({ aim: false, trimmed: false });
   });
   it("names each band the way club coaches do", () => {
     expect(pointOfSail(20)).toBe("No-go zone");

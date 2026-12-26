@@ -1,41 +1,63 @@
 // Course marks: inflatable cylinder-cone buoys like the ones the club lays on the river.
 // Each mark's origin is at its waterline so main.ts can bob it by moving the group.
-import {
-  CanvasTexture, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry,
-  CatmullRomCurve3, RepeatWrapping, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3,
-} from "three";
+import { CanvasTexture, CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, KeepStencilOp, LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, NotEqualStencilFunc, PlaneGeometry, RepeatWrapping, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3 } from "three";
 import { seeded } from "./sabot/dims";
 import { Bucket } from "./sabot/hull";
 import { dimSkyLight } from "./sabot/skylight";
 import { courseHeading, coursePoint, startLine, type RaceLine } from "../sim/boat";
 import { clothNormals } from "./cloth-normals";
-import { toWorld, yawFor } from "./frame";
+import { COCKPIT_STENCIL, toWorld, yawFor } from "./frame";
+import { asShown } from "./picture";
 
-/** A low ribbon between the pins. Depth testing keeps it behind passing hulls. */
+/**
+ * A slim line of light lying on the water between the pins: gold to start, a small chequer to finish. Depth
+ * testing keeps it behind passing hulls.
+ */
 export function raceLine(finish: boolean) {
   const canvas = document.createElement("canvas");
   canvas.width = 128;
   canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
+  // A soft glow across the width round a fine bright core.
+  const glow = ctx.createLinearGradient(0, 0, 0, 64);
+  const tint = finish ? "255,255,255" : "255,244,120";
+  for (const [at, alpha] of [[0, 0], [0.3, 0.08], [0.5, 0.24], [0.7, 0.08], [1, 0]]) glow.addColorStop(at, `rgba(${tint},${alpha})`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 128, 64);
   if (finish) {
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, 128, 64);
-    ctx.fillStyle = "#072f59";
-    ctx.fillRect(0, 0, 64, 32);
-    ctx.fillRect(64, 32, 64, 32);
+    // Two rows of fine checks along the core.
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 ? "#072f59" : "#ffffff";
+      ctx.fillRect(i * 16, 24, 16, 8);
+      ctx.fillStyle = i % 2 ? "#ffffff" : "#072f59";
+      ctx.fillRect(i * 16, 32, 16, 8);
+    }
   } else {
-    ctx.fillStyle = "#ffe047";
-    ctx.fillRect(0, 16, 96, 32);
+    ctx.fillStyle = "rgba(255,252,160,0.46)";
+    ctx.fillRect(0, 29, 128, 6);
   }
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.wrapS = RepeatWrapping;
   map.repeat.x = 16;
-  const mesh = new Mesh(new PlaneGeometry(startLine.halfWidth * 2, 0.44),
-    new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false }));
+  const mesh = new Mesh(new PlaneGeometry(startLine.halfWidth * 2, 0.7).rotateX(-Math.PI / 2),
+    asShown(new MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: DoubleSide,
+      // It lies a hand above the water, which is above a cockpit's floor: kept out of a hull the way the river is.
+      stencilWrite: true, stencilRef: COCKPIT_STENCIL, stencilFunc: NotEqualStencilFunc,
+      stencilFail: KeepStencilOp, stencilZFail: KeepStencilOp, stencilZPass: KeepStencilOp })));
   placeRaceLine(mesh, { centre: coursePoint(startLine.along), heading: courseHeading, halfWidth: startLine.halfWidth });
   mesh.visible = false;
   return mesh;
+}
+
+/** Seconds a line takes to fade once it has been crossed. */
+const LINE_FADE = 1.2;
+
+/** Shows a line while it is wanted, then lets it fade away rather than blink out. */
+export function fadeRaceLine(mesh: ReturnType<typeof raceLine>, wanted: boolean, dt: number) {
+  const opacity = wanted ? 1 : Math.max(0, mesh.material.opacity - Math.max(0, dt) / LINE_FADE);
+  mesh.material.opacity = opacity;
+  mesh.visible = wanted || (mesh.visible && opacity > 0);
 }
 
 /** Lays a ribbon made by raceLine across a line. */

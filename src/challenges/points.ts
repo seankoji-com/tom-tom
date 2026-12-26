@@ -1,3 +1,4 @@
+import { gybing } from "../coach/manoeuvre";
 import { difference, distance } from "../sim/math";
 import { pointOfSail } from "../windclock";
 import { heading, launch, offset, origin, timeStars, type Challenge, type Target } from "./course";
@@ -18,7 +19,8 @@ export const points: Challenge = {
     });
     const buoy = offset(targets[2], heading(185), 14);
     return { targets, buoy,
-      hint: i => targets[i].name + " · " + (boat.trimState === "tight" ? "Ease the sheet ↓ until the sail fills" :
+      hint: i => targets[i].name + " · " + (gybing(state) ? "Keep the sheet in until the boom is across" :
+        boat.trimState === "tight" ? "Ease the sheet ↓ until the sail fills" :
         boat.trimState === "flapping" ? "Sheet in ↑ until it fills" :
         boat.trimState === "into wind" ? "Turn away from the wind until the sail fills" :
         pointOfSail(difference(boat.heading, boat.from)) !== targets[i].name ? "Match this course on the wind clock" :

@@ -99,6 +99,8 @@ export interface DrawOptions {
   compass?: Point | null;
   /** Thinner lines and smaller marks, for a small map. */
   small?: boolean;
+  /** The whole race, faint, under the part of it sailed so far. */
+  ghost?: boolean;
 }
 
 /**
@@ -141,6 +143,14 @@ export class RouteMap {
     }
     drawLines(ctx, scene.course, layout, !!options.small);
     const { tracks } = scene.log;
+    // The whole race lies faint under the boats as they sail it again, so the map is never an empty river.
+    if (options.ghost) {
+      for (let i = tracks.length - 1; i >= 0; i--) {
+        ctx.globalAlpha = i ? 0.2 : 0.45;
+        drawTrack(ctx, tracks[i], Infinity, layout, i ? rivalColour(i - 1) : PLAYER_COLOUR, i ? 1.2 : 2.2);
+      }
+      ctx.globalAlpha = 1;
+    }
     // Rivals under the sailor, last boat first so the leaders sit on top.
     for (let i = tracks.length - 1; i >= 1; i--) drawTrack(ctx, tracks[i], tick, layout, rivalColour(i - 1), options.small ? 1.2 : 1.6);
     if (tracks[0]) drawTrack(ctx, tracks[0], tick, layout, PLAYER_COLOUR, options.small ? 2 : 2.6);
@@ -177,7 +187,7 @@ function drawTrack(ctx: CanvasRenderingContext2D, track: RouteTrack, tick: numbe
     p.z = zs[i];
     ctx.lineTo(layout.x(p), layout.y(p));
   }
-  if (i < ticks.length) {
+  if (i < ticks.length && Number.isFinite(tick)) {
     const head = trackAt(track, tick)!;
     ctx.lineTo(layout.x(head), layout.y(head));
   }

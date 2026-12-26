@@ -8,8 +8,9 @@ import type { ClubRig } from "../../sim/fleet";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BOARD_Z, BOOM_LEN, BOOM_RADIUS, BOOM_Y, BOW_Z, EXTENSION_LEN, LOA, MAST_FOOT,
-  MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y,
+  MAST_TOP, MAST_Z, RUDDER_Z, SAIL, TILLER_LEN, TILLER_Y, lerp, smoothstep,
 } from "./dims";
+import { buildStrap } from "./strap";
 import { ATLAS, type UvRect } from "./textures";
 
 // ── Hull lines ───────────────────────────────────────────────────────────────
@@ -102,6 +103,11 @@ const at = (x: number, y: number, z: number) => new Matrix4().makeTranslation(x,
 export class Bucket {
   private parts: BufferGeometry[] = [];
 
+  /** Vertices collected so far: where the next part will start in the merged geometry. */
+  get vertices() {
+    return this.parts.reduce((sum, part) => sum + part.getAttribute("position").count, 0);
+  }
+
   get empty() {
     return this.parts.length === 0;
   }
@@ -170,6 +176,8 @@ export interface HullParts {
   soft: BufferGeometry;
   /** Mast and metal fittings. */
   metal: BufferGeometry;
+  /** Where the hiking strap's vertices lie in `soft`, so ./strap.ts can lay it over the sailors' boots. */
+  strap: { start: number; count: number };
 }
 
 /** Where the foredeck ends at its bulkhead: forward of this the boat is decked over. */
@@ -241,6 +249,11 @@ export const CENTRE_SHEET = sheetLayout([0.72, 0.86], 0.15, THWART_TOP, THWART_A
  * clear of both heads, and its boat blocks stand on the stern tank.
  */
 export const STERN_SHEET = sheetLayout([1.7, 1.86], 0.07, TANK_TOP, 0.95);
+/** The hiking strap's two fixings: under the thwart and by the stern tank, clear of the floor. */
+export const STRAP_ENDS = [
+  new Vector3(0, floorAt(THWART_Z + 0.1) + 0.115, THWART_Z + 0.1),
+  new Vector3(0, floorAt(0.8) + 0.1, 0.8),
+] as const;
 /** Top of the foredeck on the centreline, where it is highest. */
 export const foredeckTop = (z: number) => sheer(stationAt(z)) + 0.008;
 /** Radius of the mast where it stands on the foredeck, its collar included. */
@@ -378,6 +391,17 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
       railColour, undefined, railMap,
     );
   }
+  // The rubbing strip: a grey rubber bead along the outer face of each gunwale, which gives the sheer a crisp line.
+  for (const side of [1, -1]) {
+    painted.add(
+      grid(stations + 1, 4, (r, c) => {
+        const t = r / stations;
+        const [x, y] = [[.02, -.003], [.027, -.006], [.027, -.013], [.019, -.017]][c];
+        return [side * (beam(t) + x), sheer(t) + y, zAt(t, sheer(t))];
+      }),
+      0x4b5058,
+    );
+  }
   painted.add(new BoxGeometry(beam(0) * 2 + 0.03, 0.038, 0.034), railColour, at(0, sheer(0) - 0.009, zAt(0, sheer(0)) - 0.004), railMap);
   painted.add(new BoxGeometry(beam(1) * 2 + 0.03, 0.038, 0.034), railColour, at(0, sheer(1) - 0.009, zAt(1, sheer(1)) + 0.004), railMap);
 
@@ -462,17 +486,13 @@ export function buildHull(hullColour: Color, stations: number, sheet: SheetLayou
   soft.add(new TorusGeometry(0.058, 0.009, 6, 20).rotateX(Math.PI / 2), YELLOW, at(0.146, deckY(-0.82) + 0.02, -0.815));
   // Hiking strap: webbing along the centreline from under the thwart to the stern tank, clear of the floor
   // so the sailor's feet hook under it.
-  const strapFrom = new Vector3(0, floorAt(THWART_Z + 0.1) + 0.115, THWART_Z + 0.1);
-  const strapTo = new Vector3(0, floorAt(0.8) + 0.07, 0.8);
-  const strapRun = strapTo.clone().sub(strapFrom);
-  soft.add(
-    new BoxGeometry(0.042, 0.005, strapRun.length()), 0x1d2026,
-    new Matrix4().makeRotationX(-Math.atan2(strapRun.y, strapRun.z)).setPosition(strapFrom.add(strapTo).multiplyScalar(0.5)),
-  );
-  // Mainsheet tail lying in the bottom of the boat.
-  soft.add(new TorusGeometry(0.075, 0.009, 6, 18).rotateX(Math.PI / 2), 0xe9eaec, at(SHEET_TAIL[0], SHEET_TAIL[1], SHEET_TAIL[2]));
+  const strapStart = soft.vertices;
+  soft.add(buildStrap(STRAP_ENDS), 0x1d2026);
+  const strap = { start: strapStart, count: soft.vertices - strapStart };
+  // The sheet's slack end, coiled down on the floor: aft of the thwart and clear of the sailor's feet.
+  soft.add(buildCoil(stations > 20 ? 150 : 56), 0xe9eaec, at(...(sheet === STERN_SHEET ? STERN_TAIL : SHEET_TAIL)));
 
-  return { painted: painted.build(), soft: soft.build(), metal: metal.build() };
+  return { painted: painted.build(), soft: soft.build(), metal: metal.build(), strap };
 }
 
 /**
@@ -487,8 +507,37 @@ export function buildWaterMask(stations: number) {
   });
 }
 
-/** Where the loose end of the mainsheet rests on the cockpit floor. */
-export const SHEET_TAIL: [number, number, number] = [0.04, floorAt(0.56) + 0.012, 0.56];
+/**
+ * Where the loose end of the mainsheet rests on the cockpit floor, on the centreline so neither tack's feet are in
+ * it: against the after edge of the thwart, forward of the feet, or in the two-up boat aft of them by the tank.
+ */
+export const SHEET_TAIL: [number, number, number] = [0, floorAt(0.005) + 0.008, 0.005];
+export const STERN_TAIL: [number, number, number] = [0, floorAt(0.755) + 0.012, 0.755];
+/** Half the coil's width and its length fore and aft, at most: what the feet are kept off. */
+export const COIL_REACH: [number, number] = [0.082, 0.072];
+
+/** The sheet's slack end coiled down by hand: a few uneven turns lying on each other, and the end run out. */
+function buildCoil(segments: number) {
+  const points: Vector3[] = [];
+  const turns = 4.3;
+  for (let i = 0; i <= 92; i++) {
+    const a = (i / 92) * turns * Math.PI * 2;
+    const turn = a / (Math.PI * 2);
+    const radius = .052 + .008 * Math.sin(turn * 2.3 + 1) + .004 * Math.sin(a * 2 + turn);
+    points.push(new Vector3(
+      Math.cos(a) * radius * 1.12 + .008 * Math.sin(turn * 2.9),
+      .0035 + .0038 * turn + .0035 * Math.sin(a * 3 + turn * 4),
+      Math.sin(a) * radius + .007 * Math.cos(turn * 3.7),
+    ));
+  }
+  // The end run out to one side, along the thwart.
+  points.push(new Vector3(-.075, .01, .03), new Vector3(-.12, .006, -.005));
+  const geometry = new TubeGeometry(new CatmullRomCurve3(points), segments, .0066, segments > 100 ? 5 : 3, false);
+  // The braid repeats along the rope as it does on the moving parts.
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i) * 100);
+  return geometry;
+}
 
 // Tom Tom's varnished steering gear. Profiles are drawn in side elevation
 // (aft, up), then extruded across the boat. The hinge stays on the Z origin.
@@ -515,13 +564,13 @@ function steeringHead(paint: Bucket, hardware: Bucket) {
   const honey = new Color(1.23, 1.13, 1.02);
   const edge = 0xc39474;
   const end = -TILLER_LEN - .125;
-  paint.add(hardwood([[.021,.355],[.021,-.035],[.036,-.048],[.195,-.052],
-    [.298,.334],[.298,.355]], .047, false), honey, undefined, ATLAS.timber);
+  paint.add(hardwood([[.021,.355],[.021,-.095],[.045,-.125],[.128,-.12],
+    [.175,.334],[.175,.355]], .047, false), honey, undefined, ATLAS.timber);
   // The squared tiller caps the rudder head and projects beyond the universal joint.
-  paint.add(hardwood([[.302,.354],[.302,.397],[end+.012,.389],[end,.382],
+  paint.add(hardwood([[.18,.354],[.18,.397],[end+.012,.389],[end,.382],
     [end,.361],[end+.009,.354]], .042, true), honey, undefined, ATLAS.timber);
   for (const side of [-1, 1]) {
-    paint.add(hardwood([[.175,-.05],[.195,-.05],[.298,.351],[.278,.351]], .008, false),
+    paint.add(hardwood([[.11,-.118],[.128,-.118],[.175,.351],[.157,.351]], .008, false),
       edge, at(side*.026,0,0), ATLAS.timber);
     for (const y of HINGES) {
       const x = side * .025;
@@ -569,14 +618,21 @@ export function buildRudder(timber = true) {
   const colour = timber ? TIMBER : GRP, map = timber ? ATLAS.timber : ATLAS.white;
   if (timber) steeringHead(painted, hardware);
   else painted.add(new BoxGeometry(.028,.46,.095), colour, at(0,.21,.06), map);
-  const blade = grid(7, 5, (r, c) => {
-    const down = r / 6;
+  const blade = grid(21, 7, (r, c) => {
+    const down = r / 20;
     const y = 0.02 - 0.6 * down;
-    const chord = (timber ? .166 : .2) - .05 * down ** 2;
     const lead = 0.02 + 0.07 * down;
-    const s = c / 4;
-    const thick = 0.011 * Math.sin(Math.PI * Math.min(1, s * 1.15)) + 0.002;
-    return [thick, y, lead + chord * s, s, down];
+    // At the head the blade's trailing edge follows the stock's; it widens only below the water.
+    const head = timber ? .126 + (y + .12) * .1035 : .106;
+    const wide = lead + (timber ? .17 : .2) - .03 * down ** 2;
+    const full = lerp(head, wide, smoothstep(.1, .24, -y)) - lead;
+    // The tip is rounded off, more on the trailing side, as a lifting blade's is.
+    const tip = Math.sqrt(Math.max(0, 1 - Math.max(0, (down - .84) / .16) ** 2));
+    const chord = full * (.3 + .7 * tip);
+    const s = c / 6;
+    // A foil: blunt at the leading edge, thickest a third back, fine at the trailing edge.
+    const thick = .0125 * 2.6 * Math.sqrt(s) * (1 - s) * (.55 + .45 * tip) + .0016;
+    return [thick, y, lead + full * (1 - tip) * .22 + chord * s, s, down];
   });
   painted.add(blade.clone().applyMatrix4(new Matrix4().makeScale(-1, 1, 1)), colour, undefined, map);
   painted.add(blade, colour, undefined, map);
@@ -585,7 +641,19 @@ export function buildRudder(timber = true) {
     rod([0, TILLER_Y - 0.02, 0.06], [0, TILLER_Y, -TILLER_LEN], 0.019, 8, 0.014),
     ALLOY, undefined, map,
   );
-  return { painted: painted.build(), hardware: timber ? hardware.build() : null };
+  const built = painted.build();
+  soak(built);
+  return { painted: built, hardware: timber ? hardware.build() : null };
+}
+
+/** Darkens the rudder where it stands in the water and just above, where the wash keeps the wood or gelcoat wet. */
+function soak(geometry: BufferGeometry) {
+  const position = geometry.getAttribute("position");
+  const colour = geometry.getAttribute("color");
+  for (let i = 0; i < position.count; i++) {
+    const wet = 1 - smoothstep(.03, .11, position.getY(i));
+    colour.setXYZ(i, colour.getX(i) * (1 - .5 * wet), colour.getY(i) * (1 - .52 * wet), colour.getZ(i) * (1 - .5 * wet));
+  }
 }
 
 /** Centreboard, with its top at the lowered position; lifted by moving the mesh up. */

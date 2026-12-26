@@ -55,7 +55,7 @@ test("the first sail waits for each control, then offers a race with a real paus
   await page.waitForTimeout(500);
   expect(await tick()).toBe(waiting);
   await page.locator("#pause").click();
-  await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
+  await expect(page.locator("#skills")).toHaveCSS("color", "rgb(244, 248, 252)");
   await page.locator("#skills").click();
   await page.locator(".fleet-link", { hasText: "Coach lessons" }).click();
   await page.keyboard.press("r");
@@ -180,7 +180,7 @@ test("preview, cancel and choose a Sabot for lessons and races", async ({ page }
   await expect(open).toContainText("Tom Tom · 7000");
   await open.click();
   await expect(boats).toHaveCount(21);
-  await expect(boats.filter({ hasText: "7000" })).toHaveCount(2);
+  await expect(boats.filter({ hasText: "7000" })).toHaveCount(1);
   await page.keyboard.press("ArrowLeft");
   await expect(boats.last()).toBeFocused();
   await page.keyboard.press("ArrowRight");

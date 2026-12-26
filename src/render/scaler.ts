@@ -28,6 +28,8 @@ const SEVERE_TOLERANCE = 1.68;
 const REFRESH_CHECK_GAIN = 0.025;
 /** Tight p90/p50 spread confirms a steady refresh-locked cadence while ignoring isolated frame spikes. */
 const REFRESH_MAX_SPREAD = 1.06;
+/** The slowest pace, in ms, still taken for a screen's own: 48 Hz with a little room. */
+const SLOWEST_REFRESH_MS = 21.5;
 /** Clean window thresholds for recovery probes (allows normal vsync jitter and isolated single spikes). */
 const CLEAN_P50_FACTOR = 1.04;
 const CLEAN_P90_FACTOR = 1.15;
@@ -39,8 +41,13 @@ const STRUGGLE_AVG_MS = 33.5;
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
-function percentile(sorted: number[], p: number): number {
+export function percentile(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
+}
+
+/** Whether frames come as evenly as a slower screen (50 or 48 Hz) would ask for them. */
+export function screenPaced(p50Ms: number, p90Ms: number) {
+  return p90Ms <= p50Ms * REFRESH_MAX_SPREAD && p50Ms <= SLOWEST_REFRESH_MS;
 }
 
 export class ResolutionScaler {
@@ -71,6 +78,11 @@ export class ResolutionScaler {
   /** Current pixel ratio to apply to the WebGLRenderer. */
   get pixelRatio(): number {
     return this.ratio;
+  }
+
+  /** Time there is for a frame, ms: a 60th of a second, or longer where the screen has been found to be slower. */
+  get frameMs(): number {
+    return this.targetMs;
   }
 
   /** True when already at the resolution floor and sustained frame times stay below ~30 FPS. */
@@ -124,9 +136,8 @@ export class ResolutionScaler {
         // that didn't speed up after dropping resolution indicates a refresh-locked display
         // or a non-pixel-bound plateau: restore the prior ratio (keeping any earlier real gain)
         // and adapt targetMs to the observed steady cadence.
-        const steadyCadence = p90Ms <= p50Ms * REFRESH_MAX_SPREAD;
         const improved = p50Ms <= check.prevP50Ms * (1 - REFRESH_CHECK_GAIN);
-        if (steadyCadence && !improved && p50Ms <= 21.5) {
+        if (screenPaced(p50Ms, p90Ms) && !improved) {
           this.targetMs = Math.max(this.targetMs, p50Ms);
           this.ratio = check.prevRatio;
           this.warmup = 6;
@@ -194,6 +205,18 @@ export class ResolutionScaler {
 }
 
 export const QUALITY_KEY = "tom-tom-quality";
+export const SHARP_KEY = "tom-tom-sharp";
+
+/**
+ * Whether every pixel is drawn, frame rate or no: `?sharp=1` or `0`, else as last chosen in Settings, else null, for the
+ * game to pick (./auto-sharp.ts). Never where the scene goes straight to the screen (`developed` false): the choice is
+ * hidden there, and she must be free to draw less.
+ */
+export function resolveSharp(search: string, saved: string | null, developed: boolean): boolean | null {
+  if (!developed) return false;
+  const chosen = new URLSearchParams(search).get("sharp") ?? saved;
+  return chosen === null ? null : chosen === "1";
+}
 
 /** Chooses initial quality: explicit URL override > saved preference > low-power device heuristic. */
 export function resolveQuality(search: string, saved: string | null, coarsePointer: boolean, cores?: number): Quality {

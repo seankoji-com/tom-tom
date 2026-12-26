@@ -293,6 +293,7 @@ test.describe("club liveries", () => {
     const errors = watchErrors(page);
     await page.goto("/?quality=" + info.project.name);
     await startRiver(page);
+    await page.waitForFunction(() => window.__tomtom.environment().ready, undefined, { timeout: 60_000 });
     await ready(page, 3);
     const sample = async (boats: number) => {
       await ready(page, boats);
@@ -314,13 +315,27 @@ test.describe("club liveries", () => {
     await learn();
     const settled = await sample(3);
     await club(1);
-    await sample(5);
+    const third = await sample(5);
     await learn();
     const later = await sample(3);
     expect(again.textures.made).toBe(first.textures.made);
     expect(again.kits.made).toBe(first.kits.made);
-    expect(again.gpu.textures).toBe(first.gpu.textures);
-    expect(later.gpu).toEqual(settled.gpu);
+    // Which of the four sailors have a ponytail is drawn afresh for each race, so the shapes held differ by up to those.
+    // Over several more races anything kept from each would show past that.
+    const shapes = [settled.gpu.geometries, later.gpu.geometries];
+    const pictures = { club: [first, again, third].map((s) => s.gpu.textures), learn: [settled, later].map((s) => s.gpu.textures) };
+    for (let race = 0; race < 5; race++) {
+      await club(1);
+      pictures.club.push((await sample(5)).gpu.textures);
+      await learn();
+      const { gpu } = await sample(3);
+      shapes.push(gpu.geometries);
+      pictures.learn.push(gpu.textures);
+    }
+    // A picture goes to the graphics card when it is first seen, a mark's sign for one, so an early count can be short. By
+    // the last four of the same races the count is steady, where anything kept from each would still be adding to it.
+    for (const [mode, counts] of Object.entries(pictures)) expect(new Set(counts.slice(-4)).size, `${mode}: ${counts.join(" ")}`).toBe(1);
+    expect(Math.max(...shapes) - Math.min(...shapes), shapes.join(" ")).toBeLessThanOrEqual(4);
     expect(later.textures).toEqual(settled.textures);
 
     // New line-ups each series: boats that have left are freed, so the cache and the GPU stay bounded.

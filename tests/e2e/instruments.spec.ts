@@ -24,9 +24,10 @@ test("racing shows downwind wisps, a live course and the sheet input in words", 
     state.boat.heading = 85;
   });
   await page.keyboard.down("ArrowDown");
-  await expect(page.locator("#trim-action")).toBeVisible({ timeout: 15000 });
+  // With a keyboard, trim is said once, on the sheet gauge: the word beside the boom is for touch screens.
+  await expect(page.locator("#sheet-feel")).toHaveText(/Sheet in/, { timeout: 15000 });
   await page.keyboard.up("ArrowDown");
-  await expect(page.locator("#trim-action")).toHaveText("Sheet in");
+  await expect(page.locator("#trim-action")).toBeHidden();
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-action.png" });
   await page.keyboard.press("h");
   await expect(page.locator("#sail-guide")).toBeHidden();
@@ -116,21 +117,19 @@ test("fast reach rewards sustained speed, while luffing removes drive and a rest
     Object.assign(state.boat, { heading: 120, sheet: 0.51 });
   });
   await reach();
-  const star = page.locator("#pace-stars");
-  await expect(star).toBeVisible({ timeout: 30000 });
-  await expect(page.locator("#speed-card")).toHaveClass(/fast/);
-  await expect(page.locator("#boat-pace")).toHaveText(/4\.\d kn/);
+  const card = page.locator("#speed-card");
+  await expect(card).toHaveClass(/fast/, { timeout: 30000 });
+  await expect(page.locator("#speed")).toHaveText(/^4\.\d$/);
   expect(await page.evaluate(() => window.__tomtom.windArrows().visible)).toBe(true);
   await expect(page.locator("#minimap")).toBeVisible();
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-phone-reach.png" });
   await page.evaluate(() => { window.__tomtom.state().boat.heading = 30; });
-  await expect(star).toBeHidden();
+  await expect(card).not.toHaveClass(/fast/);
   await expect(page.locator("#trim-action")).toHaveText("Turn away");
   await reach();
-  await expect(star).toBeVisible({ timeout: 30000 });
+  await expect(card).toHaveClass(/fast/, { timeout: 30000 });
   await page.keyboard.press("r");
-  await expect(star).toBeHidden();
-  await expect(page.locator("#speed-card")).not.toHaveClass(/fast/);
+  await expect(card).not.toHaveClass(/fast/);
 });
 
 test("the dock animates the selected crew without starting the race", async ({ page }) => {
@@ -183,13 +182,14 @@ test("short desktop and phone keep the dial and pause menu readable", async ({ p
   await startRiver(page);
   await expect(page.locator("#pause")).toHaveAccessibleName(/^Leg (Pre-start|Start line) Pause sailing$/i);
   await expect(page.locator("#windclock")).toHaveAccessibleName(/kn.*%/);
-  await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "7px");
+  // Dial units: 11 of them are about 15 px on the 180 px dial, the smallest the wind strength may be.
+  await expect(page.locator("#windclock .breeze")).toHaveCSS("font-size", "11px");
   await page.screenshot({ path: ".artifacts/screens/short-panel.png" });
   await page.locator("#pause").click();
   for (const [width, height] of [[960, 540], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await expect(page.locator("#skills")).toBeVisible();
-    await expect(page.locator("#skills")).toHaveCSS("color", "rgb(7, 47, 89)");
+    await expect(page.locator("#skills")).toHaveCSS("color", "rgb(244, 248, 252)");
     await page.screenshot({ path: ".artifacts/screens/pause-" + width + ".png", animations: "disabled" });
   }
 });
@@ -228,7 +228,7 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
   await expect(page.locator("#windclock .active-bearing")).toHaveAttribute("clip-path", clip!);
   await expect(page.locator(".balance-goal")).toHaveClass(/gleam/);
   await expect(page.locator(".speedo")).not.toHaveClass(/gleam/);
-  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", "rgb(96, 73, 197)");
+  await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", "rgb(74, 134, 232)");
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-trim-panel.png" });
   await page.locator("#windclock").screenshot({ path: ".artifacts/screens/ideal-trim.png" });
   await speed.evaluate(control => { control.value = 2.65; });
@@ -236,7 +236,7 @@ test("ideal trim lights the boom and easing clears the cue", async ({ page }, in
   await expect(page.locator("#windclock .active-bearing")).toHaveCSS("fill", /url\(.*#windclock-\d+-gold/);
   await speed.evaluate(control => cancelAnimationFrame(control.frame));
   await page.keyboard.down("ArrowDown");
-  await expect(boom).toHaveAttribute("stroke", "#0f304a");
+  await expect(boom).toHaveAttribute("stroke", "#eef6ff");
   await page.keyboard.up("ArrowDown");
   await expect(boom.locator("circle")).toBeHidden();
   await expect(page.locator(".sail-force")).not.toHaveClass(/gleam/);
@@ -257,7 +257,7 @@ test("wind trails agree with the instruments on either tack", async ({ page }, i
   }
 });
 
-test("a wrapped race warning leaves the speed beside the boat readable", async ({ page }, info) => {
+test("a wrapped race warning leaves the speed readable", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/?quality=" + info.project.name);
   await startRiver(page);
@@ -269,11 +269,10 @@ test("a wrapped race warning leaves the speed beside the boat readable", async (
   });
   const message = page.locator("#message");
   await expect(message).toContainText("Protest!");
-  const speed = page.locator("#boat-pace text");
-  await expect(speed).toBeVisible();
+  await expect(page.locator("#windclock .speedo")).toBeVisible();
   // Read both bounds in the same frame, even on software-rendered Chrome.
   await expect.poll(() => page.evaluate(() => {
-    const label = document.querySelector("#boat-pace text")!.getBoundingClientRect();
+    const label = document.querySelector("#windclock .speedo")!.getBoundingClientRect();
     const warning = document.querySelector("#message")!.getBoundingClientRect();
     return warning.height && label.height ? warning.top - label.bottom : 0;
   })).toBeGreaterThan(0);

@@ -2,12 +2,12 @@ import {
   courseHeading, courseMark, coursePoint, coursePosition, fromLine, fromMark, linePoint, headingTo, nearMark, raceProgress, raceTarget, startLine,
   steerToHeading, waitingHeading, type Boat, type BoatInput,
 } from "./boat";
-import { bearingTo, clamp, difference, unit, type Point } from "./math";
+import { bearingTo, clamp, difference, radians, unit, type Point } from "./math";
 import { rivalStyle } from "./fleet";
-import type { RaceState } from "./race";
+import { castsShadows, type RaceState } from "./race";
 import {
   between, boatMark, closestApproach, dot, giveWay, HULL_LENGTH, latchedInside, markDistance, needsPenaltyMarkClearance,
-  PENALTY_CLEARANCE,
+  lineSides, PENALTY_CLEARANCE,
 } from "./rules";
 
 const closeHauled = 54;
@@ -141,6 +141,8 @@ function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"]
       z: boat.z + 4 * forward.z + side * 4 * crosswind.z,
     });
   }
+  // Only club rivals set out to cover another boat. In other races they do no more than look for clear air.
+  if (state.startMode !== "club") return heading;
   // Stagger short covering attempts between rivals, and keep moving down the course.
   if ((state.tick + index * 137) % 600 >= (style?.coverTicks ?? 120)) return heading;
   const upwind = unit(boat.from);
@@ -154,6 +156,12 @@ function windTactics(state: RaceState, index: number, fleet: RaceState["rivals"]
       return heading + clamp(difference(sailingHeading(boat, cover), heading), -20, 20);
   }
   return heading;
+}
+
+/** Whether a boat at her present pace would reach the start line before the horn. Eased, she still carries way. */
+function early(boat: Boat, countdown: number) {
+  const closing = boat.speed * Math.cos(radians(difference(boat.heading, courseHeading)));
+  return -lineSides(boat).mostForward < closing * (countdown + 0.6 - (1 - (boat.entry?.pace ?? 1)) * 3);
 }
 
 export function fleetInput(state: RaceState, index: number, fleet = [state.boat, ...state.rivals]): BoatInput {
@@ -175,7 +183,9 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
   }
 
   // Delay fast boats and those at the left pin so the fleet reaches the line together.
-  const launching = state.countdown <= 15 - Math.max(0, -boat.lane - 2) * .65 + (1 - (boat.entry?.pace ?? 1)) * 6;
+  // From physics 6 every boat is sailing already, and holds back from the line by easing her sheet instead.
+  const rolling = (state.physics ?? 0) >= 6;
+  const launching = rolling || state.countdown <= 15 - Math.max(0, -boat.lane - 2) * .65 + (1 - (boat.entry?.pace ?? 1)) * 6;
   let target = clubTarget(boat, sailor.recalled, state.countdown);
 
   let outside = false;
@@ -207,7 +217,9 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
       outside ||= room !== slot;
     }
     const approach = closestApproach(boat, other, 2.6);
-    if (approach.distance > 2.15 || approach.seconds === 0 && approach.distance > 1.65) continue;
+    // Physics 6 gives a rival a little more room, so fewer of them end up hull against hull.
+    const room2 = rolling ? 0.35 : 0;
+    if (approach.distance > 2.15 + room2 || approach.seconds === 0 && approach.distance > 1.65 + room2) continue;
     const ruling = giveWay(a, b, [state.sailors[pair.a].tacking, state.sailors[pair.b].tacking], room);
     if (ruling.boat === slot || sailor.recalled || state.sailors[otherIndex].penalty?.cleared) {
       if (!danger || approach.seconds < danger.seconds) danger = { boat: other, seconds: approach.seconds, rule: ruling.rule };
@@ -240,11 +252,12 @@ export function fleetInput(state: RaceState, index: number, fleet = [state.boat,
       heading = boat.heading + side * (danger.rule === 12 ? 32 : 46);
     }
   } else if (hold && Math.abs(difference(boat.heading, boat.from)) >= 43) heading = boat.heading;
-  else if (state.startMode === "club" && launching && !sailor.recalled && !inside && !outside)
+  else if (castsShadows(state) && launching && !sailor.recalled && !inside && !outside)
     heading = windTactics(state, index, fleet, target, heading);
 
   const input = steerToHeading(boat, keepClearOfMark(boat, heading));
   if (!launching && !danger) return { ...input, sheet: 0 };
   if (danger?.rule === 12) return { ...input, sheet: 1, fore: 0 };
+  if (rolling && state.countdown > 0 && !sailor.recalled && early(boat, state.countdown)) return { ...input, sheet: 1 };
   return input;
 }

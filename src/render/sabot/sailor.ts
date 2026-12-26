@@ -6,7 +6,7 @@
 // boat's frame and the limb meshes are laid between them.
 import {
   BoxGeometry, CapsuleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial,
-  SphereGeometry, Vector3, type BufferGeometry,
+  SphereGeometry, Vector3, type BufferGeometry, type Vector4,
 } from "three";
 import type { Boat } from "../../sim/boat";
 import { TICK, TICK_RATE } from "../../sim/race";
@@ -16,6 +16,7 @@ import { loadSailorAsset, RiggedSailor, type SailorKit } from "./sailor-asset";
 import { glare, HELM_CROSSING, HIP_ABOVE_SEAT, type Cockpit } from "./sailor-pose";
 import type { SailorState } from "./sailor-rig";
 import { Sway, type DeckMotion } from "./sailor-sway";
+import { INSTEP, type Strap } from "./strap";
 
 export type { SailorKit } from "./sailor-asset";
 
@@ -26,6 +27,8 @@ export type { SailorKit } from "./sailor-asset";
 export const TOBY_KIT: SailorKit = {
   jacket: 0xb00d16, straps: 0x0c0c0e, cap: 0x6a7078, sleeves: 0x14213f, cuffs: 0xd95a08, shorts: 0x151b29,
 };
+
+const instep = new Vector3();
 
 /** Where the rigged model is fetched from; null keeps every boat on the procedural stand-in. */
 export const sailorModel: { url: string | null } = { url: import.meta.env.BASE_URL + "sailor.glb" };
@@ -123,6 +126,8 @@ export interface SailorOptions {
    * model's own texture keeps kit region ids there, which would show as patchy transparency.
    */
   seeThrough?: boolean;
+  /** Cloth, foam and skin worked into the surface (./sailor-material.ts): high quality only. */
+  detail?: boolean;
 }
 
 /** How a sailor looks under the cap: a girl wears her hair in a ponytail out of the back of it. */
@@ -195,7 +200,7 @@ export class Sailor {
     loadSailorAsset(sailorModel.url).then((asset) => {
       if (this.disposed) return;
       this.rigged = new RiggedSailor(asset, kit, seatAt, options.phase ?? 0, {
-        opaque: options.seeThrough, crew: seat === "crew", key: options.kitKey,
+        opaque: options.seeThrough, crew: seat === "crew", key: options.kitKey, detail: options.detail,
       });
       // The model arrives after the boat was built and styled, so the boat styles it here, every time.
       options.dress?.(this.rigged.mesh);
@@ -250,9 +255,34 @@ export class Sailor {
     this.tail.rotation.set(0.5, 0, 0);
   }
 
+  /**
+   * Where the hips and feet press on the boat, written to three of `out` from `from`: x, y, z and how far the
+   * shadow reaches. Nothing while there is no one aboard.
+   */
+  contacts(out: Vector4[], from: number, aboard: boolean) {
+    const rig = this.rigged?.rig;
+    for (let i = 0; i < 3; i++) {
+      const at = rig ? (i ? rig.feet[i - 1] : rig.hips) : this.standIn ? (i ? this.standIn.feet[i - 1] : this.standIn.hips) : null;
+      if (at && aboard) out[from + i].set(at.x, at.y - (i ? 0.05 : 0.09), at.z, i ? 0.1 : 0.19);
+      else out[from + i].set(0, 0, 0, 0);
+    }
+  }
+
+  /** Lets the hiking strap know where the tops of this sailor's boots are, as last drawn. */
+  pressStrap(strap: Strap) {
+    const rig = this.rigged?.rig;
+    if (!rig) return;
+    for (let i = 0; i < 2; i++) for (const point of INSTEP) strap.press(rig.onFoot(i, point, instep));
+  }
+
   /** True once the rigged model is the one being drawn. */
   get isRigged() {
     return this.rigged !== null;
+  }
+
+  /** Draws the rigged model in fewer triangles while it is far off. */
+  setFar(far: boolean) {
+    this.rigged?.setFar(far);
   }
 
   /** The rigged model's mesh, once it is the one being drawn. */

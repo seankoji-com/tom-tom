@@ -71,9 +71,9 @@ export function buoyContact(hull: Hull, at: Point, buoyRadius: number) {
 }
 
 /** Minimum translation axis for two capsule hulls, pointing from a toward b. */
-export function capsuleContact(a: Hull, b: Hull): { normal: Point; depth: number } | null {
+export function capsuleContact(a: Hull, b: Hull, margin = 0): { normal: Point; depth: number } | null {
   const offset = between(a, b);
-  if (dot(offset, offset) >= HULL_LENGTH ** 2) return null;
+  if (dot(offset, offset) >= (HULL_LENGTH + 2 * margin) ** 2) return null;
   const aBow = unit(a.heading);
   const bBow = unit(b.heading);
   // The capsule difference is a rounded parallelogram. Check its edge normals and corner axes.
@@ -90,7 +90,7 @@ export function capsuleContact(a: Hull, b: Hull): { normal: Point; depth: number
     if (length < 1e-9) continue;
     const n = { x: axis.x / length, z: axis.z / length };
     const along = dot(offset, n);
-    const penetration = 2 * radius + spineHalf * (Math.abs(dot(aBow, n)) + Math.abs(dot(bBow, n))) - Math.abs(along);
+    const penetration = 2 * (radius + margin) + spineHalf * (Math.abs(dot(aBow, n)) + Math.abs(dot(bBow, n))) - Math.abs(along);
     if (penetration <= 0) return null;
     if (penetration < depth) {
       depth = penetration;

@@ -74,6 +74,15 @@ describe("the hulls the shader moves water round", () => {
     expect(water.starboard[1].z).toBeGreaterThan(water.port[1].z);
   });
 
+  it("fade with a rival that thins out near the lens, but never the player's own", () => {
+    const water = createHullWater(() => 0, true), eye = new PerspectiveCamera();
+    eye.position.set(0, 1.6, 0);
+    water.update([at(1, 0), at(2, 0), at(0, 12)], eye, 0);
+    expect(water.states[0].w).toBe(1);
+    expect(water.states[1].w).toBeLessThan(0.05);
+    expect(water.states[2].w).toBe(1);
+  });
+
   it("push no water while capsized or wrecked", () => {
     const water = createHullWater(() => 0);
     water.update([at(0, 0, { recover: 1 }), at(4, 0, { wreck: {} as Boat["wreck"] })], camera, 0);

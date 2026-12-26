@@ -12,6 +12,8 @@ import { createEnvironment, type Environment } from "./environment";
 import { lightingFor, type Lighting, type TimeOfDay } from "./environment/sun";
 import { toWorld, type Quality } from "./frame";
 import { FINISH_FLAG, startBuoy, turningMark } from "./marks";
+import { horizonHaze, useHaze } from "./haze";
+import { lightFor } from "./picture";
 
 export interface World {
   scene: Scene;
@@ -39,7 +41,7 @@ export function configureRenderer(renderer: WebGLRenderer, quality: Quality, pix
   renderer.setPixelRatio(pixelRatio ?? Math.min(window.devicePixelRatio, quality === "high" ? 1.5 : 1));
 }
 
-export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon", riverStudy = false): World {
+export function createWorld(renderer: WebGLRenderer, quality: Quality, time: TimeOfDay = "afternoon", riverStudy = false, developed = false): World {
   const lighting = lightingFor(time);
   if (riverStudy && time === "afternoon") {
     lighting.hazeDensity = 0.00091;
@@ -51,6 +53,8 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   scene.background = new Color(lighting.haze);
   // Aerial perspective: the far bank stays crisp, the hills behind it step back into haze.
   scene.fog = new FogExp2(lighting.haze, lighting.hazeDensity);
+  // The haze is chosen as it looks on the screen. Drawn in open-ended light, it has to be as bright as looks that way.
+  if (developed) lightFor(scene.fog.color, lighting.exposure, scene.fog.color);
 
   const sky = new Sky();
   sky.scale.setScalar(4000);
@@ -121,6 +125,13 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
     sky.geometry.dispose();
     sky.material.dispose();
     scene.background = skyTarget.texture;
+    if (developed) {
+      const haze = horizonHaze(renderer, skyTarget.texture, sunDirection);
+      (scene.fog as FogExp2).color.copy(haze.away);
+      // Haze mixed into open-ended light tells sooner than it did over the finished picture.
+      (scene.fog as FogExp2).density *= 0.82;
+      useHaze(haze, haze.away, sunDirection);
+    }
     scene.add(northSydney());
   } else {
     scene.add(sky, northSydney());
@@ -130,16 +141,19 @@ export function createWorld(renderer: WebGLRenderer, quality: Quality, time: Tim
   const sun = new DirectionalLight(lighting.sunColour, lighting.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(80);
   sun.castShadow = quality === "high";
-  // 1024² soft PCF shadow map over an 18 m radius keeps boat, sail and sailor shadows crisp (~3.5 cm/texel).
+  // 1024² soft PCF shadow map over a 10 m radius keeps boat, sail and sailor shadows crisp (~2 cm/texel). Only boats
+  // and marks take shadows, and those further off are too small to show them.
   const shadowSize = 1024;
   sun.shadow.mapSize.set(shadowSize, shadowSize);
   if (riverStudy && renderer.shadowMap.enabled) {
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
   }
-  const range = 18;
+  const range = 10;
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 200 });
-  sun.shadow.bias = -0.0003;
+  // Small, with the offset taken along the surface instead, so shade starts where a boot or a hip touches.
+  sun.shadow.bias = -0.00012;
+  sun.shadow.normalBias = 0.022;
   sun.shadow.radius = 2.5;
   scene.add(sun, sun.target);
 

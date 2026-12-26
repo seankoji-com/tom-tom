@@ -1,13 +1,13 @@
 // Sail cloth: a deforming grid that fills to leeward, twists, luffs and flogs,
 // plus the red and green telltales. All positions are in the boom pivot's frame
 // (+Z along the boom from the mast, +Y up), so the sail swings with the boom.
+import { asShown } from "../picture";
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   Sphere, Vector3, type Texture,
 } from "three";
 import type { Boat } from "../../sim/boat";
 import { clothNormals } from "../cloth-normals";
-import { NUMBER_CENTRE } from "./club-sail";
 import { ease, SAIL, sailChord } from "./dims";
 
 export type TelltaleMode = "sim" | "rigid" | "none";
@@ -16,20 +16,27 @@ export interface SailOptions {
   study?: boolean;
   texture: Texture;
   opaqueNumbers?: boolean;
+  /** A rival's sail: thinned where it stands between the camera and the player's boat. */
+  rival?: boolean;
+  /** Creases, weave and the far side's ink showing through; left out on low quality. */
+  creases?: boolean;
   /** Columns along the chord and rows up the luff. */
   columns: number;
   rows: number;
   telltales: TelltaleMode;
 }
 
-/** Laminate sail material: shiny film, see-through cloth and light glowing through from the sunny side. */
-export function sailMaterial(texture: Texture, opaqueNumbers = false, study = false) {
+
+/** Sailcloth: nearly opaque, glowing where the sun is behind it, creased along the lines its load runs. */
+export function sailMaterial(
+  texture: Texture, showThrough = 0.13, study = false, load = { value: 0.6 }, creases = true,
+) {
   const material = new MeshStandardMaterial({
     map: texture,
     side: DoubleSide,
     transparent: true,
-    color: 0xe6e6e6,
-    roughness: study ? .4 : 0.62,
+    color: 0xe8e8e8,
+    roughness: study ? .46 : 0.62,
     metalness: 0,
   });
   // Keep front/back winding available to the shader. Three flips the winding
@@ -37,49 +44,67 @@ export function sailMaterial(texture: Texture, opaqueNumbers = false, study = fa
   // One pass is also half the drawing, and saves three working the program out afresh for each pass, every frame. The
   // cloth writes depth and hardly ever overlaps itself, so the order of its two sides does not show.
   material.forceSinglePass = true;
+  material.userData.sail = true;
+  const ink = (texture.userData.ink as Texture | undefined) ?? null;
   material.onBeforeCompile = (shader) => {
-    if (study) {
-      // Tension creases run out from the clew. Fade them before they get subpixel.
-      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
-        #include <normal_fragment_maps>
-        vec2 fromClew = (vMapUv - vec2(.046, .006)) * vec2(1.95, 3.1);
+    shader.uniforms.sailInk = { value: ink };
+    shader.uniforms.showThrough = { value: showThrough };
+    shader.uniforms.sailLoad = load;
+    shader.fragmentShader = "uniform sampler2D sailInk;\nuniform float showThrough;\nuniform float sailLoad;\n"
+      + shader.fragmentShader;
+    if (ink) {
+      // The front face of the mesh is the one seen from port, whose ink is on the right half of the sheet.
+      shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+        #include <map_fragment>
+        {
+          vec2 dx = dFdx(vMapUv) * vec2(.5, 1.), dy = dFdy(vMapUv) * vec2(.5, 1.);
+          vec2 starboard = vec2(vMapUv.x * .5, vMapUv.y), port = starboard + vec2(.5, 0.);
+          vec4 near = textureGrad(sailInk, gl_FrontFacing ? port : starboard, dx, dy);
+          ${creases ? `
+          if (vViewPosition.z < 18.0) {
+            vec4 far = textureGrad(sailInk, gl_FrontFacing ? starboard : port, dx, dy);
+            diffuseColor.rgb = mix(diffuseColor.rgb, far.rgb, far.a * showThrough);
+          }` : ""}
+          diffuseColor.rgb = mix(diffuseColor.rgb, near.rgb * diffuse, near.a * .96);
+        }`);
+    }
+    // Creases: a fan out of the clew and another from the tack as the cloth is pulled, soft wrinkles up the luff
+    // when it is not; then the weave. Each fades before it gets finer than a pixel.
+    if (creases) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", `
+      #include <normal_fragment_maps>
+      if (vViewPosition.z < 13.0) {
+        vec2 at = vec2((1.0 - vMapUv.x) * ${SAIL.texW}, vMapUv.y * ${SAIL.texH.toFixed(2)});
+        vec2 fromClew = at - vec2(${SAIL.foot}, .03);
         float radius = length(fromClew);
-        float fan = atan(fromClew.y, fromClew.x) * 112.0 + sin(radius * 19.0);
-        float wrinkle = sin(fan) * (1.0 - smoothstep(0.4, 2.8, fwidth(fan)));
-        float warp = dot(vMapUv, vec2(185.0, 73.0)) + 3.0 * sin(vMapUv.y * 32.0);
+        float fan = atan(fromClew.y, fromClew.x) * 46.0 + sin(radius * 7.0);
+        float clew = sin(fan) * exp(-radius * 1.6) * (1.0 - smoothstep(0.4, 2.8, fwidth(fan))) * (.35 + .65 * sailLoad);
+        float round_ = atan(at.y - .04, at.x + .02) * 30.0 + sin(length(at) * 9.0);
+        float tack = sin(round_) * exp(-length(at) * 2.4) * (1.0 - smoothstep(0.4, 2.8, fwidth(round_)));
+        float up = at.y * 38.0 - at.x * 17.0 + 2.0 * sin(at.y * 6.0);
+        float luff = sin(up) * exp(-at.x * 6.0) * (1.0 - smoothstep(0.4, 2.8, fwidth(up))) * (1.0 - .7 * sailLoad);
+        float warp = dot(at, vec2(520.0, 205.0)) + 3.0 * sin(at.y * 30.0);
         float weave = sin(warp) * (1.0 - smoothstep(.4, 2.8, fwidth(warp)));
+        float rumple = sin(at.x * 9.0 + sin(at.y * 5.0) * 2.0) * sin(at.y * 7.0 - at.x * 3.0);
         vec3 across = cross(dFdy(-vViewPosition), normal);
         vec3 along = cross(normal, dFdx(-vViewPosition));
         vec3 tangent = across * dFdx(vMapUv.x) + along * dFdy(vMapUv.x);
-        tangent *= inversesqrt(max(dot(tangent,tangent), 1e-16));
-        normal = normalize(normal + .035 * weave * tangent + .13 * wrinkle * exp(-radius) * cross(normal,tangent));
-      `);
-    }
-    if (opaqueNumbers) {
-      // The port face looks at the back of the same panel. Reverse just the
-      // number patch there so both sides read correctly with one texture.
-      shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
-        vec2 panelUv = vMapUv;
-        vec2 p = vec2((1.0 - panelUv.x) * ${SAIL.texW}, panelUv.y * ${SAIL.texH});
-        if (gl_FrontFacing && abs(p.x - ${NUMBER_CENTRE}) < 0.39 && abs(p.y - 1.39) < 0.17)
-          panelUv.x = ${2 * (1 - NUMBER_CENTRE / SAIL.texW)} - panelUv.x;
-        // Sample with the original derivatives so the patch edge never picks
-        // a coarse mip of the whole sail.
-        diffuseColor *= textureGrad(map, panelUv, dFdx(vMapUv), dFdy(vMapUv));`);
-    }
+        tangent *= inversesqrt(max(dot(tangent, tangent), 1e-16));
+        vec3 bitangent = cross(normal, tangent);
+        normal = normalize(normal + tangent * (.03 * weave + .07 * rumple + .08 * tack + .1 * luff) + bitangent * (.13 * clew + .06 * tack));
+      }`);
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <lights_fragment_end>",
       `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
         for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
           float through = saturate( dot( - normal, directionalLights[ i ].direction ) );
-          vec3 glowTint = vec3( 1.06, 0.99, 0.88 );
-          reflectedLight.directDiffuse += 0.66 * through * glowTint * directionalLights[ i ].color * BRDF_Lambert( material.diffuseColor );
+          vec3 glowTint = vec3( 1.08, 0.98, 0.84 );
+          reflectedLight.directDiffuse += 0.7 * through * glowTint * directionalLights[ i ].color * BRDF_Lambert( material.diffuseColor );
         }
       #endif`,
     );
   };
-  material.customProgramCacheKey = () => (opaqueNumbers ? "sabot-sail-opaque" : "sabot-sail") + (study ? "-film" : "");
+  material.customProgramCacheKey = () => "sabot-sail" + (ink ? "-ink" : "") + (creases ? "" : "-plain");
   return material;
 }
 
@@ -112,6 +137,9 @@ export class Sail {
   // Per-column and per-row shape tables.
   private readonly us: Float32Array;
   private readonly camber: Float32Array;
+  /** The breeze the cloth has taken up, 1 for a steady 9 knots, and how suddenly more of it has arrived. */
+  private pressed = 1;
+  private struck = 0;
   private readonly luffEnvelope: Float32Array;
   private readonly flogEnvelope: Float32Array;
   private readonly chords: Float32Array;
@@ -128,6 +156,8 @@ export class Sail {
   private readonly mode: TelltaleMode;
   private readonly yarnScale: number;
   private tellPosition: Float32Array | null = null;
+  /** How hard the cloth is working, 0 to 1, for its creases. */
+  private readonly load = { value: 0.6 };
 
   constructor(options: SailOptions) {
     const { columns, rows } = options;
@@ -183,7 +213,8 @@ export class Sail {
     this.geometry.setIndex(index);
     // Fixed, generous bounds: cheaper than recomputing them every frame.
     this.geometry.boundingSphere = new Sphere(new Vector3(0, SAIL.tackY + SAIL.luff / 2, SAIL.foot / 2), 2.4);
-    this.mesh = new Mesh(this.geometry, sailMaterial(options.texture, options.opaqueNumbers, options.study));
+    this.mesh = new Mesh(this.geometry,
+      sailMaterial(options.texture, options.opaqueNumbers ? 0 : 0.13, options.study, this.load, options.creases));
     this.mesh.castShadow = true;
     this.mesh.renderOrder = 5;
 
@@ -214,7 +245,7 @@ export class Sail {
       tellGeometry.setAttribute("color", new BufferAttribute(colour, 3));
       tellGeometry.setIndex(tellIndex);
       tellGeometry.boundingSphere = this.geometry.boundingSphere;
-      this.telltaleMesh = new Mesh(tellGeometry, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, toneMapped: false }));
+      this.telltaleMesh = new Mesh(tellGeometry, asShown(new MeshBasicMaterial({ vertexColors: true, side: DoubleSide })));
     }
   }
 
@@ -247,16 +278,22 @@ export class Sail {
     if (this.tack && tack !== this.tack) this.snap = 1;
     this.tack = tack;
     this.snap *= Math.exp(-3.2 * dt);
+    this.load.value = Math.min(1, Math.max(this.flat, this.fill * 0.6 + boat.sheetLoad * 0.6));
     const breeze = boat.wind / 9;
-    const depthScale = (0.032 + 0.151 * this.fill) * (1 - 0.5 * this.flat);
+    // The breeze here and now, a gust, a lull or another sail's lee: the cloth is slower to answer than the air, and
+    // overshoots a little as a gust strikes.
+    this.pressed = ease(this.pressed, breeze, 3.2, dt);
+    this.struck = ease(this.struck, Math.max(0, breeze - this.pressed), 9, dt);
+    const press = Math.min(0.5, Math.max(-0.5, this.pressed - 1 + 1.6 * this.struck));
+    const depthScale = (0.032 + 0.151 * this.fill) * (1 - 0.5 * this.flat) * (1 + 0.42 * press);
     // The leech opens (twists off) as the sheet is eased, and stands up straight when overtrimmed.
-    const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat));
+    const twist = this.side * (0.05 + (0.17 * this.fill + 0.16 * boat.sheet) * (1 - 0.7 * this.flat) + 0.34 * press * this.fill);
     const luffAmp = (this.luffing * 0.12 + this.flogging * 0.065) * breeze;
     const flogAmp = (this.flogging * 0.15 + this.luffing * 0.095) * breeze;
     // A moving pocket of pressure, not a rigid scaling of the whole rig.
     // The phases depend on position so a fleet doesn't breathe in unison.
     const puff = time * 2.15 + 0.13 * boat.x + 0.18 * boat.z;
-    const load = this.fill * (1 - 0.76 * this.flat) * Math.min(1, breeze);
+    const load = this.fill * (1 - 0.76 * this.flat) * Math.min(1.3, breeze);
     const ripple = load * (0.005 + boat.sheet * 0.012);
     const t1 = time * 15;
     const t2 = time * 4.3;

@@ -1,6 +1,7 @@
 import { Color, DoubleSide, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { MeshBuilder } from "./build";
 import type { Lighting } from "./sun";
+import { asShown } from "../picture";
 
 // Distant silhouettes in metres east and south of the course. Compress the far
 // CBD into the camera's 5 km range, retaining the bearings from the start line.
@@ -73,9 +74,9 @@ export function harbourSkyline(lighting: Lighting) {
       if (i>=4 && i<=24) girder(arch(i,false), bridge(249*(i/14-1),56,offset), 1.7);
     }
   }
-  const mesh = new Mesh(b.build(), new MeshBasicMaterial({
-    vertexColors: true, side: DoubleSide, fog: false, toneMapped: false,
-  }));
+  const mesh = new Mesh(b.build(), asShown(new MeshBasicMaterial({
+    vertexColors: true, side: DoubleSide, fog: false,
+  })));
   mesh.name = "harbour-skyline";
   return mesh;
 }

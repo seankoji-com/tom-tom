@@ -1,5 +1,5 @@
 // Entry point: fixed 60 Hz sim, variable-rate rendering, keyboard input, replay hook.
-import { Matrix4, Quaternion, Vector3, WebGLRenderer } from "three";
+import { Matrix4, Quaternion, Texture, Vector3, WebGLRenderer, type Material, type Object3D, type Scene } from "three";
 import { bindCouch } from "./couch";
 import { bindClubhouse, recordFinish, storageKey } from "./clubhouse";
 import { bindGamepad } from "./gamepad";
@@ -28,13 +28,14 @@ import { createBoatModel, fleetLivery, showWrecksStill, type BoatView } from "./
 import { ChaseCamera, debugView, frameSabot, overheadView } from "./render/camera";
 import { parseTime } from "./render/environment/sun";
 import { PoseTrack } from "./render/pose-track";
-import { toWorld, type Quality } from "./render/frame";
+import { boatsNearestFirst, toWorld, type Quality } from "./render/frame";
 import { liveryKey, liveryTextures } from "./render/sabot/livery";
 import { cockpitAt, sailorModel, type SailorLook } from "./render/sabot/sailor";
 import { Glide } from "./render/glide";
+import { AUTO_SHARP_KEY, AutoSharp } from "./render/auto-sharp";
 import { createGpuTimer } from "./render/gpuTimer";
 import { kitTextures, loadSailorAsset } from "./render/sabot/sailor-asset";
-import { QUALITY_KEY, ResolutionScaler, resolveQuality } from "./render/scaler";
+import { QUALITY_KEY, ResolutionScaler, resolveQuality, resolveSharp, SHARP_KEY } from "./render/scaler";
 import { createTraffic, ROWING_LANES, rowingPose } from "./render/traffic";
 import { arrowTarget, createTargetArrow } from "./render/target-arrow";
 import { wreckOrigin, wreckView } from "./render/wreck";
@@ -45,19 +46,21 @@ import { createWindArrows } from "./render/wind-arrows";
 import { createGulls } from "./render/gulls";
 import { createFish } from "./render/fish";
 import { createWater, type WaterFrame } from "./render/water";
+import { drawnShare, sceneSamples, solidContext, createPicture } from "./render/picture";
 import { configureRenderer, createWorld } from "./render/world";
 import {
-  applyEvent, CLUB_RIVALS, createRace, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
+  applyEvent, castsShadows, CLUB_RIVALS, createRace, LIVE_PHYSICS, racePlace, sailOnAfterRace, stepRace, TICK, type InputEvent, type RaceOptions, type RaceState,
 } from "./sim/race";
 import { raceGuide } from "./sim/pilot";
 import { wreckAge, wreckDuration } from "./sim/wash";
-import { placeRaceLine, raceLine } from "./render/marks";
+import { fadeRaceLine, placeRaceLine, raceLine } from "./render/marks";
 import { createSailGuide } from "./render/sail-guide";
 import { FLEET, fleetBoat, TOM_TOM, type FleetBoat } from "./sim/fleet";
 import { createSeries, restoreSeries, seriesWind, SERIES_WINDS } from "./sim/series";
 import { adaptForNativeApp } from "./native-app";
 import { startAnalytics } from "./analytics";
 import { createCruise } from "./cruise";
+
 
 declare const __TELEMETRY_AUTO__: boolean | undefined;
 
@@ -114,9 +117,13 @@ showDock(docked);
 const riverStudy = params.get("river") !== "off";
 const canvas = document.getElementById("scene") as HTMLCanvasElement;
 // Stencil is needed for the cockpit mask that keeps the water out of the hulls (COCKPIT_STENCIL).
-// Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping.
+// Hardware MSAA on high quality keeps masts, ropes, sail edges and silhouettes crisp without stair-stepping. There it is
+// the picture's own target that has it (./render/picture.ts), and the canvas only takes the finished frame.
+const samples = quality === "high" ? sceneSamples() : null;
+const developing = !!samples;
+const solid = developing ? solidContext(canvas) : null;
 const renderer = new WebGLRenderer({
-  canvas, antialias: quality === "high", powerPreference: "high-performance", stencil: true,
+  canvas, ...solid && { context: solid }, antialias: quality === "high" && !developing, powerPreference: "high-performance", stencil: !developing, depth: !developing,
 });
 const scaler = new ResolutionScaler({
   quality,
@@ -124,7 +131,40 @@ const scaler = new ResolutionScaler({
   enabled: !debugCam && !params.has("fixedDpr"),
 });
 configureRenderer(renderer, quality, scaler.pixelRatio);
-const world = createWorld(renderer, quality, timeOfDay, riverStudy);
+renderer.setOpaqueSort(boatsNearestFirst);
+// Reading each program's logs back stalls the first frame of a race for over a second. Players are spared it: the
+// art-check views (and ?checkShaders) still read them, and programs compiled at the dock are checked there.
+renderer.debug.checkShaderErrors = import.meta.env.DEV || !!debugCam || params.has("checkShaders");
+const picture = samples ? createPicture(renderer, scaler.pixelRatio, samples) : null;
+/** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */
+let gpuTimer = params.has("gpuTimer") || telemetryEnabled ? createGpuTimer(renderer) : null;
+function saved(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function save(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* This session only. */ }
+}
+const chosenSharp = resolveSharp(location.search, saved(SHARP_KEY), !!picture);
+/** Picks the picture until the sailor does. Not in a fixed view or a benchmark, which must come out the same each time. */
+const picking = chosenSharp === null && !debugCam && !params.has("fixedDpr") && !telemetryEnabled;
+const cardTimer = picking ? gpuTimer ?? createGpuTimer(renderer) : null;
+let autoSharp = picking ? new AutoSharp(saved(AUTO_SHARP_KEY), !!cardTimer) : null;
+/** Every pixel is drawn: because the sailor asked for it, even if the frame rate drops, or because there is time to. */
+let sharp = chosenSharp ?? autoSharp?.sharp ?? false;
+/** After a pause or a change to what is drawn, the next few frames say nothing about how the graphics card is coping. */
+function resetPacing() {
+  scaler.resetWindow();
+  autoSharp?.resetWindow();
+}
+/** Fits the size the scene is drawn at to the window, the fleet and how the graphics card is coping. */
+function fitPicture(ratio = scaler.pixelRatio) {
+  const share = drawnShare(views.length, canvas.clientWidth * scaler.maxRatio, canvas.clientHeight * scaler.maxRatio, ratio / scaler.maxRatio, sharp);
+  picture?.setRatio(scaler.maxRatio * share);
+  picture?.setFine(sharp);
+}
+/** Pixels drawn for each CSS pixel. */
+const drawnRatio = () => picture?.ratio ?? renderer.getPixelRatio();
+const world = createWorld(renderer, quality, timeOfDay, riverStudy, !!picture);
 const startRibbon = raceLine(false), finishRibbon = raceLine(true);
 startRibbon.userData.noReflect = true;
 finishRibbon.userData.noReflect = true;
@@ -138,16 +178,16 @@ const water = createWater(world.scene, quality, {
   horizon: world.lighting.waterHorizon, body: world.lighting.waterBody, reflections: riverStudy,
 });
 // A powerboat's shaders are compiled as she is built, or the race would stop for them when she first came past.
+const compile = (object: Object3D, scene?: Scene): Promise<unknown> =>
+  picture ? picture.compile(object, chase.camera, scene) : renderer.compileAsync(object, chase.camera, scene);
 const traffic = createTraffic(world.scene, (boat) => {
   water.invalidateReflectCache();
-  if (typeof renderer.compileAsync === "function") void renderer.compileAsync(boat, chase.camera, world.scene).catch(() => {});
+  void compile(boat, world.scene).catch(() => {});
 });
 const targetArrow = createTargetArrow(world.scene);
-const spray = createSpray(world.scene, quality, water.heightAt, () => renderer.getPixelRatio());
+const spray = createSpray(world.scene, quality, water.heightAt, drawnRatio, new Vector3(...world.lighting.spray));
 const drawTargets = createChallengeProps(world.scene, water.heightAt);
 let ladder: ReturnType<typeof bindLadder>;
-/** GPU time per frame, measured when asked for with `?gpuTimer=1` or when telemetry is active. */
-let gpuTimer = params.has("gpuTimer") || telemetryEnabled ? createGpuTimer(renderer) : null;
 
 const qualityButton = document.querySelector<HTMLButtonElement>("#quality-toggle");
 let resetQualityConfirm = () => {};
@@ -187,10 +227,57 @@ if (qualityButton) {
   });
 }
 
+const sharpButton = document.querySelector<HTMLButtonElement>("#sharp-toggle")!;
+function labelSharp() {
+  sharpButton.textContent = sharp ? "Picture: Sharp" : "Picture: Smooth";
+  sharpButton.setAttribute("aria-pressed", String(sharp));
+  sharpButton.title = sharp
+    ? "Every pixel is drawn. If sailing looks jerky, switch back to Smooth"
+    : "Keeps sailing smooth. Sharp draws every pixel, for faster computers";
+}
+function turnSharp(on: boolean) {
+  sharp = on;
+  labelSharp();
+  fitPicture();
+  resetPacing();
+}
+labelSharp();
+// Low graphics always draws straight to the screen.
+sharpButton.hidden = !picture;
+sharpButton.addEventListener("click", () => {
+  autoSharp = null;
+  turnSharp(!sharp);
+  save(SHARP_KEY, sharp ? "1" : "0");
+  // The sailor is looking at a paused race: show them the change straight away.
+  if (frames) drawScene();
+});
+
 function precompileScene() {
-  if (typeof renderer.compileAsync === "function") {
-    void renderer.compileAsync(world.scene, chase.camera).catch(() => {});
+  void compile(world.scene).then(() => {
+    reportFailedPrograms();
+    uploadTextures();
+  }).catch(() => {});
+}
+/** Cheap once a program has compiled: only a broken one has its log read. */
+function reportFailedPrograms() {
+  const gl = renderer.getContext();
+  for (const { program, name } of renderer.info.programs ?? []) {
+    const linked = gl.getProgramParameter(program as WebGLProgram, gl.LINK_STATUS);
+    if (!linked) console.error(`Shader ${name} failed: ${gl.getProgramInfoLog(program as WebGLProgram)}`);
   }
+}
+/** Sends the scene's pictures to the GPU while the home screen is up, hidden things' too, so a race starts at once. */
+function uploadTextures() {
+  world.scene.traverse((object) => {
+    const { material } = object as { material?: Material | Material[] };
+    for (const one of material ? [material].flat() : []) {
+      for (const value of Object.values(one)) {
+        if (value instanceof Texture && value.image && !(value as { isRenderTargetTexture?: boolean }).isRenderTargetTexture) {
+          renderer.initTexture(value);
+        }
+      }
+    }
+  });
 }
 
 // The river banks load a moment after start-up; the water then learns where they are.
@@ -320,7 +407,8 @@ function syncRivalViews(state: RaceState, twoUp = state.assistance === "fun") {
   }
   water.invalidateReflectCache();
   poses.forget();
-  scaler.resetWindow();
+  fitPicture();
+  resetPacing();
 }
 syncRivalViews(race);
 
@@ -392,7 +480,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   showDock(false);
   optionsPanel.close();
   accumulator = 0;
-  scaler.resetWindow();
+  resetPacing();
   jump = true;
   hudClock = Infinity;
   review.close();
@@ -406,7 +494,7 @@ function restart(script?: InputEvent[], options?: RaceOptions, returningHome = f
   const freeWind = options ? options.freeWind : raceOptions.freeWind;
   raceOptions = { assistance: script ? options?.assistance : sailing.assistance, freeWind, player: liveryKey(player), startMode, series: options?.series ?? series, course, riverCat, trafficRoll: script ? options?.trafficRoll : Math.random(),
     // A live race runs the fleet home after the sailor finishes, for the time sheet; scripted replays end as recorded.
-    physics: script ? options?.physics : 5, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
+    physics: script ? options?.physics : LIVE_PHYSICS, runOut: script ? options?.runOut : true, wrecks: script ? options?.wrecks : true };
   // Art checks can dress an unlabelled script. A recorded boat takes precedence.
   showBoat(script && options?.player === undefined && artBoat ? artBoat : player, raceOptions.assistance === "fun");
   race = createRace(raceOptions);
@@ -494,7 +582,7 @@ bindClubhouse();
 /** Inputs that hold the rudder at an angle (a stick, the touch tiller) let go of a key without centring the rudder. */
 const analogueSink: InputSink = {
   ...inputSink,
-  push: event => inputSink.push(event.type === "up" ? { ...event, analogue: true } : event),
+  push: event => inputSink.push(event.type === "up" || event.type === "down" ? { ...event, analogue: true } : event),
 };
 /** A race or lesson is being sailed, with no menu, pause or replay in the way. */
 const helmActive = () =>
@@ -531,6 +619,14 @@ function launchRace(club: boolean) {
   brief(wind, club, course => restart(undefined, { startMode: club ? "club" : "learn", course }));
 }
 
+// A phone held sideways has no room for the help under the settings: there it waits to be opened.
+const help = optionsPanel.querySelector<HTMLDetailsElement>("#sail-help")!, helpPane = optionsPanel.querySelector<HTMLElement>(".options-scroll")!;
+if (matchMedia("(max-height: 460px)").matches) help.open = false;
+const cueMore = () => helpPane.classList.toggle("more", helpPane.scrollHeight - helpPane.scrollTop - helpPane.clientHeight > 40);
+helpPane.addEventListener("scroll", cueMore, { passive: true });
+help.addEventListener("toggle", cueMore);
+new ResizeObserver(cueMore).observe(helpPane);
+
 function pause() {
   if (optionsPanel.open || document.querySelector("#river-dialog[open]")) return;
   saveSpeed();
@@ -545,6 +641,7 @@ function pause() {
   daylight.parentElement!.hidden = !docked;
   sailing.pause(docked || (!ladder.run && !review.state && !replaying && race.mode === "sailing"));
   optionsPanel.showModal();
+  cueMore();
 }
 function home() {
   restart(undefined, { startMode: "learn" }, true);
@@ -658,12 +755,20 @@ function step() {
 }
 
 let resized = false;
+let frames = 0;
 function resize() {
   const { clientWidth: width, clientHeight: height } = canvas;
   renderer.setSize(width, height, false);
+  fitPicture();
   chase.camera.aspect = width / height;
   chase.camera.updateProjectionMatrix();
   resized = true;
+  // setSize clears the canvas, and this runs after the frame was drawn but before it is shown: draw it again, or
+  // leaving the dock for a race would show one blank frame.
+  if (frames) {
+    drawScene();
+    frames++;
+  }
 }
 new ResizeObserver(resize).observe(canvas);
 resize();
@@ -676,7 +781,6 @@ let rowingTime: number | null = null;
 let hudClock = 0;
 /** Where the player's boat was last drawn, sim metres: between two ticks (./render/glide.ts). */
 const drawnAt = { x: 0, z: 0 };
-let frames = 0;
 /** Rolling average of the CPU time spent updating all boat models, in milliseconds. */
 let boatMs = 0;
 /** Rolling average of the CPU time spent in renderer.render: handing the frame's draws to the GPU, in milliseconds. */
@@ -705,7 +809,7 @@ if (import.meta.env.DEV || params.has("studio")) {
     if (studio) return studio.toggle();
     const { mountStudio } = await import("./studio");
     if (studio) return;
-    gpuTimer ??= createGpuTimer(renderer);
+    gpuTimer ??= cardTimer ?? createGpuTimer(renderer);
     studio = mountStudio(world, renderer, chase.camera, gpuTimer,
       () => race.freeSail && !docked && !ladder.run && !review.state ? race.boat : null);
   }
@@ -735,7 +839,8 @@ if (telemetryEnabled) {
 
 function drawScene() {
   water.reflect(renderer, chase.camera);
-  renderer.render(world.scene, chase.camera);
+  if (picture) picture.draw(world.scene, chase.camera);
+  else renderer.render(world.scene, chase.camera);
 }
 
 function frame(now: number) {
@@ -758,27 +863,31 @@ function frame(now: number) {
   }
   if (paused && !preview) {
     // The part of a tick already drawn is kept, or the boats would slip back by it as the race goes on.
-    scaler.resetWindow();
+    resetPacing();
     if (hudClock === Infinity || !frames) {
       syncHud(displayedRace(), best, { savedRaces: clubSeries.results.length, challenge: ladder.run, practice });
       hudClock = 0;
     }
     if (frames) {
-      // setSize clears the drawing buffer. Repaint the last pose without advancing time.
-      if (resized && !docked) {
-        drawScene();
-        frames++;
-        resized = false;
-      }
+      if (!docked) resized = false;
       requestAnimationFrame(frame);
       return;
     }
   } else if (!preview && !debugCam) {
-    const nextRatio = scaler.sample(rawDtMs);
+    const nextRatio = sharp ? null : scaler.sample(rawDtMs);
     if (nextRatio !== null) {
       dprStepped = true;
-      renderer.setPixelRatio(nextRatio);
-      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+      if (picture) fitPicture(nextRatio);
+      else {
+        renderer.setPixelRatio(nextRatio);
+        renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+      }
+    }
+    const picked = autoSharp?.sample(rawDtMs, scaler.frameMs, scaler.pixelRatio < scaler.maxRatio, cardTimer?.takeLast() ?? null) ?? null;
+    if (picked !== null) {
+      dprStepped = true;
+      turnSharp(picked);
+      save(AUTO_SHARP_KEY, picked ? "1" : "0");
     }
   }
   elapsed += dt;
@@ -794,7 +903,11 @@ function frame(now: number) {
   // so slower screens don't lose race time or fall behind the sail animation.
   const simFrom = telemetry ? performance.now() : 0;
   let simTicks = 0;
-  while (accumulator >= TICK) {
+  // A key or tiller waiting on the next tick is sailed and drawn this frame, even if the screen came round a
+  // moment before the tick was due; the time is paid back on the next one.
+  const waitingInput = () => !simTicks && accumulator > 0 && !review.state && !docked && !replaying && !ladder.run && race.mode === "sailing" &&
+    pending.length > 0 && pending[0].tick <= race.tick;
+  while (accumulator >= TICK || waitingInput()) {
     step();
     // The sailors are posed for every sim tick, not once a frame, so a pose never depends on the display rate.
     poseSailed();
@@ -827,7 +940,7 @@ function frame(now: number) {
   const rivals = preview ? [] : ladder.run?.rivals ?? shown.rivals;
   const boats = [shown.boat, ...rivals];
   // From here until it is drawn the race stands between its last two ticks; `drawnTick` is when, in ticks.
-  const drawnTick = glide.place(shown, boats, preview ? cruiseClock / TICK : review.state ? review.fraction : accumulator / TICK, shown.pass);
+  const drawnTick = glide.place(shown, boats, preview ? cruiseClock / TICK : review.state ? review.fraction : Math.max(0, accumulator / TICK), shown.pass);
   const sceneTime = preview && reducedMotion.matches ? 0 : review.state ? drawnTick * TICK : elapsed;
   const sceneDt = review.state ? Math.min(0.25, Math.abs(drawnTick - lastDrawnTick) * TICK) : dt;
   lastDrawnTick = drawnTick;
@@ -846,22 +959,20 @@ function frame(now: number) {
   if (preview) frameSabot(chase.camera, shown.boat);
   else if (heading === undefined) {
     chase.update(wreckAt === null ? shown.boat : { ...shown.boat, ...wreckView(shown.boat, wreckAt) },
-      studio ? dt * studio.smoothing : dt, rivals, docked || ladder.run ? 0 : shown.countdown);
+      studio ? dt * studio.smoothing : dt, rivals, docked || ladder.run ? 0 : shown.countdown, {
+        heave: water.heightAt(shown.boat.x, shown.boat.z, sceneTime),
+        gust: shown.boat.wind / shown.wind.speed,
+        // A little space beside the mast keeps the next mark visible over the bow. Fixed views take none.
+        side: debugCam || overhead ? 0 : Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7),
+        close: sailing.close && !ladder.run && !shown.countdown,
+        calm: reducedMotion.matches || overhead || !!debugCam || wreckAt !== null,
+      });
     if (overhead) {
       overheadUp = (ladder.run!.course.overheadUp === "heading" ? shown.boat.heading : shown.boat.from) + chase.viewOffset;
       overheadView(chase.camera, shown.boat, overheadUp);
     }
-    // A little space beside the mast keeps the next mark visible over the bow.
     else if (!debugCam) {
-      // On narrow screens leave room for the boom to swing out on either tack.
-      const offset = Math.min(ladder.run ? 1.65 : 1.1, chase.camera.aspect * 1.7);
       const portrait = Math.max(0, 1 - chase.camera.aspect);
-      if (sailing.close && !ladder.run && !shown.countdown) chase.camera.translateZ(-2.5);
-      if (shown.assistance && !reducedMotion.matches && !ladder.run && !shown.countdown) {
-        chase.camera.rotateZ(shown.boat.heel * .0012);
-        chase.camera.translateY((shown.boat.trimPitch ?? 0) * .013);
-      }
-      chase.camera.translateX(-offset + portrait * (0.8 + Math.sin(shown.boat.boom)));
       // On short upright phones, keep the boat and speed above the thumb pads.
       if (portrait > 0 && document.body.classList.contains("touch")) {
         const compact = Math.max(0, Math.min(1, (765 - innerHeight) / 200));
@@ -904,11 +1015,13 @@ function frame(now: number) {
   const racing = !shown.freeSail && !preview && !ladder.run && !shown.boat.finished && shown.mode === "sailing";
   const route = racing ? raceGuide(shown) : null;
   const line = route?.line;
-  targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime);
-  startRibbon.visible = racing && shown.boat.phase === 0;
-  finishRibbon.visible = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
-  if (finishRibbon.visible) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
-  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishRibbon.visible ? route?.target : null;
+  // The line has its own distance before the start.
+  targetArrow.update(racing && !debugCam ? arrowTarget(shown.boat) : null, chase.camera, sceneTime, shown.boat.phase ? shown.boat : undefined);
+  fadeRaceLine(startRibbon, racing && shown.boat.phase === 0, dt);
+  const finishing = racing && shown.boat.phase === 2 && !shown.sailors[0].penalty;
+  fadeRaceLine(finishRibbon, finishing, dt);
+  if (finishing) placeRaceLine(finishRibbon, finishLine(shown.boat.course));
+  const goal = ladder.run ? ladder.run.goal : shown.startMode === "learn" || finishing ? route?.target : null;
   guide.hidden = true;
   if (!preview && (ladder.run || line) && goal && !shown.boat.finished && !review.state && !debugCam && !shown.boat.recover) {
     chase.camera.updateMatrixWorld();
@@ -939,8 +1052,10 @@ function frame(now: number) {
     // The race breeze, not the boat's: Tom Tom's own breeze changes as the boat sails through a gust (boat.wind).
     time: sceneTime, dt: sceneDt, wind: { speed: shown.wind.speed, from: shown.wind.from }, boats, camera: chase.camera,
     pass: preview || ladder.run ? null : shown.pass,
-    floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored()],
-    gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK,
+    floats: [...(preview || ladder.run ? [] : shown.buoys.map(({ x, z, radius }) => ({ x, z, heading: 0, length: radius, beam: radius }))), ...world.environment.moored(),
+      // A capsized or wrecked hull lies in the water as a buoy does, and the ripples lap round it.
+      ...boats.filter(boat => boat.wreck || boat.recover > 0).map(({ x, z, heading }) => ({ x, z, heading, length: 1.25, beam: 0.7 }))],
+    gusts: preview ? null : shown.gusts, raceSeconds: drawnTick * TICK, lees: !preview && !ladder.run && castsShadows(shown),
   };
   chase.camera.updateMatrixWorld();
   traffic.update(waterFrame.pass ?? null, sceneTime, water.heightAt, !preview && !ladder.run, shown.boat, rowerTime, chase.camera);
@@ -960,7 +1075,7 @@ function frame(now: number) {
     // Boats near enough for it to show ride the slope of the waves, and their sailors sway with them.
     const near = Math.hypot(boat.x - camX, boat.z - camZ) < 32;
     views[i].update(drawn, { jump, tick: reducedMotion.matches ? undefined : drawnTick, time: sceneTime, dt: sceneDt, waterHeight: water.heightAt(boat.x, boat.z, sceneTime),
-      waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance });
+      waterSlope: near ? water.slopeAt(boat.x, boat.z, boat.heading, sceneTime) : undefined, cameraDistance, lens: chase.camera.position });
     if (!boat.impact?.glareAt || boat.recover || preview || debugCam || shown.mode !== "sailing") return;
     const age = (drawnTick - boat.impact.tick) * TICK;
     if (age < 0.15 || age > 1.65) return;
@@ -1009,7 +1124,7 @@ function frame(now: number) {
   // Now and then a fish leaps ahead of the boat. Not on the dock, in art checks or with reduced motion.
   fish.update(sceneTime, shown.boat, !preview && !debugCam && !reducedMotion.matches && environmentReady,
     (x, z) => !onBank(x, z) && !onBank(x + 3, z) && !onBank(x - 3, z) && !onBank(x, z + 3) && !onBank(x, z - 3));
-  sailGuide(shown.boat, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
+  sailGuide(shown, views[0], chase.camera, sceneTime, shown.countdown <= 0 || shown.boat.trimState === "drawing", showWind,
     !review.state && (!ladder.run?.lesson || ladder.run.index === 2));
   const { marks } = shown.boat.course, pin = finishPin(shown.boat.course);
   for (const [index, bob] of world.markBobs.entries()) {
@@ -1041,11 +1156,14 @@ function frame(now: number) {
   }
   world.environment.update(sceneTime, shown.boat.from, chase.camera);
   const envMs = telemetry ? envMs1 + (performance.now() - envFrom2) : 0;
-  const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 3 === 0;
+  // On the frames between those the mirror is drawn on (see water.reflect), so no one frame does both.
+  const shadowUpdated = riverStudy && renderer.shadowMap.enabled && frames % 4 === 1;
   if (shadowUpdated) renderer.shadowMap.needsUpdate = true;
   else if (riverStudy) world.carryShadow();
   const renderFrom = performance.now();
-  if (gpuTimer) gpuTimer.measure(drawScene);
+  // The card is timed only while that may change the picture, as the timing costs a little itself.
+  const timer = gpuTimer ?? (!preview && autoSharp?.deciding ? cardTimer : null);
+  if (timer) timer.measure(drawScene);
   else drawScene();
   if (shadowUpdated) world.keepShadow();
   drawnAt.x = shown.boat.x;
@@ -1104,7 +1222,7 @@ function frame(now: number) {
       gpuMs: gpuTimer?.takeLast() ?? null,
       shadowUpdated,
       hudSynced,
-      dpr: renderer.getPixelRatio(),
+      dpr: drawnRatio(),
       dprStepped,
       calls: renderer.info.render.calls,
       tris: renderer.info.render.triangles,
@@ -1301,7 +1419,7 @@ const rodFrom = new Vector3();
 const rodTo = new Vector3();
 window.__tomtom = {
   quality,
-  pixelRatio: () => renderer.getPixelRatio(),
+  pixelRatio: drawnRatio,
   state: displayedRace,
   drawn: () => ({ ...drawnAt }),
   cameraHeading: () => chase.heading,

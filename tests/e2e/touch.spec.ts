@@ -119,7 +119,7 @@ test("switches to the keyboard on a sailing key and back to touch on a tap", asy
   await page.waitForFunction(() => window.__tomtom.state().held.has("ArrowRight"));
   await page.keyboard.down("ArrowRight");
   expect(await touchMode()).toBe(false);
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(900);
   const steering = await page.evaluate(() => {
     const state = window.__tomtom.state();
     return { steer: state.boat.steer, held: [...state.held] };

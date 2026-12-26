@@ -21,7 +21,7 @@ describe("club fleet", () => {
     expect(FLEET.map((entry) => `${entry.sail} ${entry.name}`)).toEqual([
       "7081 Need for Speed", "7017 Need For Speed", "1531 Whisper", "7070 CB Valiant", "7043 Kekipi",
       "1490 Upbeat", "7123 Chimpanspeed", "7045 Firebolter", "7000 Tom Tom", "1585 Adventure Time",
-      "2611 On the Loose", "7116 Manta Ray", "7000 SwordFish", "1243 Just Cruisin", "7014 Viper",
+      "2611 On the Loose", "7116 Manta Ray", "7007 SwordFish", "1243 Just Cruisin", "7014 Viper",
       "1477 Missing in Action", "2560 Wild Side", "7115 Usual Suspect", "7021 Luigi", "7066 CB Like a Laser", "7117 Flash",
     ]);
     expect(FLEET.filter((entry) => entry.division === "S-2up").map((entry) => entry.name)).toEqual(["Just Cruisin"]);

@@ -1,12 +1,12 @@
 # Tom Tom
 
-Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails a clockwise upriver loop round the south, upriver and north marks back to the top mark, before the leg home. It takes about six to seven minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green arrow hangs over the line or buoy you are sailing for.
+Sail one of 20 Australian Sabots on the Lane Cove River in Sydney. Sprint takes you round three orange marks and home through a finish line of its own. Pick one, two or three laps in the briefing; two is the default. Full river goes round the top, reach and bottom marks, then sails a clockwise upriver loop round the south, upriver and north marks back to the top mark, before the leg home. It takes about six to seven minutes. The whole club fleet races it, 20 rival Sabots starting in three rows, and a speedboat, a cruiser and the RiverCat ferry all cross it. River laps sails two laps of the top, reach, bottom and wing marks, as Full river did before, and keeps its saved best time, ghost and stars. Club races sail the same laps. Keep each orange buoy to starboard (your right) and finish between the two yellow buoys. A green chevron with its distance hangs over the line or buoy you are sailing for.
 
 Keep clear of the powerboats. A powerboat sounds its horn when a Sabot is in its path ahead: the speedboat beeps twice, the cruiser gives a blast on its air horn and the RiverCat a long, deep one. The rowing crews just shout "Hey!". A collision throws the crew into the water and ends the race for any Sabot it hits, including your rivals. The crew swim back and sit on the upturned hull, and the wreck stays in the way, so steer around it. In free sailing the boatshed lends you a new boat.
 
 If you see **MARK HIT!**, go back and round the numbered buoy again. Keep it on your right. The reminder clears when the turn counts.
 
-Build up speed before you tack. Hold the helm over as the bow crosses the wind, then centre it on the new course. If you start too slowly, the rudder has less grip and the turn takes longer.
+A tap on a steering key nudges the bow; holding it builds up to a full turn, and letting go brings the rudder back to the middle. Build up speed before you tack. Hold the helm over as the bow crosses the wind, then centre it on the new course. If you start too slowly, the rudder has less grip and the turn takes longer.
 
 The game is built for a 10-year-old who is learning to sail. The breeze is a north-easterly, 9 knots in a learn race. Watch the faint arrows on the boatshed map to see which way it blows. On the water, look for dark ripples in gusts and lighter, glassy patches in lulls.
 
@@ -57,7 +57,7 @@ In races and free sailing, the boat balances automatically and adjusts the centr
 
 Choose **First sail** to practise turning to starboard, centring the rudder and easing the sheet. The boat waits while you find each control.
 
-**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start beside the line with 15 seconds to go. Try turning right with 14 seconds left, then centre the rudder. Aim to cross at speed as the horn sounds. If you're over early, get the whole boat back behind the line and cross again.
+**Race now** opens the boatshed briefing. Choose a course and check the wind and buoy order. You start behind the line with 15 seconds to go, already sailing across toward it. Hold ← to turn up toward the wind until the bow points between the yellow buoys, then let go. On Easy and Medium she stops turning there by herself before the start, so holding too long cannot stall her (press again to turn further). Turn any time in the first few seconds and you cross just after the horn. A boat left alone sails past the end of the line. If you're over early, get the whole boat back behind the line and cross again.
 
 The last five seconds count down in big numbers, with a pip for each. When you finish, the card shows up to three skill stars, wherever you placed:
 
@@ -73,7 +73,7 @@ After you finish, the rest of the fleet sails home at speed. Press **Time sheet*
 
 On the north-up minimap, the white arrow shows your boat and the mint line points to the next mark. Keep orange buoys on your right. Any turn that leaves a buoy on your right counts, tight or wide; if you scrape it, go round once more. White wisps drift downwind just above the river. Longer, faster trails mean stronger wind.
 
-Keep the sheet marker in the green band to fill the sail. The orange part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a wash star, listed under your skill stars on the finish card. You hear its engine, on the side it comes from, before the wash reaches you. A chime marks each buoy you round, and gulls circle and call over the river. Pause and choose **Course map** to check your position.
+Keep the sheet marker in the gold band to fill the sail. The red part of the wind clock shows where the bow is too close to the wind. When a speedboat, cruiser or RiverCat goes by, point your bow into the white waves to earn a wash star, listed under your skill stars on the finish card. You hear its engine, on the side it comes from, before the wash reaches you. A chime marks each buoy you round, and gulls circle and call over the river. Pause and choose **Course map** to check your position.
 
 **River ladder** has six short games. Read the goal before you press **Set sail**. You can also start a club series straight from the dock. Each sailor has a separate scorebook in this browser. Choose a sailor in the clubhouse before racing. Finish three series in the same boat for a season cup.
 
@@ -107,7 +107,7 @@ Press O, or the view button, to watch a lesson from above (heading and wind) or 
 | Pause and see controls | Escape | Pause button |
 | Restart | R | Pause, then Restart |
 
-Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. The on-screen tiller, rope and pads appear on touch screens, then follow what you use: a tap on the screen shows them and a sailing key on a keyboard hides them. `?touch=1` or `?touch=0` pins them on or off.
+Touch devices and low-core laptops default to low quality, and rendering resolution scales automatically to hold smooth frame pacing. Switch any time from **Settings → Graphics**, or add `?quality=low` / `?quality=high` to override. On high quality **Settings → Picture** chooses between Smooth, which keeps the frame rate up by drawing the river a little smaller than the window, and Sharp, which draws every pixel and suits a faster computer (`?sharp=1`, or `?sharp=0` for Smooth). Until you choose, the game starts Smooth, turns Sharp during a race where the graphics card has time to spare, and goes back if frames then run late. The on-screen tiller, rope and pads appear on touch screens, then follow what you use: a tap on the screen shows them and a sailing key on a keyboard hides them. `?touch=1` or `?touch=0` pins them on or off.
 
 ## How it is built
 

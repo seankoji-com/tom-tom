@@ -25,6 +25,8 @@ export class MeshBuilder {
   private readonly tints: number[] = [];
   /** 1 lets an InstancedMesh's instance colour tint what is added next; 0 keeps the vertex colour. */
   tint = 0;
+  /** Piles built that stand in the river, for the rings of foam round them (./piling-rings.ts). */
+  readonly piles: { x: number; z: number; radius: number }[] = [];
 
   get triangles() {
     return this.positions.length / 9;
@@ -164,6 +166,8 @@ export function sceneryShader<T extends MeshLambertMaterial>(material: T, key: s
     shader.uniforms.sceneryFill = sceneryLight.fill;
     shader.uniforms.sceneryGain = sceneryLight.gain;
     shader.fragmentShader = "uniform vec3 sceneryFill;\nuniform float sceneryGain;\n" + shader.fragmentShader
+      // The black map is mixed in at zero strength, so leave out reading it at every pixel.
+      .replace("#include <envmap_fragment>", "")
       .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= sceneryGain;")
       .replace(
         "#include <lights_fragment_end>",

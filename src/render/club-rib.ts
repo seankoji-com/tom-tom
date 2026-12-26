@@ -1,5 +1,5 @@
 import {
-  CanvasTexture, CatmullRomCurve3, DoubleSide, Group, Mesh, MeshStandardMaterial, SphereGeometry, SRGBColorSpace,
+  CanvasTexture, CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, SphereGeometry, SRGBColorSpace,
   TorusGeometry, Vector3,
 } from "three";
 import { ParametricGeometry } from "three/examples/jsm/geometries/ParametricGeometry.js";
@@ -10,7 +10,7 @@ import { loadSailorAsset, RiggedSailor } from "./sabot/sailor-asset";
 import { cockpitAt, sailorModel, TOBY_KIT } from "./sabot/sailor";
 import { smoothstep } from "./sabot/dims";
 
-const blue = 0x073465, graphite = 0x111820, ivory = 0xe4e6dc, steel = 0xb3bfc4;
+const grey = 0x56626b, orange = 0xd65512, graphite = 0x111820, ivory = 0xe4e6dc, steel = 0xb3bfc4;
 
 // One continuous collar from port cone, through the raised stem, to starboard cone.
 // Sweep the rubbing strake along the same stations so it stays flush at the bow.
@@ -34,11 +34,19 @@ function collar(fabric: Bucket, fittings: Bucket) {
     }, Math.max(2, Math.ceil(144 * (end-start))), arc === Math.PI ? 32 : 6);
     bucket.add(geo, colour);
   }
-  skin(fabric, blue, 0, 1, 0);
+  // Grey tubes with orange cones aft and an orange bow.
+  for (const [start, end, colour] of [[0, .07, orange], [.07, .37, grey], [.37, .63, orange], [.63, .93, grey], [.93, 1, orange]])
+    skin(fabric, colour, start, end, 0);
   skin(fittings, graphite, .037, .963, .012, .17);
   skin(fittings, 0x45515a, .04, .96, .016, .036);
   for (const t of [.048,.205,.332,.398,.465]) {
-    for (const s of [t, 1-t]) skin(fabric, 0x0b2540, s-.002, s+.002, .004);
+    for (const s of [t, 1-t]) skin(fabric, 0x262f36, s-.002, s+.002, .004);
+  }
+  // Inflation valves along the tops of the tubes.
+  for (const t of [.11, .26, .43, .57, .74, .89]) {
+    const p = path.getPointAt(t);
+    const radius = .29 - .04 * smoothstep(.9, 2.2, -p.z) - .235 * smoothstep(1.94, 2.48, p.z);
+    fittings.add(new CylinderGeometry(.038, .042, .024, 10).translate(p.x, p.y + radius + .006, p.z), graphite);
   }
   for (const side of [-1, 1]) {
     const x = side * .85;

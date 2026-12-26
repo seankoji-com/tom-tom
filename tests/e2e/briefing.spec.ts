@@ -72,12 +72,12 @@ test("the boatshed previews both routes and pause shows the race without moving 
   await expect(page.locator("#clock-label")).toHaveText("Starts in");
   await page.screenshot({ path: ".artifacts/screens/" + info.project.name + "-start-phone.png" });
   await page.waitForFunction(() => window.__tomtom.state().countdown <= 13);
-  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("ArrowLeft");
   await page.waitForFunction(() => {
     const { heading } = window.__tomtom.state().boat;
-    return heading >= 81 && heading < 160;
+    return heading > 40 && heading <= 96;
   });
-  await page.keyboard.up("ArrowRight");
+  await page.keyboard.up("ArrowLeft");
   await page.keyboard.press("c");
   await page.waitForFunction(() => window.__tomtom.state().pass?.kind === "Speedboat", undefined, { timeout: 60000 });
   await expect(page.locator("#stage-label")).toHaveText("Turn 1 of 3");

@@ -1,7 +1,7 @@
 // The race time sheet pinned up after a race, as the club prints one, and the season's pointscore beside it.
 import { storageKey } from "./clubhouse/profiles";
 import { isSprint, type Boat, type Course } from "./sim/boat";
-import { FLEET } from "./sim/fleet";
+import { FLEET, liveryKey } from "./sim/fleet";
 import { bearingText, compassPoint } from "./sim/math";
 import { boatName, type RaceState } from "./sim/race";
 import "./timesheet.css";
@@ -34,7 +34,7 @@ const sailOf = (boat: Boat) => boat.entry?.number ?? FLEET.find((entry) => entry
 export function sheetRows(state: RaceState): SheetRow[] {
   const rows = [state.boat, ...state.rivals].map((boat, i): SheetRow => ({
     sail: sailOf(boat), boat: boatName(boat), mine: i === 0, elapsed: boat.finishTime, place: null,
-    note: boat.wreck ? "Wrecked" : undefined,
+    note: boat.wreck ? "Wrecked" : boat.finishTime === null && state.mode === "sailing" ? "Still sailing" : undefined,
   }));
   const home = rows.filter((row) => row.elapsed !== null).sort((a, b) => a.elapsed! - b.elapsed!);
   home.forEach((row, i) => { row.place = i + 1; });
@@ -45,7 +45,8 @@ export function sheetRows(state: RaceState): SheetRow[] {
 const margin = (seconds: number) => `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
 /** An elapsed time as h:mm:ss. */
 export const elapsedText = (seconds: number) => {
-  const whole = Math.round(seconds);
+  // Whole seconds sailed, as the race clock and the finish card show them.
+  const whole = Math.floor(seconds);
   return `${Math.floor(whole / 3600)}:${String(Math.floor(whole / 60) % 60).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
 };
 
@@ -73,7 +74,8 @@ export function scoreRace(season: Season, rows: readonly SheetRow[]): Season {
   const boats = { ...season.boats };
   for (const row of rows) {
     // The sailor's own boat is kept apart, so the same club boat sailed by a rival another day scores for itself.
-    const key = row.mine ? "you" : row.sail + ":" + row.boat;
+    const entry = FLEET.find((boat) => boat.sail === row.sail && boat.name === row.boat);
+    const key = row.mine ? "you" : entry ? liveryKey(entry) : row.sail + ":" + row.boat;
     const was = boats[key] ?? { sail: row.sail, boat: row.boat, mine: row.mine, races: 0, wins: 0, points: 0 };
     boats[key] = {
       ...was, sail: row.sail, boat: row.boat, races: was.races + 1, wins: was.wins + Number(row.place === 1),
@@ -144,7 +146,8 @@ export function showTimeSheet(state: RaceState, season: Season, tab: "race" | "s
     cell(line, div);
     cell(line, row.boat + (row.mine ? " (you)" : ""), "th");
     cell(line, row.elapsed === null ? row.note ?? "DNF" : elapsedText(row.elapsed));
-    cell(line, row.place === null ? "DNF" : String(row.place));
+    // Only a wreck is out of it: a boat still on her way home has no place yet.
+    cell(line, row.place === null ? row.note === "Still sailing" ? "–" : "DNF" : String(row.place));
   }
   const podium = rows.filter((row) => row.place !== null).slice(0, 3);
   byId("sheet-fastest-title").textContent = `Fastest · Sabot ${div === "S-2up" ? "2" : "1"} Up`;
